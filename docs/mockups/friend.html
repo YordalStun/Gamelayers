@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Game Layers: friend app mockup</title>
+<style>
+  :root { --card:rgba(255,255,255,.035); --line:rgba(255,255,255,.08); --text:#e9e7f5; --muted:#8f8aa8;
+          --cyan:#22d3ee; --violet:#a855f7; --pink:#f472b6; --gold:#f59e0b; --green:#34d399; --red:#f43f5e; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:#07060f; color:var(--text); font:13px/1.45 "Segoe UI Variable","Segoe UI",system-ui,sans-serif; padding:24px; }
+  .stage { background:radial-gradient(circle at 10% 10%,rgba(34,211,238,.16),transparent 40%),radial-gradient(circle at 92% 90%,rgba(244,114,182,.16),transparent 45%),linear-gradient(120deg,#0b0a1a,#141029,#1a0b22); background-size:200% 200%; animation:drift 18s ease infinite; border-radius:18px; padding:18px; }
+  @keyframes drift { 0%{background-position:0% 50%} 50%{background-position:100% 50%} 100%{background-position:0% 50%} }
+  @keyframes rise { from { opacity:0; transform:translateY(10px) } to { opacity:1; transform:none } }
+  @keyframes fill { from { width:0 } }
+  @keyframes pulse { 0%,100% { opacity:1 } 50% { opacity:.35 } }
+  @keyframes shimmer { 0% { background-position:0% 50% } 100% { background-position:200% 50% } }
+  @keyframes meter { 0%{width:30%} 35%{width:82%} 70%{width:50%} 100%{width:30%} }
+  .win { background:rgba(16,14,32,.94); border:1px solid var(--line); border-radius:16px; overflow:hidden; max-width:1100px; margin:0 auto; box-shadow:0 20px 60px rgba(0,0,0,.45); }
+  .top { display:flex; justify-content:space-between; align-items:center; padding:12px 18px; border-bottom:1px solid var(--line); }
+  .brand { font-weight:800; font-size:15px; background:linear-gradient(90deg,var(--cyan),var(--violet),var(--pink)); background-size:200% auto; -webkit-background-clip:text; background-clip:text; color:transparent; animation:shimmer 6s linear infinite; }
+  .rec { display:inline-flex; align-items:center; gap:8px; color:var(--muted); font-size:12px; }
+  .dot { width:9px; height:9px; border-radius:50%; background:var(--red); box-shadow:0 0 10px var(--red); animation:pulse 1.4s ease-in-out infinite; display:inline-block; }
+  .body { display:grid; grid-template-columns:180px 1fr; min-height:620px; }
+  nav { padding:14px; border-right:1px solid var(--line); display:flex; flex-direction:column; gap:4px; }
+  nav button { background:none; border:none; color:var(--muted); text-align:left; padding:9px 10px; border-radius:10px; cursor:pointer; font:inherit; transition:background .2s,color .2s; position:relative; }
+  nav button:hover { background:rgba(255,255,255,.05); color:var(--text); }
+  nav button.on { background:linear-gradient(90deg,rgba(34,211,238,.2),rgba(168,85,247,.15)); color:#fff; }
+  nav button.on::before { content:""; position:absolute; left:-14px; top:8px; bottom:8px; width:3px; border-radius:3px; background:linear-gradient(var(--cyan),var(--violet)); }
+  main { padding:18px; display:flex; flex-direction:column; gap:14px; min-width:0; }
+  .screen { display:none; flex-direction:column; gap:14px; }
+  .screen.on { display:flex; }
+  .screen.on > * { animation:rise .45s ease-out both; }
+  .screen.on > *:nth-child(2) { animation-delay:.06s; }
+  .screen.on > *:nth-child(3) { animation-delay:.12s; }
+  .screen.on > *:nth-child(4) { animation-delay:.18s; }
+  h2 { margin:0; font-size:18px; }
+  .sub { color:var(--muted); font-size:12px; margin-top:2px; }
+  .label { font-size:11px; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); margin-bottom:8px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px; transition:transform .25s ease,border-color .25s ease,box-shadow .25s ease; }
+  .card:hover { transform:translateY(-2px); border-color:rgba(34,211,238,.3); box-shadow:0 10px 30px rgba(34,211,238,.08); }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+  .grid3 { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; }
+  .pill { display:inline-block; padding:2px 9px; border-radius:999px; font-size:11px; border:1px solid var(--line); }
+  .ok { color:var(--green); border-color:rgba(52,211,153,.4); background:rgba(52,211,153,.1); }
+  .warn { color:var(--gold); border-color:rgba(245,158,11,.4); background:rgba(245,158,11,.1); }
+  .bad { color:var(--red); border-color:rgba(244,63,94,.4); background:rgba(244,63,94,.1); }
+  .live { color:var(--cyan); border-color:rgba(34,211,238,.4); background:rgba(34,211,238,.1); }
+  .btn { background:rgba(255,255,255,.05); border:1px solid var(--line); color:var(--text); border-radius:999px; padding:7px 14px; cursor:pointer; font:inherit; transition:background .2s,transform .15s; }
+  .btn:hover { background:rgba(255,255,255,.1); transform:translateY(-1px); }
+  .btn.go { background:linear-gradient(90deg,var(--cyan),var(--violet)); background-size:200% 100%; animation:shimmer 4s linear infinite; border:none; color:#0b0a1a; font-weight:700; }
+  .btn.danger { color:var(--red); border-color:rgba(244,63,94,.4); }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .field { display:flex; flex-direction:column; gap:4px; }
+  .field input, .field select { background:#1c1932; color:var(--text); border:1px solid var(--line); border-radius:10px; padding:8px 10px; font:inherit; }
+  .bar { height:8px; background:rgba(255,255,255,.07); border-radius:8px; overflow:hidden; margin-top:6px; }
+  .bar i { display:block; height:100%; border-radius:8px; animation:fill 1.2s ease-out; }
+  .avatar { width:38px; height:38px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-weight:800; color:#0b0a1a; flex:0 0 38px; position:relative; }
+  .avatar.on::after { content:""; position:absolute; right:-2px; bottom:-2px; width:11px; height:11px; border-radius:50%; background:var(--green); border:2px solid #120f24; }
+  .tl { position:relative; height:54px; background:rgba(255,255,255,.05); border-radius:10px; margin-top:8px; overflow:hidden; }
+  .tl .seg { position:absolute; top:6px; bottom:6px; border-radius:6px; opacity:.85; }
+  .tl .ph { position:absolute; top:0; bottom:0; width:2px; background:#fff; box-shadow:0 0 8px #fff; left:44%; }
+  .meterbar { height:100%; background:linear-gradient(90deg,#34d399,#22d3ee,#f59e0b); border-radius:6px; animation:meter 2.4s ease-in-out infinite; }
+  .vid { aspect-ratio:16/9; border-radius:10px; background:linear-gradient(135deg,#1d1a33,#0b0a17); border:1px solid var(--line); display:flex; align-items:flex-end; justify-content:space-between; padding:8px; font-size:12px; position:relative; overflow:hidden; }
+  .vid.main { outline:2px solid var(--cyan); box-shadow:0 0 24px rgba(34,211,238,.25); }
+  .vid::before { content:""; position:absolute; inset:0; background:radial-gradient(circle at 30% 30%,rgba(168,85,247,.25),transparent 60%); }
+  .vid span { position:relative; background:rgba(0,0,0,.55); padding:2px 8px; border-radius:6px; }
+  .note { color:var(--muted); font-size:11px; margin-top:6px; }
+  .code { font-family:Consolas,monospace; color:var(--cyan); letter-spacing:.2em; font-size:15px; }
+  .steps { display:flex; gap:8px; }
+  .steps div { flex:1; height:4px; border-radius:4px; background:rgba(255,255,255,.1); }
+  .steps div.on { background:linear-gradient(90deg,var(--cyan),var(--violet)); }
+  table { width:100%; border-collapse:collapse; }
+  th,td { text-align:left; padding:9px 8px; border-bottom:1px solid var(--line); font-size:12px; }
+  th { color:var(--muted); font-weight:600; }
+</style>
+</head>
+<body>
+<div class="stage">
+<div class="win">
+  <div class="top">
+    <span class="brand">Game Layers</span>
+    <span class="rec"><span class="dot"></span>Recording: League of Legends · 00:42:10 · mic, Discord, game, system</span>
+  </div>
+  <div class="body">
+    <nav>
+      <button class="on" data-s="setup">First run</button>
+      <button data-s="signin">Sign in</button>
+      <button data-s="group">Group</button>
+      <button data-s="requests">Requests</button>
+      <button data-s="multicam">Multi-cam</button>
+      <button data-s="upload">Uploads &amp; cap</button>
+      <button data-s="library">My sessions</button>
+    </nav>
+    <main>
+
+      <!-- FIRST RUN -->
+      <section class="screen on" id="setup">
+        <div><h2>Set up this PC</h2><div class="sub">Your admin gives you a setup file. It works on this PC only.</div></div>
+        <div class="card">
+          <div class="steps"><div class="on"></div><div class="on"></div><div></div><div></div></div>
+          <div class="note" style="margin:8px 0 12px">Step 2 of 4: install your device certificate</div>
+          <div class="grid2">
+            <div>
+              <div class="label">Your setup file</div>
+              <div class="row"><span class="pill live">sam-device.gl-cert</span><span class="pill ok">matches username sam</span></div>
+              <div class="note">Installed into the Windows certificate store, protected by your Windows login.</div>
+            </div>
+            <div>
+              <div class="label">Check</div>
+              <div class="row" style="flex-direction:column;align-items:stretch;gap:8px">
+                <div class="row" style="justify-content:space-between"><span>Server reachable</span><span class="pill ok">ok</span></div>
+                <div class="row" style="justify-content:space-between"><span>Certificate valid until</span><span>2027-12-20</span></div>
+                <div class="row" style="justify-content:space-between"><span>Server trusts this certificate</span><span class="pill ok">yes</span></div>
+              </div>
+            </div>
+          </div>
+          <div class="row" style="margin-top:14px;justify-content:flex-end"><button class="btn go">Continue</button></div>
+        </div>
+      </section>
+
+      <!-- SIGN IN -->
+      <section class="screen" id="signin">
+        <div><h2>Sign in</h2><div class="sub">Username and password, plus your device certificate.</div></div>
+        <div class="card" style="max-width:420px">
+          <div class="field" style="margin-bottom:10px"><label class="label">Username</label><input value="sam"></div>
+          <div class="field" style="margin-bottom:10px"><label class="label">Password</label><input type="password" value="••••••••••"></div>
+          <div class="row" style="justify-content:space-between"><span class="pill ok">Device certificate found</span><a href="#" style="color:var(--cyan);font-size:12px">Forgot password? Ask your group owner</a></div>
+          <div class="row" style="margin-top:14px"><button class="btn go" style="width:100%">Sign in</button></div>
+        </div>
+        <div class="card" style="max-width:420px">
+          <div class="label">Join a group</div>
+          <div class="row" style="justify-content:space-between"><span class="code">CREW-7K2X-9P</span><button class="btn">Join</button></div>
+          <div class="note">Invite codes come from your group owner.</div>
+        </div>
+      </section>
+
+      <!-- GROUP -->
+      <section class="screen" id="group">
+        <div class="row" style="justify-content:space-between">
+          <div><h2>Crew</h2><div class="sub">4 members · auto-share on · 7-day retention</div></div>
+          <span class="pill live">Alex, Sam and Jamie are in League of Legends</span>
+        </div>
+        <div class="grid3">
+          <div class="card row"><div class="avatar on" style="background:linear-gradient(135deg,#22d3ee,#a855f7)">A</div><div style="flex:1"><b>Alex</b> <span class="pill" style="margin-left:6px">owner</span><div class="sub">In game · 42 min</div></div></div>
+          <div class="card row"><div class="avatar on" style="background:linear-gradient(135deg,#f472b6,#f59e0b)">S</div><div style="flex:1"><b>Sam</b> (you)<div class="sub">In game · 42 min</div></div></div>
+          <div class="card row"><div class="avatar on" style="background:linear-gradient(135deg,#34d399,#22d3ee)">J</div><div style="flex:1"><b>Jamie</b><div class="sub">In queue · 1 min</div></div></div>
+        </div>
+        <div class="card">
+          <div class="row" style="justify-content:space-between"><div><b>Multi-cam available</b><div class="sub">Everyone in the group is in League of Legends. Sessions sync automatically.</div></div><button class="btn go">Open multi-cam</button></div>
+        </div>
+        <div class="card">
+          <div class="label">Your sharing</div>
+          <div class="row"><span class="pill ok">Mic shared</span><span class="pill ok">Game shared</span><span class="pill">Discord not shared</span><span class="pill">System not shared</span></div>
+          <div class="note">Only shared tracks reach the group. Downloads need your consent.</div>
+        </div>
+      </section>
+
+      <!-- REQUESTS -->
+      <section class="screen" id="requests">
+        <div class="row" style="justify-content:space-between">
+          <div><h2>Full-quality requests</h2><div class="sub">Everyone in the group sees every request. Uploads start on their own; the owner confirms each one.</div></div>
+          <button class="btn go">+ Request a range</button>
+        </div>
+        <div class="card" style="padding:0;overflow:hidden">
+          <table>
+            <tr><th>Requested by</th><th>Session</th><th>Range</th><th>Size</th><th>Status</th></tr>
+            <tr><td>Sam (you)</td><td>LoL, 19 Dec</td><td>14:20 to 14:45</td><td>1.1 GB</td><td><span class="pill warn">uploading 40%</span></td></tr>
+            <tr><td>Jamie</td><td>VALORANT, 18 Dec</td><td>02:10 to 02:30</td><td>0.8 GB</td><td><span class="pill live">waiting for Alex</span></td></tr>
+            <tr><td>Alex</td><td>LoL, 17 Dec</td><td>09:00 to 09:12</td><td>0.5 GB</td><td><span class="pill ok">kept</span></td></tr>
+          </table>
+        </div>
+        <div class="card">
+          <div class="label">Upload progress (Sam's request)</div>
+          <div class="row" style="justify-content:space-between"><span>14:20 to 14:45, 1.1 GB</span><span>40% · about 3 min left</span></div>
+          <div class="bar"><i style="width:40%;background:linear-gradient(90deg,var(--cyan),var(--violet))"></i></div>
+          <div class="note">Uploading only when you are in queue or idle. Paused while in game.</div>
+        </div>
+      </section>
+
+      <!-- MULTI-CAM -->
+      <section class="screen" id="multicam">
+        <div class="row" style="justify-content:space-between">
+          <div><h2>Multi-cam · Crew</h2><div class="sub">Synced to the group clock. Click a view to make it the main one.</div></div>
+          <span class="pill ok">synced within 60 ms</span>
+        </div>
+        <div class="grid2" style="grid-template-columns:2fr 1fr">
+          <div class="vid main"><span>Alex (POV) · main</span><span class="pill live">full quality range</span></div>
+          <div style="display:flex;flex-direction:column;gap:10px">
+            <div class="vid"><span>Sam</span></div>
+            <div class="vid"><span>Jamie</span></div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="row" style="justify-content:space-between"><span>Shared playhead</span><span>18:20 / 42:10</span></div>
+          <div class="tl">
+            <div class="seg" style="left:6%;width:14%;background:#22d3ee"></div>
+            <div class="seg" style="left:30%;width:6%;background:#f472b6"></div>
+            <div class="seg" style="left:56%;width:12%;background:#a855f7"></div>
+            <div class="ph"></div>
+          </div>
+          <div class="row" style="margin-top:8px"><button class="btn">⏮</button><button class="btn go">▶ Play</button><button class="btn">⏭</button></div>
+        </div>
+        <div class="grid2">
+          <div class="card">
+            <div class="label">Friends' mic (only on your speakers)</div>
+            <div class="field" style="gap:12px">
+              <div><div class="row" style="justify-content:space-between"><span>Alex</span><span>80%</span></div><div class="bar"><i style="width:80%;background:var(--cyan)"></i></div></div>
+              <div><div class="row" style="justify-content:space-between"><span>Jamie</span><span>55%</span></div><div class="bar"><i style="width:55%;background:var(--pink)"></i></div></div>
+            </div>
+            <div class="note">Changes what you hear only. Recordings are never changed.</div>
+          </div>
+          <div class="card">
+            <div class="label">Full quality for this range</div>
+            <div class="row" style="justify-content:space-between"><span>Needed to see Alex clearly</span><span class="pill warn">not requested yet</span></div>
+            <div class="row" style="margin-top:10px"><button class="btn go">Request full quality (about 1.1 GB)</button></div>
+            <div class="note">The group sees your request. The upload starts on its own, and the owner confirms it.</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- UPLOADS & CAP -->
+      <section class="screen" id="upload">
+        <div><h2>Uploads &amp; weekly cap</h2><div class="sub">Set by your group owner. Your footage is kept 7 days.</div></div>
+        <div class="card" style="border-color:rgba(245,158,11,.4)">
+          <div class="row" style="justify-content:space-between"><div><b style="color:var(--gold)">You are at 92% of your weekly cap (9.2 of 10 GB)</b><div class="sub">When you reach the cap, the oldest uploaded footage is removed automatically unless you free space first.</div></div><span class="pill warn">warning</span></div>
+          <div class="bar"><i style="width:92%;background:linear-gradient(90deg,var(--gold),var(--red))"></i></div>
+          <div class="row" style="margin-top:12px"><button class="btn go">Free space now</button><button class="btn">Remind me later</button></div>
+        </div>
+        <div class="grid2">
+          <div class="card">
+            <div class="label">Queue</div>
+            <div class="row" style="flex-direction:column;align-items:stretch;gap:8px">
+              <div class="row" style="justify-content:space-between"><span>Multi-cam copy · LoL 19 Dec</span><span class="pill ok">uploaded</span></div>
+              <div class="row" style="justify-content:space-between"><span>Full quality · 14:20 to 14:45</span><span class="pill warn">uploading</span></div>
+              <div class="row" style="justify-content:space-between"><span>Re-encode on this PC</span><span class="pill live">waiting: in game</span></div>
+            </div>
+          </div>
+          <div class="card">
+            <div class="label">Rules</div>
+            <div class="note" style="font-size:12px;color:var(--text)">Uploads and re-encoding run only while you are in queue or idle. They never run while you are in a game. Your recording and all five audio tracks are never changed.</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- LIBRARY -->
+      <section class="screen" id="library">
+        <div><h2>My sessions</h2><div class="sub">Local recordings on this PC</div></div>
+        <div class="grid3">
+          <div class="card"><div class="vid"><span>LoL · 42 min</span></div><div style="margin-top:8px"><b>League of Legends</b><div class="sub">20 Dec · 5 tracks · 3 markers</div></div></div>
+          <div class="card"><div class="vid"><span>VALORANT · 58 min</span></div><div style="margin-top:8px"><b>VALORANT</b><div class="sub">19 Dec · 5 tracks · 9 markers</div></div></div>
+          <div class="card"><div class="vid"><span>CS2 · 1 h 10 min</span></div><div style="margin-top:8px"><b>Counter-Strike 2</b><div class="sub">18 Dec · archived (AV1)</div></div></div>
+        </div>
+        <div class="card">
+          <div class="label">Archive setting</div>
+          <div class="row"><span class="pill ok">AV1 · default</span><span class="pill">H.265 (HEVC)</span><span class="pill">H.264</span><span class="pill">H.266 (VVC), slowest</span></div>
+          <div class="note">Archive runs in your schedule window, only while idle or in queue. Audio is copied untouched.</div>
+        </div>
+      </section>
+
+    </main>
+  </div>
+</div>
+</div>
+<script>
+  const btns = document.querySelectorAll('nav button');
+  btns.forEach(b => b.addEventListener('click', () => {
+    btns.forEach(x => x.classList.remove('on'));
+    b.classList.add('on');
+    document.querySelectorAll('.screen').forEach(s => s.classList.toggle('on', s.id === b.dataset.s));
+  }));
+</script>
+</body>
+</html>
