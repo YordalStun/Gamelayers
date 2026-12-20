@@ -544,6 +544,15 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
       return 0;
     }
     if (a == L"--selftest") selftest = true;
+    if (a == L"--server-test" && i + 2 < argc) {
+      attach_console();
+      CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+      Log::init(paths::logs(), "server-test");
+      int rc = run_server_test(argv[i + 1], narrow(argv[i + 2]));
+      std::printf("server test %s\n", rc == 0 ? "passed" : "FAILED");
+      Log::shutdown();
+      return rc;
+    }
   }
   SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
   CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);

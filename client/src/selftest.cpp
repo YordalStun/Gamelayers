@@ -16,6 +16,8 @@
 #include "muxer.h"
 #include "paths.h"
 #include "recorder.h"
+#include "server_link.h"
+#include <nlohmann/json.hpp>
 #include "ui/gfx.h"
 #include "video_encoder.h"
 
@@ -156,4 +158,59 @@ int run_selftest() {
   return rep.failed ? 1 : 0;
 }
 
+}  // namespace gl
+
+// `GameLayers.exe --server-test <file.gl-cert> <temporary password>`: the real
+// sign-in and upload path (WinHTTP, this PC's certificate) against a running server.
+namespace gl {
+int run_server_test(const std::wstring& setup, const std::string& temp_pw) {
+  Report rep;
+  rep.out.open(paths::logs() / L"server-test.log", std::ios::trunc);
+  rep.line("Game Layers server test, " + version_full());
+  std::string err;
+  rep.check(import_setup_file(setup, &err), "setup file imports" + (err.empty() ? "" : ": " + err));
+  ServerState st = load_server_state();
+  refresh_server_state(st);
+  rep.check(st.reachable, "server reachable with this PC's certificate" + (st.error.empty() ? "" : ": " + st.error));
+  rep.check(st.reachable && !st.mismatch, "client and server on the same build (" + std::to_string(st.server_build) + ")");
+
+  ServerApi api;
+  rep.check(api.open(&err), "certificate opens" + (err.empty() ? "" : ": " + err));
+  bool must = false;
+  bool in = api.login(api.username(), temp_pw, &must, &err);
+  rep.check(in, "signs in with the temporary password" + (in ? "" : ": " + err));
+  rep.check(must, "server asks for a new password");
+  rep.check(api.change_password(temp_pw, "a-new-password-1", &err), "changes password" + (err.empty() ? "" : ": " + err));
+  {
+    ServerApi again;  // a fresh start signs in from the saved (DPAPI) password
+    again.open(nullptr);
+    auto r = again.call("GET", "/api/me");
+    rep.check(r.status == 200, "saved sign-in works after a restart (HTTP " + std::to_string(r.status) + ")");
+  }
+  auto p = api.call("POST", "/api/presence", R"({"state":"in_game","game_id":"lol","match_key":"test"})");
+  rep.check(p.status == 200, "presence accepted");
+
+  // Resumable upload in three chunks.
+  std::string data(2'500'000, '\0');
+  for (size_t i = 0; i < data.size(); ++i) data[i] = (char)(i * 131 + 7);
+  nlohmann::json b = {{"kind", "multicam"}, {"bytes", (int64_t)data.size()}, {"session_id", "selftest"}, {"game_id", "lol"}};
+  auto c = api.call("POST", "/api/uploads", b.dump());
+  rep.check(c.status == 201, "upload created (HTTP " + std::to_string(c.status) + " " + reply_error(c) + ")");
+  std::string id = c.status == 201 ? nlohmann::json::parse(c.body).value("id", "") : "";
+  int64_t off = 0;
+  const int64_t chunk = 1'000'000;
+  for (int i = 0; i < 5 && !id.empty() && off < (int64_t)data.size(); ++i) {
+    auto r = api.call("PUT", "/api/uploads/" + id + "?offset=" + std::to_string(off), data.substr((size_t)off, (size_t)chunk),
+                      "application/octet-stream");
+    if (r.status != 200) break;
+    off = nlohmann::json::parse(r.body).value("offset", off);
+  }
+  rep.check(off == (int64_t)data.size(), "upload completes in chunks (" + std::to_string(off) + " bytes)");
+  auto s = id.empty() ? ServerApi::Reply{} : api.call("GET", "/api/uploads/" + id);
+  rep.check(s.status == 200 && s.body.find("\"ready\"") != std::string::npos, "server marks the copy ready");
+  auto m = id.empty() ? ServerApi::Reply{} : api.call("GET", "/api/uploads/" + id + "/media");
+  rep.check(m.status == 200 && m.body == data, "downloaded copy matches what was sent");
+  rep.line(rep.failed ? std::to_string(rep.failed) + " check(s) failed" : "All server checks passed");
+  return rep.failed ? 1 : 0;
+}
 }  // namespace gl
