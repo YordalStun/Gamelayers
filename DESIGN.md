@@ -266,6 +266,16 @@ Peer-to-peer video was dropped: friends are often mid-game, and sending a 20 GB 
 - Only that range is uploaded in full quality. The rest of the session stays as the low-quality multi-cam copy.
 - Requests are queued and uploaded when the PC is idle, unless the friend is exporting now.
 
+**Request system (decided: visible to the group)**
+- A request is a record on the server with: session ID, **time range** (start and end), **requester**, **requested at**, **estimated size**, and **status** (pending, uploading, ready, expired).
+- Every group member can see all open requests for a session, with the same details, so the group knows what is being asked for and by whom.
+- The size is estimated from the bitrate and length of the time range, and shown before upload starts.
+- The owner's PC sees the request in its client, and uploads the range when idle.
+- A request expires after the 7-day retention, the same as the footage.
+- Each request shows a progress bar while uploading, and changes to "ready" when the server has the full-quality range.
+
+**Open (for the request system):** whether the owner must approve a request before it uploads, or whether it uploads automatically.
+
 **Storage and retention**
 - The server keeps uploaded multi-cam copies and any requested full-quality ranges for **7 days**, then deletes them.
 - Full-quality originals stay on the owner's PC under the normal retention rules (see section 5.2).
