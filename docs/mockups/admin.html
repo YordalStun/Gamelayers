@@ -79,6 +79,7 @@
       <button data-s="encode">Quiet hours &amp; re-encode</button>
       <button data-s="requests">Requests</button>
       <button data-s="security">Security</button>
+      <button data-s="pair">Admin pairing</button>
       <button data-s="logs">Logs</button>
     </nav>
     <main>
@@ -259,6 +260,46 @@
           </div>
         </div>
         <div class="note">Certificate lifetime and renewal are set once in the design: 2 years for the admin, 1 year for friends. Lost or stolen devices are revoked from this panel.</div>
+      </section>
+
+      <!-- PAIRING -->
+      <section class="screen" id="pair">
+        <div><h2>Admin pairing</h2><div class="sub">One-time setup. Only a pinned admin key can approve friends.</div></div>
+        <div class="card">
+          <div class="label">Status</div>
+          <div class="row" style="justify-content:space-between;align-items:center">
+            <div><b>Pending: waiting for approval on the VPS</b><div class="sub">Admin key fingerprint <span class="cert">9e4b…17d3</span> from this PC, first seen 20 Dec 2026, 21:05</div></div>
+            <span class="pill warn">pending</span>
+          </div>
+        </div>
+        <div class="card">
+          <div class="label">Steps</div>
+          <div class="steps">
+            <div class="step"><div class="num">1</div><div><b>Install the server on the VPS.</b><div class="sub">The server creates its CA and the admin key file.</div></div></div>
+            <div class="step"><div class="num">2</div><div><b>Import the admin key file on this PC.</b><div class="sub">Stored in the Windows certificate store, protected by your Windows login.</div></div></div>
+            <div class="step"><div class="num">3</div><div><b>Connect the panel.</b><div class="sub">The server holds this key as pending. Nothing else works until it is accepted.</div></div></div>
+            <div class="step"><div class="num">4</div><div><b>Remote into the VPS and click Accept.</b><div class="sub">Connect through the VPN or the allowed address. Open the console and approve the pending key.</div></div></div>
+          </div>
+        </div>
+        <div class="grid2">
+          <div class="card">
+            <div class="label">On the VPS console</div>
+            <div class="row" style="flex-direction:column;align-items:stretch;gap:8px">
+              <div class="row" style="justify-content:space-between"><span>Pending admin key</span><span class="cert">9e4b…17d3</span></div>
+              <div class="row" style="justify-content:space-between"><span>Requested from</span><span>this PC, 21:05</span></div>
+              <div class="row" style="justify-content:space-between;gap:8px"><button class="btn go">Accept and pin key</button><button class="btn danger">Reject</button></div>
+            </div>
+          </div>
+          <div class="card">
+            <div class="label">After pairing</div>
+            <div class="field" style="gap:8px">
+              <div class="row" style="justify-content:space-between"><span>Pinned admin key</span><span class="pill ok">active</span></div>
+              <div class="row" style="justify-content:space-between"><span>Re-pair (new key)</span><button class="btn" disabled>VPS console only</button></div>
+              <div class="row" style="justify-content:space-between"><span>Revoke admin key</span><button class="btn" disabled>VPS console only</button></div>
+            </div>
+          </div>
+        </div>
+        <div class="note">Remote desktop is limited to the VPN or an allow-listed address, with network-level authentication on.</div>
       </section>
 
       <!-- LOGS -->
