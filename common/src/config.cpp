@@ -15,7 +15,8 @@ json config_to_json(const Config& c) {
   json games = json::array();
   for (auto& g : c.games) games.push_back({{"id", g.id}, {"name", g.name}, {"process", g.process}, {"enabled", g.enabled}});
   j["recording"] = {{"quality", c.quality}, {"fps", c.fps}, {"bitrate_kbps", c.bitrate_kbps},
-                    {"live_codec", c.live_codec}, {"encoder", c.encoder}, {"games", games}};
+                    {"live_codec", c.live_codec}, {"encoder", c.encoder}, {"games", games},
+                    {"record_other_games", c.record_other_games}, {"ignored_processes", c.ignored_processes}};
   j["audio"] = {{"mic_device", c.mic_device}, {"discord_track", c.discord_track}, {"aac_kbps", c.aac_kbps}};
   j["storage"] = {{"recordings_dir", c.recordings_dir}, {"archive_dir", c.archive_dir},
                   {"cap_gb", c.storage_cap_gb}, {"retention_days", c.retention_days}};
@@ -25,7 +26,8 @@ json config_to_json(const Config& c) {
                   {"highlight_post_s", c.highlight_post_s}};
   j["archive"] = {{"codec", c.archive_codec}, {"quality", c.archive_quality},
                   {"window_start", c.archive_window_start}, {"window_end", c.archive_window_end},
-                  {"cpu_idle", c.archive_cpu_idle}, {"gpu_idle", c.archive_gpu_idle}};
+                  {"cpu_idle", c.archive_cpu_idle}, {"gpu_idle", c.archive_gpu_idle},
+                  {"enabled", c.archive_enabled}};
   j["general"] = {{"start_with_windows", c.start_with_windows}, {"server_url", c.server_url}};
   j["schema"] = 1;
   return j;
@@ -50,6 +52,7 @@ Config config_from_json(const json& j) {
   json r = j.value("recording", json::object());
   get(r, "quality", c.quality); get(r, "fps", c.fps); get(r, "bitrate_kbps", c.bitrate_kbps);
   get(r, "live_codec", c.live_codec); get(r, "encoder", c.encoder);
+  get(r, "record_other_games", c.record_other_games); get(r, "ignored_processes", c.ignored_processes);
   if (r.contains("games") && r["games"].is_array()) {
     c.games.clear();
     for (auto& g : r["games"]) {
@@ -72,6 +75,7 @@ Config config_from_json(const json& j) {
   get(ar, "codec", c.archive_codec); get(ar, "quality", c.archive_quality);
   get(ar, "window_start", c.archive_window_start); get(ar, "window_end", c.archive_window_end);
   get(ar, "cpu_idle", c.archive_cpu_idle); get(ar, "gpu_idle", c.archive_gpu_idle);
+  get(ar, "enabled", c.archive_enabled);
   json g = j.value("general", json::object());
   get(g, "start_with_windows", c.start_with_windows); get(g, "server_url", c.server_url);
 

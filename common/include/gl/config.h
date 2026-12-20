@@ -21,6 +21,8 @@ struct Config {
   std::string live_codec = "h264";   // h264 | hevc | av1
   std::string encoder = "auto";      // auto | nvenc | software
   std::vector<GameEntry> games;
+  bool record_other_games = true;    // games without a game pack: recorded, markers by hotkey only
+  std::vector<std::string> ignored_processes;  // "never record this exe"
 
   // Audio
   std::string mic_device;            // empty = Windows default
@@ -49,6 +51,7 @@ struct Config {
   std::string archive_window_end = "07:00";
   int archive_cpu_idle = 25;
   int archive_gpu_idle = 25;
+  bool archive_enabled = true;
 
   // General
   bool start_with_windows = false;

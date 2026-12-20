@@ -14,6 +14,14 @@ using Microsoft::WRL::ComPtr;
 
 namespace {
 
+bool save_jpeg(const fs::path& file, const uint8_t* bgr, int w, int h, int stride);
+}  // namespace
+
+bool save_jpeg_bgr(const fs::path& file, const uint8_t* bgr, int w, int h, int stride) {
+  return save_jpeg(file, bgr, w, h, stride);
+}
+
+namespace {
 bool save_jpeg(const fs::path& file, const uint8_t* bgr, int w, int h, int stride) {
   ComPtr<IWICImagingFactory> f;
   if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&f)))) return false;

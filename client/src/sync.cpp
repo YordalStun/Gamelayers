@@ -27,6 +27,14 @@ void SyncWorker::start(HWND notify, fs::path recordings) {
   th_ = std::thread([this] { guarded("friend server sync", [this] { run(); }); });
 }
 
+void SyncWorker::set_root(fs::path recordings) {
+  {
+    std::lock_guard lk(mu_);
+    root_ = std::move(recordings);
+  }
+  wake();
+}
+
 void SyncWorker::stop() {
   {
     std::lock_guard lk(mu_);
@@ -122,7 +130,12 @@ void SyncWorker::run() {
     // One session at a time, newest first.
     std::vector<fs::path> dirs;
     std::error_code ec;
-    for (auto& e : fs::directory_iterator(root_, ec))
+    fs::path root;
+    {
+      std::lock_guard lk(mu_);
+      root = root_;
+    }
+    for (auto& e : fs::directory_iterator(root, ec))
       if (e.is_directory()) dirs.push_back(e.path());
     std::sort(dirs.rbegin(), dirs.rend());
     for (const auto& dir : dirs) {

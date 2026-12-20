@@ -33,6 +33,7 @@ class LibraryWindow {
   void set_storage_cap(int gb) { cap_gb_ = gb; }
   void set_recordings_dir(const std::wstring& dir);
   void open_match(const std::string& session_id);  // jump straight to a match
+  void show_game(const std::string& game_id);
   HWND hwnd() const { return hwnd_; }
 
   // Stops playback, e.g. when a game starts.

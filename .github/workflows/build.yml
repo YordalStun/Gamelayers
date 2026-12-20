@@ -137,6 +137,25 @@ jobs:
           Get-Content "$env:LOCALAPPDATA\GameLayers\logs\crash.log" -ErrorAction SilentlyContinue
           if ($alive) { Stop-Process -Id $p.Id -Force } else { throw "GameLayers.exe exited after start (exit code $($p.ExitCode), 0x{0:X8})" -f $p.ExitCode }
 
+      - name: Screenshots of the Library and Settings (sample matches)
+        if: success() || failure()
+        shell: pwsh
+        run: |
+          if (-not (Test-Path ./client/GameLayers.exe)) { Write-Host "Client not built yet"; exit 0 }
+          $env:PATH = "$env:SystemRoot\system32;$env:SystemRoot;$env:SystemRoot\System32\Wbem"
+          $p = Start-Process ./client/GameLayers.exe -ArgumentList "--screenshots","$env:RUNNER_TEMP\shots" -Wait -PassThru -NoNewWindow
+          Get-Content "$env:LOCALAPPDATA\GameLayers\logs\screenshots.log" -ErrorAction SilentlyContinue
+          Get-ChildItem "$env:RUNNER_TEMP\shots" -ErrorAction SilentlyContinue | Out-Host
+          if ($p.ExitCode -ne 0) { throw "screenshots failed ($($p.ExitCode))" }
+
+      - name: Upload screenshots
+        if: success() || failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots
+          path: ${{ runner.temp }}/shots
+          if-no-files-found: ignore
+
       - name: Client signs in and uploads to a real server (WinHTTP + device certificate)
         if: success() || failure()
         shell: pwsh

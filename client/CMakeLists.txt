@@ -23,15 +23,19 @@ add_executable(GameLayers WIN32
   src/muxer.cpp
   src/paths.cpp
   src/recorder.cpp
+  src/screenshots.cpp
   src/selftest.cpp
   src/server_link.cpp
   src/sync.cpp
   src/thumbs.cpp
   src/video_encoder.cpp
+  src/ui/canvas.cpp
   src/ui/gfx.cpp
   src/ui/library.cpp
   src/ui/overlay.cpp
+  src/ui/player.cpp
   src/ui/prompt.cpp
+  src/ui/settings.cpp
   res/app.rc
 )
 add_dependencies(GameLayers gl_version)
@@ -42,7 +46,7 @@ target_link_options(GameLayers PRIVATE -municode)
 target_link_libraries(GameLayers PRIVATE gl_common gl_ffmpeg
   d3d11 dxgi d2d1 dwrite windowscodecs runtimeobject
   mmdevapi ole32 oleaut32 uuid avrt ksuser winmm
-  winhttp crypt32 comctl32 comdlg32 uxtheme dwmapi shcore shell32 user32 gdi32 advapi32)
+  winhttp mfplat mfplay propsys crypt32 comctl32 comdlg32 uxtheme dwmapi shcore shell32 user32 gdi32 advapi32)
 
 # FFmpeg DLLs next to the exe, so it runs straight from the build folder.
 add_custom_command(TARGET GameLayers POST_BUILD

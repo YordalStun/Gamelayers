@@ -1,61 +1,131 @@
 #include "ui/library.h"
-#include <commctrl.h>
 #include <dwmapi.h>
 #include <shellapi.h>
-#include <uxtheme.h>
+#include <windowsx.h>
 #include <algorithm>
+#include <cmath>
 #include <format>
+#include <map>
+#include "gl/log.h"
 #include "gl/util.h"
-#include "ui/gfx.h"
 #include "../guard.h"
 
 namespace gl::ui {
 namespace {
-constexpr int kHeader = 84, kPad = 14, kBtnH = 30;
-enum { ID_LIST = 100, ID_MARKERS, ID_PLAY, ID_FOLDER, ID_ROOT, ID_REFRESH };
-COLORREF cr(UINT32 c) { return RGB((c >> 16) & 255, (c >> 8) & 255, c & 255); }
+
+constexpr float kHead = 76, kPad = 28, kGap = 18;
+constexpr UINT_PTR TIMER_PLAYHEAD = 1;
+
+enum Hit {
+  H_NONE, H_BACK, H_GAME, H_MATCH, H_SETTINGS, H_CREW, H_ROOT, H_PLAY, H_TIMELINE, H_FRAME, H_MARKER,
+  H_FOLDER, H_EXTERNAL, H_DELETE, H_REFRESH
+};
 
 std::wstring w(const std::string& s) { return widen(s); }
+
+using nlohmann::json;
+int64_t ji(const json& j, const char* k) {
+  return j.is_object() && j.contains(k) && j[k].is_number() ? (int64_t)std::llround(j[k].get<double>()) : 0;
+}
+std::string js(const json& j, const char* k) {
+  return j.is_object() && j.contains(k) && j[k].is_string() ? j[k].get<std::string>() : std::string();
+}
 
 uint64_t folder_bytes(const fs::path& p) {
   uint64_t n = 0;
   std::error_code ec;
-  for (auto& e : fs::directory_iterator(p, ec))
+  for (auto& e : fs::recursive_directory_iterator(p, ec))
     if (e.is_regular_file(ec)) n += e.file_size(ec);
   return n;
 }
 
-std::wstring when(const Session& s) {
-  // Folder ids start with the local start time: 2026-12-20_2114
-  if (s.id.size() >= 15) return w(s.id.substr(0, 10) + " " + s.id.substr(11, 2) + ":" + s.id.substr(13, 2));
-  return w(s.started_utc);
+// Folder ids start with the local start time: 2026-12-20_2114
+std::wstring when(const Session& s, bool with_time = true) {
+  if (s.id.size() < 15) return w(s.started_utc);
+  int y = std::atoi(s.id.substr(0, 4).c_str()), m = std::atoi(s.id.substr(5, 2).c_str()),
+      d = std::atoi(s.id.substr(8, 2).c_str());
+  const std::wstring hm = w(s.id.substr(11, 2) + ":" + s.id.substr(13, 2));
+  SYSTEMTIME now;
+  GetLocalTime(&now);
+  auto days = [](int y, int m, int d) {  // days since a fixed point, for "yesterday"
+    if (m < 3) { y--; m += 12; }
+    return 365 * y + y / 4 - y / 100 + y / 400 + (153 * (m - 3) + 2) / 5 + d;
+  };
+  const int diff = days(now.wYear, now.wMonth, now.wDay) - days(y, m, d);
+  static const wchar_t* mon[] = {L"Jan", L"Feb", L"Mar", L"Apr", L"May", L"Jun",
+                                 L"Jul", L"Aug", L"Sep", L"Oct", L"Nov", L"Dec"};
+  static const wchar_t* wd[] = {L"Sun", L"Mon", L"Tue", L"Wed", L"Thu", L"Fri", L"Sat"};
+  std::wstring day;
+  if (diff == 0) day = L"Today";
+  else if (diff == 1) day = L"Yesterday";
+  else if (diff > 1 && diff < 7) day = wd[(days(y, m, d) + 2) % 7];  // 0 = Sunday for this epoch
+  else day = std::format(L"{} {}", d, mon[std::clamp(m, 1, 12) - 1]) + (y != now.wYear ? std::format(L" {}", y) : L"");
+  return with_time ? day + L", " + hm : day;
 }
 
-std::wstring state_text(const Session& s) {
-  switch (s.state) {
-    case SessionState::Recording: return L"Recording";
-    case SessionState::Recovered: return L"Recovered";
-    default: return s.kept ? L"Kept" : L"Saved";
-  }
+std::wstring hours(int64_t ms) {
+  const int64_t min = ms / 60000;
+  if (min < 60) return std::format(L"{}m", min);
+  return std::format(L"{}h {}m", min / 60, min % 60);
 }
+
+std::wstring gb(uint64_t b) { return w(format_bytes(b)); }
+
+// Marker colours on the timeline and in the list.
+UINT32 marker_color(const Marker& m) {
+  if (m.source == MarkerSource::Manual) return kPink;
+  const std::string& l = m.label;
+  if (l == "Death" || l == "Defeat") return kRed;
+  if (l == "Victory") return kGreen;
+  if (l == "Assist") return kBlue;
+  if (l.find("kill") != std::string::npos || l == "Kill" || l == "Pentakill" || l == "First blood" || l == "Ace")
+    return kCyan;
+  return kGold;  // objectives
+}
+
+std::wstring kda_text(const json& st) {
+  return std::format(L"{} / {} / {}", ji(st, "kills"), ji(st, "deaths"), ji(st, "assists"));
+}
+
+std::wstring result_text(const json& st) {
+  auto r = js(st, "result");
+  return r == "Win" ? L"WIN" : r == "Lose" ? L"LOSS" : L"";
+}
+
+fs::path thumb_of(const std::wstring& folder, const Session& s) {
+  auto t = js(s.extra, "thumb");
+  return t.empty() ? fs::path() : fs::path(folder) / widen(t);
+}
+
+fs::path video_of(const std::wstring& folder, const Session& s) {
+  for (const auto& f : s.files) {
+    auto p = fs::path(folder) / widen(f.name);
+    std::error_code ec;
+    if (fs::exists(p, ec)) return p;
+  }
+  return {};
+}
+
 }  // namespace
+
+// ---------------------------------------------------------------- window
 
 void LibraryWindow::create(HINSTANCE inst, const std::wstring& root, const std::wstring& build) {
   inst_ = inst;
   root_ = root;
   build_ = build;
-  bg_ = CreateSolidBrush(cr(kNight));
   WNDCLASSEXW wc{sizeof(wc)};
   wc.lpfnWndProc = proc;
   wc.hInstance = inst;
   wc.lpszClassName = L"GameLayersLibrary";
   wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-  wc.hbrBackground = bg_;
+  wc.hbrBackground = nullptr;
   wc.hIcon = make_app_icon(32);
   wc.hIconSm = make_app_icon(16);
   RegisterClassExW(&wc);
-  hwnd_ = CreateWindowExW(0, L"GameLayersLibrary", (L"Game Layers \u2014 " + build).c_str(), WS_OVERLAPPEDWINDOW,
-                          CW_USEDEFAULT, CW_USEDEFAULT, 1080, 680, nullptr, nullptr, inst, this);
+  hwnd_ = CreateWindowExW(0, L"GameLayersLibrary", (L"Game Layers \u2014 " + build).c_str(),
+                          WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT, 1280, 800, nullptr,
+                          nullptr, inst, this);
 }
 
 void LibraryWindow::show() {
@@ -64,6 +134,19 @@ void LibraryWindow::show() {
   ShowWindow(hwnd_, IsIconic(hwnd_) ? SW_RESTORE : SW_SHOW);
   SetForegroundWindow(hwnd_);
 }
+
+void LibraryWindow::set_recordings_dir(const std::wstring& dir) {
+  if (dir == root_) return;
+  root_ = dir;
+  go(Page::Home);
+  refresh();
+}
+
+void LibraryWindow::stop_playback() {
+  if (player_.is_open()) player_.pause();
+}
+
+float LibraryWindow::dip(int px) const { return px * 96.f / (float)GetDpiForWindow(hwnd_); }
 
 LRESULT CALLBACK LibraryWindow::proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
   if (m == WM_NCCREATE) {
@@ -81,193 +164,747 @@ LRESULT LibraryWindow::handle(UINT m, WPARAM wp, LPARAM lp) {
     case WM_CREATE: {
       BOOL dark = TRUE;
       DwmSetWindowAttribute(hwnd_, 20 /*DWMWA_USE_IMMERSIVE_DARK_MODE*/, &dark, sizeof dark);
-      NONCLIENTMETRICSW ncm{sizeof(ncm)};
-      SystemParametersInfoW(SPI_GETNONCLIENTMETRICS, sizeof ncm, &ncm, 0);
-      ncm.lfMessageFont.lfHeight = -15;
-      font_ = CreateFontIndirectW(&ncm.lfMessageFont);
-      auto make_list = [&](int id) {
-        HWND l = CreateWindowExW(0, WC_LISTVIEWW, L"", WS_CHILD | WS_VISIBLE | LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS,
-                                 0, 0, 10, 10, hwnd_, (HMENU)(INT_PTR)id, inst_, nullptr);
-        ListView_SetExtendedListViewStyle(l, LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER);
-        SetWindowTheme(l, L"DarkMode_Explorer", nullptr);
-        SetWindowTheme(ListView_GetHeader(l), L"DarkMode_ItemsView", nullptr);
-        ListView_SetBkColor(l, cr(kPanel));
-        ListView_SetTextBkColor(l, cr(kPanel));
-        ListView_SetTextColor(l, cr(kText));
-        SendMessageW(l, WM_SETFONT, (WPARAM)font_, TRUE);
-        return l;
-      };
-      list_ = make_list(ID_LIST);
-      markers_ = make_list(ID_MARKERS);
-      const wchar_t* cols[] = {L"When", L"Game", L"Length", L"Markers", L"Highlights", L"Size", L"Status"};
-      const int widths[] = {150, 150, 80, 80, 90, 90, 90};
-      for (int i = 0; i < 7; ++i) {
-        LVCOLUMNW c{LVCF_TEXT | LVCF_WIDTH};
-        c.pszText = const_cast<wchar_t*>(cols[i]);
-        c.cx = widths[i];
-        ListView_InsertColumn(list_, i, &c);
-      }
-      const wchar_t* mcols[] = {L"Time", L"Marker", L"From"};
-      const int mw[] = {70, 150, 70};
-      for (int i = 0; i < 3; ++i) {
-        LVCOLUMNW c{LVCF_TEXT | LVCF_WIDTH};
-        c.pszText = const_cast<wchar_t*>(mcols[i]);
-        c.cx = mw[i];
-        ListView_InsertColumn(markers_, i, &c);
-      }
-      auto btn = [&](const wchar_t* t, int id) {
-        HWND b = CreateWindowExW(0, L"BUTTON", t, WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 0, 0, 10, 10, hwnd_,
-                                 (HMENU)(INT_PTR)id, inst_, nullptr);
-        SetWindowTheme(b, L"DarkMode_Explorer", nullptr);
-        SendMessageW(b, WM_SETFONT, (WPARAM)font_, TRUE);
-        return b;
-      };
-      btn_play_ = btn(L"Play", ID_PLAY);
-      btn_folder_ = btn(L"Show in folder", ID_FOLDER);
-      btn_root_ = btn(L"Open recordings", ID_ROOT);
-      btn_refresh_ = btn(L"Refresh", ID_REFRESH);
+      COLORREF cap = RGB(0x0D, 0x0B, 0x1C);
+      DwmSetWindowAttribute(hwnd_, 35 /*DWMWA_CAPTION_COLOR*/, &cap, sizeof cap);
       return 0;
     }
-    case WM_SIZE: layout(); return 0;
-    case WM_PAINT: paint(); return 0;
+    case WM_SIZE:
+      cv_.resize(LOWORD(lp), HIWORD(lp));
+      InvalidateRect(hwnd_, nullptr, FALSE);
+      return 0;
+    case WM_DPICHANGED: {
+      auto* r = reinterpret_cast<RECT*>(lp);
+      SetWindowPos(hwnd_, nullptr, r->left, r->top, r->right - r->left, r->bottom - r->top, SWP_NOZORDER);
+      return 0;
+    }
+    case WM_GETMINMAXINFO: {
+      auto* mm = reinterpret_cast<MINMAXINFO*>(lp);
+      mm->ptMinTrackSize = {900, 620};
+      return 0;
+    }
+    case WM_PAINT: {
+      PAINTSTRUCT ps;
+      BeginPaint(hwnd_, &ps);
+      paint();
+      EndPaint(hwnd_, &ps);
+      return 0;
+    }
     case WM_ERASEBKGND: return 1;
-    case WM_CTLCOLORBTN: return (LRESULT)bg_;
-    case WM_CLOSE: ShowWindow(hwnd_, SW_HIDE); return 0;  // stays in the tray
-    case WM_COMMAND:
-      switch (LOWORD(wp)) {
-        case ID_PLAY: play_selected(); break;
-        case ID_FOLDER: {
-          auto f = selected_folder();
-          if (!f.empty()) ShellExecuteW(hwnd_, L"open", f.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
-          break;
-        }
-        case ID_ROOT: ShellExecuteW(hwnd_, L"open", root_.c_str(), nullptr, nullptr, SW_SHOWNORMAL); break;
-        case ID_REFRESH: refresh(); break;
+    case WM_CLOSE:
+      player_.close();
+      ShowWindow(hwnd_, SW_HIDE);  // stays in the tray
+      go(Page::Home);
+      return 0;
+    case WM_TIMER:
+      if (wp == TIMER_PLAYHEAD) {
+        player_.tick();
+        InvalidateRect(hwnd_, nullptr, FALSE);
       }
       return 0;
-    case WM_NOTIFY: {
-      auto* nm = reinterpret_cast<NMHDR*>(lp);
-      if (nm->idFrom == ID_LIST && nm->code == LVN_ITEMCHANGED) fill_markers();
-      if (nm->idFrom == ID_LIST && nm->code == NM_DBLCLK) play_selected();
+    case WM_MOUSEMOVE: {
+      mouse_x_ = dip(GET_X_LPARAM(lp));
+      mouse_y_ = dip(GET_Y_LPARAM(lp));
+      if (!tracking_) {
+        TRACKMOUSEEVENT t{sizeof t, TME_LEAVE, hwnd_, 0};
+        TrackMouseEvent(&t);
+        tracking_ = true;
+      }
+      const auto* h = cv_.hit_at(mouse_x_, mouse_y_);
+      int id = h ? h->id : 0, arg = h ? h->arg : 0;
+      SetCursor(LoadCursorW(nullptr, id ? IDC_HAND : IDC_ARROW));
+      if (id != hover_id_ || arg != hover_arg_ || id == H_TIMELINE) {
+        hover_id_ = id;
+        hover_arg_ = arg;
+        InvalidateRect(hwnd_, nullptr, FALSE);
+      }
       return 0;
     }
+    case WM_MOUSELEAVE:
+      tracking_ = false;
+      mouse_x_ = mouse_y_ = -1;
+      hover_id_ = hover_arg_ = 0;
+      InvalidateRect(hwnd_, nullptr, FALSE);
+      return 0;
+    case WM_SETCURSOR:
+      if (LOWORD(lp) == HTCLIENT) {
+        SetCursor(LoadCursorW(nullptr, hover_id_ ? IDC_HAND : IDC_ARROW));
+        return TRUE;
+      }
+      break;
+    case WM_LBUTTONUP: click(dip(GET_X_LPARAM(lp)), dip(GET_Y_LPARAM(lp))); return 0;
+    case WM_XBUTTONUP:
+      if (page_ != Page::Home) go(page_ == Page::Match ? Page::Game : Page::Home);
+      return TRUE;
+    case WM_MOUSEWHEEL: scroll(-GET_WHEEL_DELTA_WPARAM(wp) / 120.f * 90.f); return 0;
+    case WM_KEYDOWN:
+      if ((wp == VK_ESCAPE || wp == VK_BACK) && page_ != Page::Home) go(page_ == Page::Match ? Page::Game : Page::Home);
+      else if (wp == VK_SPACE && page_ == Page::Match) {
+        if (!player_.is_open()) play_from(0);
+        else player_.toggle();
+      } else if ((wp == VK_LEFT || wp == VK_RIGHT) && player_.is_open())
+        player_.seek(player_.position_ms() + (wp == VK_LEFT ? -5000 : 5000));
+      else if (wp == VK_F5) refresh();
+      InvalidateRect(hwnd_, nullptr, FALSE);
+      return 0;
   }
   return DefWindowProcW(hwnd_, m, wp, lp);
 }
 
-void LibraryWindow::layout() {
-  RECT rc;
-  GetClientRect(hwnd_, &rc);
-  const int W = rc.right, H = rc.bottom;
-  const int right_w = 320;
-  const int top = kHeader + kPad, bottom = H - kPad - kBtnH - 10;
-  MoveWindow(list_, kPad, top, W - right_w - kPad * 3, bottom - top, TRUE);
-  MoveWindow(markers_, W - right_w - kPad, top, right_w, bottom - top, TRUE);
-  int x = kPad;
-  for (HWND b : {btn_play_, btn_folder_, btn_root_, btn_refresh_}) {
-    MoveWindow(b, x, H - kPad - kBtnH, 140, kBtnH, TRUE);
-    x += 150;
+// ---------------------------------------------------------------- data
+
+void LibraryWindow::refresh() {
+  entries_.clear();
+  groups_.clear();
+  total_bytes_ = 0;
+  std::error_code ec;
+  for (auto& e : fs::directory_iterator(fs::path(root_), ec)) {
+    if (!e.is_directory()) continue;
+    auto s = load_session(e.path() / L"session.json");
+    if (!s) continue;
+    Entry en{e.path().wstring(), *s, folder_bytes(e.path()), json::object()};
+    if (s->extra.contains("stats") && s->extra["stats"].is_object()) en.stats = s->extra["stats"];
+    total_bytes_ += en.bytes;
+    entries_.push_back(std::move(en));
+  }
+  std::sort(entries_.begin(), entries_.end(), [](const Entry& a, const Entry& b) { return a.s.id > b.s.id; });
+  for (int i = 0; i < (int)entries_.size(); ++i) {
+    const auto& s = entries_[i].s;
+    auto it = std::find_if(groups_.begin(), groups_.end(), [&](const Group& g) { return g.id == s.game_id; });
+    if (it == groups_.end()) {
+      groups_.push_back({s.game_id, w(s.game_name.empty() ? s.game_id : s.game_name), {}, 0});
+      it = groups_.end() - 1;
+    }
+    it->idx.push_back(i);
+    it->total_ms += s.duration_ms();
+  }
+  if (page_ == Page::Match && !match()) go(group() ? Page::Game : Page::Home);
+  else if (page_ == Page::Game && !group()) go(Page::Home);
+  InvalidateRect(hwnd_, nullptr, FALSE);
+}
+
+const LibraryWindow::Group* LibraryWindow::group() const {
+  for (auto& g : groups_)
+    if (g.id == game_id_) return &g;
+  return nullptr;
+}
+
+int LibraryWindow::match_index() const {
+  for (int i = 0; i < (int)entries_.size(); ++i)
+    if (entries_[i].s.id == match_id_) return i;
+  return -1;
+}
+
+const LibraryWindow::Entry* LibraryWindow::match() const {
+  int i = match_index();
+  return i >= 0 ? &entries_[i] : nullptr;
+}
+
+void LibraryWindow::open_match(const std::string& id) {
+  refresh();
+  match_id_ = id;
+  if (auto* e = match()) {
+    game_id_ = e->s.game_id;
+    go(Page::Match);
+  }
+}
+
+void LibraryWindow::show_game(const std::string& id) {
+  refresh();
+  game_id_ = id;
+  go(group() ? Page::Game : Page::Home);
+}
+
+void LibraryWindow::go(Page p) {
+  if (p != Page::Match) {
+    player_.close();
+    KillTimer(hwnd_, TIMER_PLAYHEAD);
+  }
+  page_ = p;
+  scroll_ = 0;
+  marker_scroll_ = 0;
+  hover_id_ = 0;
+  InvalidateRect(hwnd_, nullptr, FALSE);
+}
+
+void LibraryWindow::scroll(float dy) {
+  if (page_ == Page::Match) {
+    if (inside(markers_box_, mouse_x_, mouse_y_)) {
+      const float max = std::max(0.f, marker_content_h_ - (markers_box_.bottom - markers_box_.top));
+      marker_scroll_ = std::clamp(marker_scroll_ + dy, 0.f, max);
+    }
+  } else {
+    scroll_ = std::clamp(scroll_ + dy, 0.f, std::max(0.f, content_h_ - view_h_));
   }
   InvalidateRect(hwnd_, nullptr, FALSE);
 }
 
-void LibraryWindow::paint() {
-  PAINTSTRUCT ps;
-  HDC dc = BeginPaint(hwnd_, &ps);
-  RECT rc;
-  GetClientRect(hwnd_, &rc);
-  FillRect(dc, &rc, bg_);
-  // Header drawn with Direct2D: logo, name, build, recorder and server status.
-  const int W = rc.right;
-  HBITMAP bmp = render_dib(W, kHeader, [&](ID2D1RenderTarget* rt) {
-    ComPtr<ID2D1SolidColorBrush> panel, line;
-    rt->CreateSolidColorBrush(rgb(kNight), &panel);
-    rt->CreateSolidColorBrush(rgb(0xFFFFFF, 0.07f), &line);
-    rt->FillRectangle({0, 0, (float)W, (float)kHeader}, panel.Get());
-    rt->DrawLine({0, kHeader - 0.5f}, {(float)W, kHeader - 0.5f}, line.Get());
-    draw_mark(rt, {16, 14, 72, 70});
-    draw_text(rt, L"Game Layers", {84, 14, 400, 44}, 22, kText, DWRITE_FONT_WEIGHT_SEMI_BOLD);
-    draw_text(rt, build_, {84, 44, 400, 66}, 13, kMuted);
-    draw_text(rt, status_.recording, {(float)W - 520, 14, (float)W - 18, 40}, 14, kText, DWRITE_FONT_WEIGHT_NORMAL,
-              DWRITE_TEXT_ALIGNMENT_TRAILING);
-    draw_text(rt, status_.server, {(float)W - 520, 42, (float)W - 18, 66}, 13, status_.server_mismatch ? kGold : kMuted,
-              DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_TRAILING);
-  });
-  HDC mem = CreateCompatibleDC(dc);
-  HGDIOBJ old = SelectObject(mem, bmp);
-  BitBlt(dc, 0, 0, W, kHeader, mem, 0, 0, SRCCOPY);
-  SelectObject(mem, old);
-  DeleteDC(mem);
-  DeleteObject(bmp);
-  EndPaint(hwnd_, &ps);
-}
-
 void LibraryWindow::set_status(const LibraryStatus& s) {
-  if (s.recording == status_.recording && s.server == status_.server && s.server_mismatch == status_.server_mismatch) return;
+  if (s.recording == status_.recording && s.server == status_.server && s.server_mismatch == status_.server_mismatch)
+    return;
   status_ = s;
-  if (hwnd_) {
-    RECT r{0, 0, 4000, kHeader};
-    InvalidateRect(hwnd_, &r, FALSE);
-  }
+  if (hwnd_ && IsWindowVisible(hwnd_)) InvalidateRect(hwnd_, nullptr, FALSE);
 }
 
-void LibraryWindow::refresh() {
-  rows_.clear();
-  std::error_code ec;
-  for (auto& e : fs::directory_iterator(fs::path(root_), ec)) {
-    if (!e.is_directory()) continue;
-    if (auto s = load_session(e.path() / L"session.json")) rows_.push_back({e.path().wstring(), *s, folder_bytes(e.path())});
+// ---------------------------------------------------------------- actions
+
+void LibraryWindow::click(float x, float y) {
+  const auto* h = cv_.hit_at(x, y);
+  if (!h) return;
+  switch (h->id) {
+    case H_BACK: go(page_ == Page::Match ? Page::Game : Page::Home); break;
+    case H_GAME:
+      if (h->arg >= 0 && h->arg < (int)groups_.size()) {
+        game_id_ = groups_[h->arg].id;
+        go(Page::Game);
+      }
+      break;
+    case H_MATCH:
+      if (h->arg >= 0 && h->arg < (int)entries_.size()) {
+        match_id_ = entries_[h->arg].s.id;
+        go(Page::Match);
+      }
+      break;
+    case H_SETTINGS: if (on_settings) on_settings(); break;
+    case H_CREW: if (on_crew) on_crew(); break;
+    case H_ROOT: ShellExecuteW(hwnd_, L"open", root_.c_str(), nullptr, nullptr, SW_SHOWNORMAL); break;
+    case H_REFRESH: refresh(); break;
+    case H_PLAY:
+      if (!player_.is_open()) play_from(0);
+      else player_.toggle();
+      break;
+    case H_TIMELINE: {
+      const float f = std::clamp((x - timeline_.left) / std::max(1.f, timeline_.right - timeline_.left), 0.f, 1.f);
+      play_from((int64_t)(f * timeline_ms_));
+      break;
+    }
+    case H_FRAME:
+    case H_MARKER: play_from(h->arg); break;
+    case H_FOLDER:
+      if (auto* e = match()) ShellExecuteW(hwnd_, L"open", e->folder.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+      break;
+    case H_EXTERNAL:
+      if (auto* e = match()) {
+        auto v = video_of(e->folder, e->s);
+        player_.pause();
+        if (!v.empty()) ShellExecuteW(hwnd_, L"open", v.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+      }
+      break;
+    case H_DELETE: delete_match(); break;
   }
-  std::sort(rows_.begin(), rows_.end(), [](const Row& a, const Row& b) { return a.s.id > b.s.id; });
-  ListView_DeleteAllItems(list_);
-  for (size_t i = 0; i < rows_.size(); ++i) {
-    const auto& s = rows_[i].s;
-    int hl = (int)std::count_if(s.highlights.begin(), s.highlights.end(), [](auto& h) { return h.kept; });
-    std::wstring cells[7] = {when(s), w(s.game_name), w(format_duration(s.duration_ms())), std::to_wstring(s.markers.size()),
-                             std::to_wstring(hl), w(format_bytes(rows_[i].bytes)), state_text(s)};
-    LVITEMW it{LVIF_TEXT};
-    it.iItem = (int)i;
-    it.pszText = cells[0].data();
-    ListView_InsertItem(list_, &it);
-    for (int c = 1; c < 7; ++c) ListView_SetItemText(list_, (int)i, c, cells[c].data());
-  }
-  if (!rows_.empty()) ListView_SetItemState(list_, 0, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
-  fill_markers();
+  InvalidateRect(hwnd_, nullptr, FALSE);
 }
 
-std::wstring LibraryWindow::selected_folder() const {
-  int i = ListView_GetNextItem(list_, -1, LVNI_SELECTED);
-  return i >= 0 && i < (int)rows_.size() ? rows_[i].folder : std::wstring();
-}
-
-void LibraryWindow::fill_markers() {
-  ListView_DeleteAllItems(markers_);
-  int i = ListView_GetNextItem(list_, -1, LVNI_SELECTED);
-  if (i < 0 || i >= (int)rows_.size()) return;
-  int n = 0;
-  for (const auto& m : rows_[i].s.markers) {
-    std::wstring t = w(format_duration(m.time_ms)), label = w(m.label) + (m.weight == "high" ? L" \u2605" : L""),
-                 src = w(to_string(m.source));
-    LVITEMW it{LVIF_TEXT};
-    it.iItem = n;
-    it.pszText = t.data();
-    ListView_InsertItem(markers_, &it);
-    ListView_SetItemText(markers_, n, 1, label.data());
-    ListView_SetItemText(markers_, n, 2, src.data());
-    ++n;
-  }
-}
-
-void LibraryWindow::play_selected() {
-  int i = ListView_GetNextItem(list_, -1, LVNI_SELECTED);
-  if (i < 0 || i >= (int)rows_.size()) return;
-  for (const auto& f : rows_[i].s.files) {
-    auto p = fs::path(rows_[i].folder) / widen(f.name);
-    if (fs::exists(p)) {
-      ShellExecuteW(hwnd_, L"open", p.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+void LibraryWindow::play_from(int64_t ms) {
+  const Entry* e = match();
+  if (!e) return;
+  // A session has one file unless the game changed resolution: find the part.
+  const MediaFile* part = nullptr;
+  for (auto& f : e->s.files)
+    if (ms >= f.start_ms || !part) part = &f;
+  if (!part) return;
+  fs::path file = fs::path(e->folder) / widen(part->name);
+  if (!player_.is_open() || player_.file() != file) {
+    if (!player_.open(hwnd_, file)) {
+      MessageBoxW(hwnd_, L"Windows couldn't open this video. Try \"Open in your player\".", L"Game Layers",
+                  MB_ICONWARNING);
       return;
     }
+    SetTimer(hwnd_, TIMER_PLAYHEAD, 200, nullptr);
   }
+  place_player();
+  player_.seek(ms - part->start_ms);
+  player_.play();
+}
+
+void LibraryWindow::place_player() {
+  if (!player_.is_open()) return;
+  const float s = GetDpiForWindow(hwnd_) / 96.f;
+  RECT r{(LONG)std::lround(video_.left * s), (LONG)std::lround(video_.top * s), (LONG)std::lround(video_.right * s),
+         (LONG)std::lround(video_.bottom * s)};
+  player_.place(r);
+}
+
+void LibraryWindow::delete_match() {
+  const Entry* e = match();
+  if (!e) return;
+  auto msg = std::format(L"Delete this {} match from {}?\n\nIt goes to the Recycle Bin ({}), so you can still get it back.",
+                         w(e->s.game_name), when(e->s), gb(e->bytes));
+  if (MessageBoxW(hwnd_, msg.c_str(), L"Game Layers", MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) != IDYES) return;
+  player_.close();
+  std::wstring from = e->folder;
+  from.push_back(L'\0');  // double-null terminated
+  SHFILEOPSTRUCTW op{};
+  op.hwnd = hwnd_;
+  op.wFunc = FO_DELETE;
+  op.pFrom = from.c_str();
+  op.fFlags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT;
+  if (SHFileOperationW(&op) != 0 || op.fAnyOperationsAborted) {
+    MessageBoxW(hwnd_, L"Couldn't move it to the Recycle Bin. Is the video open in another program?", L"Game Layers",
+                MB_ICONWARNING);
+    return;
+  }
+  log_info("library: deleted {} (to the Recycle Bin)", e->s.id);
+  go(Page::Game);
+  refresh();
+}
+
+// ---------------------------------------------------------------- painting
+
+void LibraryWindow::paint() {
+  if (!cv_.begin(hwnd_)) return;
+  cv_.clear(kNight);
+  switch (page_) {
+    case Page::Home: paint_home(); break;
+    case Page::Game: paint_game(); break;
+    case Page::Match: paint_match(); break;
+  }
+  paint_header();  // last: on top of scrolled content
+  cv_.end();
+  if (page_ == Page::Match) place_player();
+}
+
+void LibraryWindow::paint_header() {
+  const float W = cv_.width();
+  cv_.fill({0, 0, W, kHead}, kNight);
+  cv_.line({0, kHead - 0.5f}, {W, kHead - 0.5f}, 0xFFFFFF, 0.07f);
+  draw_mark(cv_.rt(), {kPad - 6, 12, kPad + 46, 64});
+  cv_.text(L"Game Layers", {kPad + 56, 14, kPad + 400, 42}, 21, kText, 1, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+  cv_.text(build_, {kPad + 56, 40, kPad + 400, 60}, 12.5f, kMuted);
+
+  // Buttons on the right: Settings, Crew, Recordings folder.
+  float x = W - kPad;
+  auto pill = [&](const std::wstring& t, int id) {
+    const float tw = cv_.text_width(t, 13.5f) + 28;
+    D2D1_RECT_F r{x - tw, 22, x, 54};
+    const bool hov = hover_id_ == id;
+    cv_.fill(r, hov ? kPanel2 : kPanel, 1, 16);
+    cv_.stroke(r, 0xFFFFFF, hov ? 0.18f : 0.09f, 16);
+    cv_.text(t, r, 13.5f, kText, 1, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_CENTER);
+    cv_.hit(r, id);
+    x -= tw + 10;
+  };
+  pill(L"\u2699  Settings", H_SETTINGS);
+  if (on_crew) pill(L"Crew", H_CREW);
+  pill(L"Recordings folder", H_ROOT);
+
+  // Status in the middle: recording state and friend server.
+  const float sx = kPad + 260, sw = x - sx - 10;
+  if (sw > 120) {
+    if (status_.is_recording) cv_.circle({sx + sw - cv_.text_width(status_.recording, 13.5f) - 12, 29}, 4.5f, kRed);
+    cv_.text(status_.recording, {sx, 18, sx + sw, 40}, 13.5f, kText, 1, DWRITE_FONT_WEIGHT_NORMAL,
+             DWRITE_TEXT_ALIGNMENT_TRAILING);
+    cv_.text(status_.server, {sx, 40, sx + sw, 60}, 12.5f, status_.server_mismatch ? kGold : kMuted, 1,
+             DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_TRAILING);
+  }
+}
+
+void LibraryWindow::paint_home() {
+  const float W = cv_.width(), H = cv_.height();
+  view_h_ = H - kHead;
+  float y = kHead + 26 - scroll_;
+  cv_.text(L"Your games", {kPad, y, W - kPad, y + 36}, 26, kText, 1, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+  y += 52;
+
+  if (groups_.empty()) {
+    D2D1_RECT_F box{kPad, y, W - kPad, y + 300};
+    cv_.fill(box, kPanel, 1, 18);
+    cv_.stroke(box, 0xFFFFFF, 0.07f, 18);
+    draw_mark(cv_.rt(), {W / 2 - 40, y + 40, W / 2 + 40, y + 120}, 0.9f);
+    cv_.text(L"No recordings yet", {kPad, y + 138, W - kPad, y + 170}, 20, kText, 1, DWRITE_FONT_WEIGHT_SEMI_BOLD,
+             DWRITE_TEXT_ALIGNMENT_CENTER);
+    cv_.para(L"Start a League of Legends match and Game Layers records it by itself.\nPress Ctrl+Alt+M during a game "
+             L"to mark a moment. Your matches show up here when the game closes.",
+             {W / 2 - 330, y + 178, W / 2 + 330, y + 260}, 14.5f, kMuted, 1, DWRITE_TEXT_ALIGNMENT_CENTER);
+    content_h_ = 0;
+    return;
+  }
+
+  const float tile_w = 360, tile_h = 236;
+  const int cols = std::max(1, (int)((W - 2 * kPad + kGap) / (tile_w + kGap)));
+  const float tw = (W - 2 * kPad - (cols - 1) * kGap) / cols, th = tw * tile_h / tile_w;
+  for (int g = 0; g < (int)groups_.size(); ++g) {
+    const auto& gr = groups_[g];
+    const float tx = kPad + (g % cols) * (tw + kGap), ty = y + (g / cols) * (th + kGap);
+    D2D1_RECT_F r{tx, ty, tx + tw, ty + th};
+    const bool hov = hover_id_ == H_GAME && hover_arg_ == g;
+    cv_.fill(r, kPanel, 1, 16);
+    // Picture: the newest match that has one.
+    bool pic = false;
+    for (int i : gr.idx)
+      if (!pic) pic = cv_.picture(thumb_of(entries_[i].folder, entries_[i].s), r, 16, hov ? 1.f : 0.85f);
+    if (!pic) cv_.hgrad(r, 0x1C1836, 0x2A1F4F, 1, 16);
+    cv_.fade({r.left, r.top + th * 0.35f, r.right, r.bottom}, kNight, 0, 0.92f);
+    cv_.stroke(r, hov ? kCyan : 0xFFFFFF, hov ? 0.8f : 0.08f, 16, hov ? 2.f : 1.f);
+
+    // League: win rate chip.
+    int wins = 0, losses = 0;
+    for (int i : gr.idx) {
+      auto res = js(entries_[i].stats, "result");
+      wins += res == "Win";
+      losses += res == "Lose";
+    }
+    if (wins + losses > 0) {
+      auto chip = std::format(L"{}% wins", wins * 100 / (wins + losses));
+      const float cw = cv_.text_width(chip, 12.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 20;
+      D2D1_RECT_F c{r.right - 14 - cw, r.top + 14, r.right - 14, r.top + 40};
+      cv_.fill(c, kNight, 0.75f, 13);
+      cv_.text(chip, c, 12.5f, wins >= losses ? kGreen : kGold, 1, DWRITE_FONT_WEIGHT_SEMI_BOLD,
+               DWRITE_TEXT_ALIGNMENT_CENTER);
+    }
+    cv_.text(gr.name, {r.left + 20, r.bottom - 84, r.right - 20, r.bottom - 52}, 22, kText, 1, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+    const int n = (int)gr.idx.size();
+    cv_.text(std::format(L"{} match{} \u00b7 {} played", n, n == 1 ? L"" : L"es", hours(gr.total_ms)),
+             {r.left + 20, r.bottom - 52, r.right - 20, r.bottom - 32}, 14, kText, 0.85f);
+    cv_.text(L"Last played " + when(entries_[gr.idx.front()].s), {r.left + 20, r.bottom - 32, r.right - 20, r.bottom - 12},
+             12.5f, kMuted);
+    cv_.hit(r, H_GAME, g);
+  }
+  const int rows = ((int)groups_.size() + cols - 1) / cols;
+  y += rows * (th + kGap) + 10;
+
+  // Storage
+  D2D1_RECT_F st{kPad, y, W - kPad, y + 84};
+  cv_.fill(st, kPanel, 1, 14);
+  const double used = (double)total_bytes_ / (1024.0 * 1024 * 1024);
+  const float frac = cap_gb_ > 0 ? (float)std::min(1.0, used / cap_gb_) : 0;
+  cv_.text(L"This PC", {st.left + 20, st.top + 12, st.left + 300, st.top + 34}, 14, kText, 1, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+  cv_.text(std::format(L"{} of your {} GB cap", gb(total_bytes_), cap_gb_), {st.left + 20, st.top + 12, st.right - 20, st.top + 34},
+           13.5f, kMuted, 1, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_TRAILING);
+  D2D1_RECT_F bar{st.left + 20, st.top + 46, st.right - 20, st.top + 56};
+  cv_.fill(bar, 0xFFFFFF, 0.08f, 5);
+  if (frac > 0) cv_.hgrad({bar.left, bar.top, bar.left + (bar.right - bar.left) * frac, bar.bottom}, kCyan,
+                          frac > 0.85f ? kGold : kViolet, 1, 5);
+  cv_.text(std::format(L"{} recordings", entries_.size()), {st.left + 20, st.top + 60, st.right - 20, st.top + 80}, 12, kMuted);
+  y += 84 + 30;
+  content_h_ = y + scroll_ - kHead;
+}
+
+void LibraryWindow::paint_game() {
+  const Group* g = group();
+  if (!g) return;
+  const float W = cv_.width(), H = cv_.height();
+  view_h_ = H - kHead;
+  float y = kHead + 18 - scroll_;
+
+  // Back + banner
+  D2D1_RECT_F back{kPad, y, kPad + 120, y + 30};
+  cv_.text(L"\u2039  All games", back, 14, hover_id_ == H_BACK ? kCyan : kMuted);
+  cv_.hit(back, H_BACK);
+  y += 40;
+  D2D1_RECT_F ban{kPad, y, W - kPad, y + 190};
+  cv_.fill(ban, kPanel, 1, 18);
+  if (!cv_.picture(thumb_of(entries_[g->idx.front()].folder, entries_[g->idx.front()].s), ban, 18, 0.55f))
+    cv_.hgrad(ban, 0x1C1836, 0x2A1F4F, 1, 18);
+  cv_.fade(ban, kNight, 0.1f, 0.9f);
+  cv_.text(g->name, {ban.left + 26, ban.top + 22, ban.right - 26, ban.top + 64}, 32, kText, 1, DWRITE_FONT_WEIGHT_BOLD);
+
+  // Stats chips across the banner.
+  int wins = 0, losses = 0;
+  int64_t k = 0, d = 0, a = 0, with_stats = 0;
+  std::map<std::string, int> champs;
+  for (int i : g->idx) {
+    const auto& st = entries_[i].stats;
+    auto res = js(st, "result");
+    wins += res == "Win";
+    losses += res == "Lose";
+    if (!js(st, "champion").empty()) {
+      ++with_stats;
+      k += ji(st, "kills"); d += ji(st, "deaths"); a += ji(st, "assists");
+      champs[js(st, "champion")]++;
+    }
+  }
+  std::vector<std::pair<std::wstring, std::wstring>> chips;
+  chips.push_back({L"Matches", std::to_wstring(g->idx.size())});
+  chips.push_back({L"Time played", hours(g->total_ms)});
+  if (wins + losses) chips.push_back({L"Wins \u2013 losses", std::format(L"{} \u2013 {}  ({}%)", wins, losses, wins * 100 / (wins + losses))});
+  if (with_stats) {
+    chips.push_back({L"Average KDA", std::format(L"{:.1f} / {:.1f} / {:.1f}", k / (double)with_stats, d / (double)with_stats,
+                                                 a / (double)with_stats)});
+    auto fav = std::max_element(champs.begin(), champs.end(), [](auto& x, auto& y) { return x.second < y.second; });
+    chips.push_back({L"Most played", std::format(L"{} ({})", w(fav->first), fav->second)});
+  }
+  float cx = ban.left + 26;
+  for (auto& [label, value] : chips) {
+    const float cw = std::max(cv_.text_width(value, 18, DWRITE_FONT_WEIGHT_SEMI_BOLD), cv_.text_width(label, 12)) + 32;
+    if (cx + cw > ban.right - 20) break;
+    D2D1_RECT_F c{cx, ban.bottom - 82, cx + cw, ban.bottom - 22};
+    cv_.fill(c, kNight, 0.7f, 12);
+    cv_.text(label, {c.left + 16, c.top + 8, c.right - 10, c.top + 26}, 12, kMuted);
+    cv_.text(value, {c.left + 16, c.top + 26, c.right - 10, c.bottom - 6}, 18, kText, 1, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+    cx += cw + 10;
+  }
+  y += 190 + 28;
+
+  cv_.text(L"Matches", {kPad, y, W - kPad, y + 30}, 19, kText, 1, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+  y += 42;
+  const float card_w = 300;
+  const int cols = std::max(1, (int)((W - 2 * kPad + kGap) / (card_w + kGap)));
+  const float cw = (W - 2 * kPad - (cols - 1) * kGap) / cols, pic_h = cw * 9 / 16, ch = pic_h + 74;
+  for (int n = 0; n < (int)g->idx.size(); ++n) {
+    const int i = g->idx[n];
+    const Entry& e = entries_[i];
+    const float x0 = kPad + (n % cols) * (cw + kGap), y0 = y + (n / cols) * (ch + kGap);
+    if (y0 > H || y0 + ch < kHead) { cv_.hit({x0, y0, x0 + cw, y0 + ch}, H_MATCH, i); continue; }
+    D2D1_RECT_F card{x0, y0, x0 + cw, y0 + ch}, pic{x0, y0, x0 + cw, y0 + pic_h};
+    const bool hov = hover_id_ == H_MATCH && hover_arg_ == i;
+    cv_.fill(card, hov ? kPanel2 : kPanel, 1, 14);
+    if (!cv_.picture(thumb_of(e.folder, e.s), pic, 14)) {
+      cv_.hgrad(pic, 0x1C1836, 0x2A1F4F, 1, 14);
+      draw_mark(cv_.rt(), {x0 + cw / 2 - 24, y0 + pic_h / 2 - 24, x0 + cw / 2 + 24, y0 + pic_h / 2 + 24}, 0.5f);
+    }
+    cv_.stroke(card, hov ? kCyan : 0xFFFFFF, hov ? 0.8f : 0.07f, 14, hov ? 2.f : 1.f);
+    // Result chip and length on the picture.
+    auto res = result_text(e.stats);
+    if (!res.empty()) {
+      D2D1_RECT_F c{x0 + 10, y0 + 10, x0 + 62, y0 + 34};
+      cv_.fill(c, res == L"WIN" ? kGreen : kRed, 0.92f, 6);
+      cv_.text(res, c, 12, 0x0D0B1C, 1, DWRITE_FONT_WEIGHT_BOLD, DWRITE_TEXT_ALIGNMENT_CENTER);
+    }
+    if (e.s.state == SessionState::Recording) {
+      D2D1_RECT_F c{x0 + 10, y0 + 10, x0 + 110, y0 + 34};
+      cv_.fill(c, kRed, 0.92f, 6);
+      cv_.text(L"RECORDING", c, 12, kText, 1, DWRITE_FONT_WEIGHT_BOLD, DWRITE_TEXT_ALIGNMENT_CENTER);
+    }
+    auto len = w(format_duration(e.s.duration_ms()));
+    const float lw = cv_.text_width(len, 12.5f) + 14;
+    D2D1_RECT_F lc{x0 + cw - 10 - lw, y0 + pic_h - 32, x0 + cw - 10, y0 + pic_h - 10};
+    cv_.fill(lc, kNight, 0.8f, 6);
+    cv_.text(len, lc, 12.5f, kText, 1, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_CENTER);
+
+    const std::wstring champ = w(js(e.stats, "champion"));
+    cv_.text(champ.empty() ? w(e.s.game_name) : champ, {x0 + 14, y0 + pic_h + 10, x0 + cw - 120, y0 + pic_h + 36}, 16, kText,
+             1, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+    if (!champ.empty())
+      cv_.text(kda_text(e.stats), {x0 + cw - 130, y0 + pic_h + 10, x0 + cw - 14, y0 + pic_h + 36}, 15, kText, 1,
+               DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_TRAILING);
+    int hl = (int)std::count_if(e.s.highlights.begin(), e.s.highlights.end(), [](auto& h) { return h.kept; });
+    cv_.text(std::format(L"{} \u00b7 {} markers \u00b7 {} highlight{}", when(e.s), e.s.markers.size(), hl, hl == 1 ? L"" : L"s"),
+             {x0 + 14, y0 + pic_h + 38, x0 + cw - 14, y0 + pic_h + 60}, 12.5f, kMuted);
+    cv_.hit(card, H_MATCH, i);
+  }
+  const int rows = ((int)g->idx.size() + cols - 1) / cols;
+  y += rows * (ch + kGap) + 20;
+  content_h_ = y + scroll_ - kHead;
+}
+
+void LibraryWindow::paint_timeline(D2D1_RECT_F r, const Entry& e) {
+  const int64_t dur = std::max<int64_t>(1, e.s.duration_ms());
+  timeline_ = r;
+  timeline_ms_ = dur;
+  auto xat = [&](int64_t ms) { return r.left + (r.right - r.left) * (float)std::clamp<double>((double)ms / dur, 0, 1); };
+  const float mid = (r.top + r.bottom) / 2;
+  // Track, highlight windows, played part.
+  cv_.fill({r.left, mid - 3, r.right, mid + 3}, 0xFFFFFF, 0.1f, 3);
+  for (auto& h : e.s.highlights)
+    if (h.kept) cv_.fill({xat(h.start_ms), r.top + 4, std::max(xat(h.end_ms), xat(h.start_ms) + 3), r.bottom - 4}, kViolet, 0.28f, 4);
+  int64_t pos = -1;
+  if (player_.is_open()) {
+    const MediaFile* part = nullptr;
+    for (auto& f : e.s.files) if (player_.file().filename() == fs::path(widen(f.name)).filename()) part = &f;
+    pos = player_.position_ms() + (part ? part->start_ms : 0);
+    cv_.hgrad({r.left, mid - 3, xat(pos), mid + 3}, kCyan, kViolet, 1, 3);
+  }
+  // Markers: deaths low, everything else high, so they don't hide each other.
+  const Marker* closest = nullptr;
+  float closest_d = 8;
+  for (auto& m : e.s.markers) {
+    const float x = xat(m.time_ms);
+    const bool low = marker_color(m) == kRed;
+    const float cy = low ? mid + 9 : mid - 9;
+    cv_.line({x, mid}, {x, cy}, marker_color(m), 0.6f, 1.5f);
+    cv_.circle({x, cy}, m.weight == "high" ? 5.5f : 4.f, marker_color(m));
+    const float dd = std::fabs(mouse_x_ - x);
+    if (hover_id_ == H_TIMELINE && dd < closest_d) { closest_d = dd; closest = &m; }
+  }
+  if (pos >= 0) {
+    const float x = xat(pos);
+    cv_.line({x, r.top}, {x, r.bottom}, kText, 0.9f, 2);
+  }
+  cv_.hit(r, H_TIMELINE);
+  // Hover: time under the mouse, and the marker if close.
+  if (hover_id_ == H_TIMELINE && mouse_x_ >= r.left) {
+    const int64_t t = (int64_t)((mouse_x_ - r.left) / (r.right - r.left) * dur);
+    std::wstring tip = closest ? w(format_duration(closest->time_ms)) + L"  " + w(closest->label) : w(format_duration(t));
+    const float tw = cv_.text_width(tip, 12.5f) + 18;
+    const float tx = std::clamp(mouse_x_ - tw / 2, r.left, r.right - tw);
+    D2D1_RECT_F tr{tx, r.top - 30, tx + tw, r.top - 6};
+    cv_.fill(tr, kPanel2, 0.97f, 6);
+    cv_.stroke(tr, 0xFFFFFF, 0.12f, 6);
+    cv_.text(tip, tr, 12.5f, kText, 1, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_CENTER);
+    cv_.line({mouse_x_, r.top + 2}, {mouse_x_, r.bottom - 2}, kText, 0.35f, 1);
+  }
+}
+
+void LibraryWindow::paint_match() {
+  const Entry* e = match();
+  const Group* g = group();
+  if (!e) return;
+  const float W = cv_.width(), H = cv_.height();
+  const json& st = e->stats;
+  float y = kHead + 18;
+
+  D2D1_RECT_F back{kPad, y, kPad + 360, y + 30};
+  cv_.text(L"\u2039  " + (g ? g->name : std::wstring(L"Back")), back, 14, hover_id_ == H_BACK ? kCyan : kMuted);
+  cv_.hit({kPad, y, kPad + 40 + cv_.text_width(g ? g->name : L"Back", 14), y + 30}, H_BACK);
+  y += 36;
+  const std::wstring champ = w(js(st, "champion"));
+  std::wstring title = champ.empty() ? w(e->s.game_name) : champ;
+  auto res = js(st, "result");
+  if (res == "Win") title += L" \u2014 Victory";
+  if (res == "Lose") title += L" \u2014 Defeat";
+  cv_.text(title, {kPad, y, W - 420, y + 40}, 28, kText, 1, DWRITE_FONT_WEIGHT_BOLD);
+  cv_.text(when(e->s) + L" \u00b7 " + w(format_duration(e->s.duration_ms())), {kPad, y + 40, W - 420, y + 62}, 14, kMuted);
+  y += 76;
+
+  // Left column: video, controls + timeline, frames. Right column: stats, markers, actions.
+  const float right_w = 340, left_w = W - kPad * 2 - right_w - 24;
+  const float frames_h = (left_w - 7 * 8) / 8 * 9 / 16 + 26;
+  const float vid_h = std::max(160.f, std::min(left_w * 9 / 16, H - y - 22 - 96 - frames_h - 20));
+  const float vid_w = std::min(left_w, vid_h * 16 / 9);
+  video_ = {kPad, y, kPad + vid_w, y + vid_h};
+  cv_.fill(video_, 0x000000, 1, 12);
+  if (!player_.is_open()) {
+    if (!cv_.picture(thumb_of(e->folder, e->s), video_, 12, 0.75f)) cv_.hgrad(video_, 0x1C1836, 0x2A1F4F, 1, 12);
+    const D2D1_POINT_2F c{(video_.left + video_.right) / 2, (video_.top + video_.bottom) / 2};
+    const bool hov = hover_id_ == H_PLAY;
+    cv_.circle(c, hov ? 40.f : 36.f, kNight, 0.8f);
+    draw_mark(cv_.rt(), {c.x - 22, c.y - 22, c.x + 26, c.y + 26});
+    cv_.hit(video_, H_PLAY);
+  }
+  y += vid_h + 14;
+
+  // Controls
+  D2D1_RECT_F pb{kPad, y, kPad + 40, y + 40};
+  cv_.fill(pb, hover_id_ == H_PLAY ? kPanel2 : kPanel, 1, 20);
+  if (player_.is_open() && player_.playing()) {
+    cv_.fill({pb.left + 14, pb.top + 12, pb.left + 18, pb.bottom - 12}, kText);
+    cv_.fill({pb.left + 22, pb.top + 12, pb.left + 26, pb.bottom - 12}, kText);
+  } else {
+    draw_mark(cv_.rt(), {pb.left + 9, pb.top + 8, pb.left + 33, pb.top + 32});
+  }
+  cv_.hit(pb, H_PLAY);
+  if (player_.is_open()) {
+    const int64_t total = e->s.duration_ms();
+    int64_t pos = player_.position_ms();
+    for (auto& f : e->s.files) if (player_.file().filename() == fs::path(widen(f.name)).filename()) pos += f.start_ms;
+    cv_.text(w(format_duration(pos)) + L" / " + w(format_duration(total)), {pb.right + 12, y, pb.right + 150, y + 40}, 13,
+             kMuted);
+  } else {
+    cv_.text(w(format_duration(e->s.duration_ms())), {pb.right + 12, y, pb.right + 150, y + 40}, 13, kMuted);
+  }
+  paint_timeline({kPad + 170, y + 2, kPad + left_w, y + 38}, *e);
+  y += 48;
+  // Legend
+  float lx = kPad + 170;
+  for (auto [c, t] : std::initializer_list<std::pair<UINT32, const wchar_t*>>{
+           {kCyan, L"Kills"}, {kBlue, L"Assists"}, {kRed, L"Deaths"}, {kGold, L"Objectives"}, {kPink, L"Your marks"},
+           {kViolet, L"Highlights"}}) {
+    cv_.circle({lx + 5, y + 10}, 4.5f, c);
+    cv_.text(t, {lx + 14, y, lx + 120, y + 20}, 12, kMuted);
+    lx += cv_.text_width(t, 12) + 30;
+  }
+  y += 34;
+
+  // Frames strip
+  if (e->s.extra.contains("thumbs") && e->s.extra["thumbs"].is_array()) {
+    const auto& th = e->s.extra["thumbs"];
+    const int n = std::min<int>(8, (int)th.size());
+    const float fw = (left_w - 7 * 8) / 8, fh = fw * 9 / 16;
+    for (int i = 0; i < n; ++i) {
+      const auto& t = th[i];
+      D2D1_RECT_F fr{kPad + i * (fw + 8), y, kPad + i * (fw + 8) + fw, y + fh};
+      const int64_t tm = ji(t, "time_ms");
+      const bool hov = hover_id_ == H_FRAME && hover_arg_ == (int)tm;
+      if (!cv_.picture(fs::path(e->folder) / widen(js(t, "file")), fr, 8, hov ? 1.f : 0.85f)) cv_.fill(fr, kPanel, 1, 8);
+      if (hov) cv_.stroke(fr, kCyan, 0.9f, 8, 2);
+      auto lbl = js(t, "label");
+      cv_.text(w(format_duration(tm)) + (lbl.empty() ? L"" : L"  " + w(lbl)), {fr.left, fr.bottom + 2, fr.right, fr.bottom + 22},
+               11.5f, lbl.empty() ? kMuted : kText);
+      cv_.hit(fr, H_FRAME, (int)tm);
+    }
+  }
+
+  // Right column
+  const float rx = W - kPad - right_w;
+  float ry = kHead + 18 + 36;
+  D2D1_RECT_F card{rx, ry, rx + right_w, ry + 0};
+  float cy = ry + 18;
+  auto row = [&](const std::wstring& k, const std::wstring& v) {
+    cv_.text(k, {rx + 20, cy, rx + 150, cy + 22}, 13.5f, kMuted);
+    cv_.text(v, {rx + 150, cy, rx + right_w - 20, cy + 22}, 13.5f, kText, 1, DWRITE_FONT_WEIGHT_NORMAL,
+             DWRITE_TEXT_ALIGNMENT_TRAILING);
+    cy += 26;
+  };
+  // Draw content first to measure, then the card behind it would need two passes: use a fixed height.
+  const bool has_stats = !champ.empty();
+  const float card_h = has_stats ? 300 : 170;
+  card.bottom = ry + card_h;
+  cv_.fill(card, kPanel, 1, 14);
+  if (has_stats) {
+    cv_.text(kda_text(st), {rx + 20, cy, rx + right_w - 20, cy + 40}, 30, kText, 1, DWRITE_FONT_WEIGHT_BOLD);
+    const double ratio = (ji(st, "kills") + ji(st, "assists")) / (double)std::max<int64_t>(1, ji(st, "deaths"));
+    cv_.text(std::format(L"{:.2f} KDA", ratio), {rx + 20, cy, rx + right_w - 20, cy + 40}, 15, ratio >= 3 ? kCyan : kMuted,
+             1, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_TRAILING);
+    cy += 50;
+    if (auto tk = ji(st, "team_kills"))
+      row(L"Kill participation", std::format(L"{}%", (ji(st, "kills") + ji(st, "assists")) * 100 / tk));
+    const double mins = std::max(1.0, (ji(st, "game_time_s") ? ji(st, "game_time_s") : e->s.duration_ms() / 1000) / 60.0);
+    row(L"CS", std::format(L"{}  ({:.1f}/min)", ji(st, "cs"), ji(st, "cs") / mins));
+    row(L"Vision score", std::to_wstring(ji(st, "wards")));
+    row(L"Level", std::to_wstring(ji(st, "level")));
+    auto mode = js(st, "mode");
+    if (!mode.empty()) row(L"Mode", mode == "CLASSIC" ? L"Summoner's Rift" : mode == "ARAM" ? L"ARAM" : w(mode));
+  }
+  row(L"Length", w(format_duration(e->s.duration_ms())));
+  row(L"Size on disk", gb(e->bytes));
+  if (!e->s.files.empty())
+    row(L"Video", std::format(L"{}x{} \u00b7 {}", e->s.files.back().width, e->s.files.back().height, w(e->s.encoder)));
+  row(L"Recorded by", L"build " + w(e->s.app_build.substr(0, e->s.app_build.find(' ', 8))));
+  ry += card_h + 14;
+
+  // Actions
+  const float bw = (right_w - 16) / 3;
+  int bi = 0;
+  for (auto [t, id] : std::initializer_list<std::pair<const wchar_t*, int>>{
+           {L"Open in player", H_EXTERNAL}, {L"Show in folder", H_FOLDER}, {L"Delete", H_DELETE}}) {
+    D2D1_RECT_F b{rx + bi * (bw + 8), ry, rx + bi * (bw + 8) + bw, ry + 34};
+    const bool hov = hover_id_ == id;
+    cv_.fill(b, hov ? kPanel2 : kPanel, 1, 8);
+    cv_.stroke(b, id == H_DELETE && hov ? kRed : 0xFFFFFF, hov ? 0.5f : 0.08f, 8);
+    cv_.text(t, b, 13, id == H_DELETE && hov ? kRed : kText, 1, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_CENTER);
+    cv_.hit(b, id);
+    ++bi;
+  }
+  ry += 48;
+
+  // Markers list (scrolls on its own)
+  cv_.text(std::format(L"Markers ({})", e->s.markers.size()), {rx, ry, rx + right_w, ry + 24}, 15, kText, 1,
+           DWRITE_FONT_WEIGHT_SEMI_BOLD);
+  ry += 30;
+  markers_box_ = {rx, ry, rx + right_w, H - 18};
+  cv_.fill(markers_box_, kPanel, 1, 12);
+  cv_.push_clip(markers_box_);
+  float my = ry + 6 - marker_scroll_;
+  if (e->s.markers.empty())
+    cv_.para(L"No markers in this one. Press Ctrl+Alt+M in a game to mark a moment.",
+             {rx + 16, ry + 14, rx + right_w - 16, ry + 80}, 13, kMuted);
+  for (auto& m : e->s.markers) {
+    D2D1_RECT_F r{rx + 6, my, rx + right_w - 6, my + 30};
+    if (r.bottom > ry && r.top < markers_box_.bottom) {
+      const bool hov = hover_id_ == H_MARKER && hover_arg_ == (int)m.time_ms;
+      if (hov) cv_.fill(r, kPanel2, 1, 6);
+      cv_.text(w(format_duration(m.time_ms)), {r.left + 10, r.top, r.left + 70, r.bottom}, 13, kMuted);
+      cv_.circle({r.left + 80, (r.top + r.bottom) / 2}, 4.5f, marker_color(m));
+      cv_.text(w(m.label), {r.left + 94, r.top, r.right - 30, r.bottom}, 13.5f, kText);
+      if (m.weight == "high") cv_.text(L"\u2605", {r.right - 28, r.top, r.right - 8, r.bottom}, 13, kGold);
+      D2D1_RECT_F hr{std::max(r.left, markers_box_.left), std::max(r.top, markers_box_.top), r.right,
+                     std::min(r.bottom, markers_box_.bottom)};
+      cv_.hit(hr, H_MARKER, (int)std::max<int64_t>(0, m.time_ms - 3000));  // a moment before
+    }
+    my += 32;
+  }
+  cv_.pop_clip();
+  marker_content_h_ = e->s.markers.size() * 32.f + 12;
 }
 
 }  // namespace gl::ui

@@ -1,0 +1,229 @@
+// --screenshots <folder>: fills a temporary recordings folder with sample
+// matches, opens the Library and Settings on each page and saves a PNG of
+// each. CI runs it on a real Windows machine so the screens can be checked
+// without installing anything.
+#include "screenshots.h"
+#include <windows.h>
+#include <wincodec.h>
+#include <wrl/client.h>
+#include <cmath>
+#include <format>
+#include <random>
+#include "gl/log.h"
+#include "gl/session.h"
+#include "gl/highlights.h"
+#include "gl/version.h"
+#include "thumbs.h"
+#include "ui/gfx.h"
+#include "ui/library.h"
+#include "ui/settings.h"
+
+namespace gl {
+using Microsoft::WRL::ComPtr;
+
+namespace {
+
+void pump(int ms) {
+  const DWORD end = GetTickCount() + ms;
+  MSG m;
+  while (GetTickCount() < end) {
+    while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) {
+      TranslateMessage(&m);
+      DispatchMessageW(&m);
+    }
+    Sleep(15);
+  }
+}
+
+bool save_png(HBITMAP bmp, int w, int h, const fs::path& file) {
+  ComPtr<IWICImagingFactory> f;
+  if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&f)))) return false;
+  ComPtr<IWICBitmap> wb;
+  if (FAILED(f->CreateBitmapFromHBITMAP(bmp, nullptr, WICBitmapIgnoreAlpha, &wb))) return false;
+  ComPtr<IWICStream> st;
+  ComPtr<IWICBitmapEncoder> enc;
+  ComPtr<IWICBitmapFrameEncode> fr;
+  WICPixelFormatGUID pf = GUID_WICPixelFormat24bppBGR;
+  return SUCCEEDED(f->CreateStream(&st)) && SUCCEEDED(st->InitializeFromFilename(file.c_str(), GENERIC_WRITE)) &&
+         SUCCEEDED(f->CreateEncoder(GUID_ContainerFormatPng, nullptr, &enc)) &&
+         SUCCEEDED(enc->Initialize(st.Get(), WICBitmapEncoderNoCache)) && SUCCEEDED(enc->CreateNewFrame(&fr, nullptr)) &&
+         SUCCEEDED(fr->Initialize(nullptr)) && SUCCEEDED(fr->SetSize(w, h)) && SUCCEEDED(fr->SetPixelFormat(&pf)) &&
+         SUCCEEDED(fr->WriteSource(wb.Get(), nullptr)) && SUCCEEDED(fr->Commit()) && SUCCEEDED(enc->Commit());
+}
+
+bool shoot(HWND hwnd, const fs::path& file) {
+  RedrawWindow(hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW | RDW_ALLCHILDREN);
+  pump(400);
+  RECT r;
+  GetWindowRect(hwnd, &r);
+  const int w = r.right - r.left, h = r.bottom - r.top;
+  HDC screen = GetDC(nullptr);
+  HDC dc = CreateCompatibleDC(screen);
+  HBITMAP bmp = CreateCompatibleBitmap(screen, w, h);
+  HGDIOBJ old = SelectObject(dc, bmp);
+  BOOL ok = PrintWindow(hwnd, dc, 2 /*PW_RENDERFULLCONTENT*/);
+  SelectObject(dc, old);
+  DeleteDC(dc);
+  ReleaseDC(nullptr, screen);
+  bool saved = ok && save_png(bmp, w, h, file);
+  DeleteObject(bmp);
+  log_info("screenshot {} {}", narrow(file.filename().wstring()), saved ? "saved" : "FAILED");
+  return saved;
+}
+
+// A made-up game frame: sky, ground, a few shapes, so pictures look like pictures.
+void fake_frame(const fs::path& file, int w, int h, uint32_t seed) {
+  std::mt19937 rng(seed);
+  auto rnd = [&](float a, float b) { return std::uniform_real_distribution<float>(a, b)(rng); };
+  HBITMAP bmp = ui::render_dib(w, h, [&](ID2D1RenderTarget* rt) {
+    const UINT32 skies[] = {0x1E3A5F, 0x3B1E5F, 0x12403A, 0x4A2A12, 0x16233F};
+    const UINT32 grounds[] = {0x2F5D3A, 0x4B3A28, 0x2B4F5E, 0x3D2F5A, 0x5A4632};
+    ComPtr<ID2D1SolidColorBrush> b;
+    rt->CreateSolidColorBrush(ui::rgb(skies[seed % 5]), &b);
+    rt->FillRectangle({0, 0, (float)w, (float)h}, b.Get());
+    b->SetColor(ui::rgb(grounds[(seed / 5) % 5]));
+    rt->FillRectangle({0, h * 0.55f, (float)w, (float)h}, b.Get());
+    for (int i = 0; i < 14; ++i) {
+      const UINT32 cols[] = {ui::kCyan, ui::kViolet, ui::kPink, ui::kGold, 0xFFFFFF, 0x22C55E};
+      b->SetColor(ui::rgb(cols[i % 6], rnd(0.25f, 0.8f)));
+      const float x = rnd(0, (float)w), y = rnd(h * 0.3f, (float)h), r = rnd(h * 0.02f, h * 0.09f);
+      rt->FillEllipse({{x, y}, r, r}, b.Get());
+    }
+    b->SetColor(ui::rgb(0x000000, 0.35f));
+    rt->FillRectangle({0, h - h * 0.12f, (float)w, (float)h}, b.Get());
+  });
+  BITMAP bm;
+  GetObject(bmp, sizeof bm, &bm);
+  const int stride = (w * 3 + 3) & ~3;
+  std::vector<uint8_t> bgr((size_t)stride * h);
+  const auto* src = static_cast<const uint8_t*>(bm.bmBits);
+  for (int y = 0; y < h; ++y)
+    for (int x = 0; x < w; ++x)
+      for (int c = 0; c < 3; ++c) bgr[(size_t)y * stride + x * 3 + c] = src[(size_t)y * bm.bmWidthBytes + x * 4 + c];
+  DeleteObject(bmp);
+  save_jpeg_bgr(file, bgr.data(), w, h, stride);
+}
+
+void make_demo(const fs::path& root) {
+  std::error_code ec;
+  fs::remove_all(root, ec);
+  struct Demo { const char* champ; int k, d, a, cs; const char* res; int mins; int day_ago; };
+  const Demo lol[] = {{"Ahri", 9, 2, 11, 212, "Win", 31, 0}, {"Jinx", 4, 7, 6, 188, "Lose", 27, 0},
+                      {"Thresh", 1, 4, 22, 41, "Win", 35, 1}, {"Ahri", 12, 3, 8, 230, "Win", 29, 2},
+                      {"Yasuo", 6, 9, 3, 170, "Lose", 24, 4}, {"Lux", 7, 1, 14, 160, "Win", 22, 9}};
+  SYSTEMTIME now;
+  GetLocalTime(&now);
+  int n = 0;
+  auto add = [&](const std::string& game, const std::string& name, const Demo* d, int day_ago, int mins) {
+    FILETIME ft;
+    SystemTimeToFileTime(&now, &ft);
+    ULARGE_INTEGER u{{ft.dwLowDateTime, ft.dwHighDateTime}};
+    u.QuadPart -= (ULONGLONG)day_ago * 864'000'000'000ULL + (ULONGLONG)(n * 3) * 36'000'000'000ULL;
+    ft = {u.LowPart, u.HighPart};
+    SYSTEMTIME t;
+    FileTimeToSystemTime(&ft, &t);
+    Session s;
+    s.id = std::format("{:04}-{:02}-{:02}_{:02}{:02}_{}", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, game);
+    s.game_id = game;
+    s.game_name = name;
+    s.state = SessionState::Complete;
+    s.app_build = version_full();
+    s.encoder = "h264_nvenc";
+    s.started_utc = utc_iso(unix_ms() - (int64_t)day_ago * 86'400'000);
+    s.files.push_back({"recording.mp4", 0, (int64_t)mins * 60'000, 2560, 1440});
+    std::mt19937 rng(n * 31 + 7);
+    const char* labels[] = {"Kill", "Death", "Assist", "Dragon", "Double kill", "Turret", "Kill", "Baron", "Assist"};
+    if (d) {
+      for (int i = 0; i < 16; ++i) {
+        Marker m;
+        m.id = std::format("lol_{}", i);
+        m.time_ms = 60'000 + (int64_t)(rng() % (uint32_t)(mins * 60'000 - 90'000));
+        m.label = labels[rng() % 9];
+        m.weight = (m.label == "Kill" || m.label == "Double kill" || m.label == "Baron") ? "high" : "normal";
+        m.source = MarkerSource::Api;
+        s.add_marker(m);
+      }
+      Marker mm;
+      mm.id = "m_0001";
+      mm.time_ms = mins * 30'000;
+      mm.label = "Marked";
+      mm.weight = "high";
+      s.add_marker(mm);
+      s.extra["stats"] = {{"champion", d->champ}, {"kills", d->k}, {"deaths", d->d}, {"assists", d->a}, {"cs", d->cs},
+                          {"wards", 18}, {"level", 16}, {"team", "ORDER"}, {"team_kills", d->k + d->a + 6},
+                          {"mode", "CLASSIC"}, {"game_time_s", mins * 60}, {"result", d->res}};
+    }
+    s.highlights = build_highlights(s.markers, s.duration_ms(), 30'000, 10'000);
+    const fs::path dir = root / widen(s.id);
+    fs::create_directories(dir / L"frames", ec);
+    fake_frame(dir / L"thumb.jpg", 640, 360, n * 17 + 3);
+    auto shots = pick_thumb_times(s.markers, s.duration_ms(), 8);
+    nlohmann::json list = nlohmann::json::array();
+    for (size_t i = 0; i < shots.size(); ++i) {
+      auto f = std::format("frames/{:02}.jpg", i);
+      fake_frame(dir / widen(f), 320, 180, n * 17 + 100 + (uint32_t)i);
+      list.push_back({{"file", f}, {"time_ms", shots[i].time_ms}, {"label", shots[i].label}});
+    }
+    s.extra["thumbs"] = list;
+    s.extra["thumb"] = "thumb.jpg";
+    save_session(dir / L"session.json", s);
+    ++n;
+  };
+  for (auto& d : lol) add("lol", "League of Legends", &d, d.day_ago, d.mins);
+  add("deeprockgalactic", "Deep Rock Galactic", nullptr, 3, 48);
+  add("deeprockgalactic", "Deep Rock Galactic", nullptr, 6, 62);
+}
+
+}  // namespace
+
+int run_screenshots(HINSTANCE inst, const fs::path& out) {
+  std::error_code ec;
+  fs::create_directories(out, ec);
+  const fs::path root = fs::temp_directory_path() / L"GameLayersDemo";
+  make_demo(root);
+  const std::wstring build = widen(version_full());
+  int saved = 0;
+
+  ui::LibraryWindow lib;
+  lib.create(inst, root.wstring(), build);
+  lib.set_storage_cap(100);
+  lib.on_settings = [] {};
+  ui::LibraryStatus st;
+  st.recording = L"Watching for games";
+  st.server = L"Friend server: in sync (both " + widen(build_label()) + L")";
+  lib.set_status(st);
+  SetWindowPos(lib.hwnd(), HWND_TOP, 40, 40, 1400, 900, SWP_SHOWWINDOW);
+  lib.show();
+  pump(800);
+  saved += shoot(lib.hwnd(), out / L"1-library-home.png");
+  lib.show_game("lol");
+  saved += shoot(lib.hwnd(), out / L"2-library-game.png");
+  {
+    // The newest League match.
+    std::string newest;
+    for (auto& e : fs::directory_iterator(root, ec))
+      if (e.path().filename().wstring().ends_with(L"_lol") && narrow(e.path().filename().wstring()) > newest)
+        newest = narrow(e.path().filename().wstring());
+    lib.open_match(newest);
+  }
+  saved += shoot(lib.hwnd(), out / L"3-library-match.png");
+  ShowWindow(lib.hwnd(), SW_HIDE);
+
+  ui::SettingsWindow set;
+  set.create(inst, build);
+  set.set_server_text(L"Friend server: in sync (both " + widen(build_label()) + L")", true);
+  SetWindowPos(set.hwnd(), HWND_TOP, 40, 40, 1100, 780, SWP_SHOWWINDOW);
+  Config cfg = Config::defaults();
+  const wchar_t* names[] = {L"4-settings-recording.png", L"5-settings-audio.png", L"6-settings-hotkeys.png",
+                            L"7-settings-games.png", L"8-settings-storage.png", L"9-settings-server.png",
+                            L"10-settings-about.png"};
+  for (int p = 0; p < 7; ++p) {
+    set.show(cfg, p);
+    saved += shoot(set.hwnd(), out / names[p]);
+  }
+  ShowWindow(set.hwnd(), SW_HIDE);
+  fs::remove_all(root, ec);
+  return saved == 10 ? 0 : 1;
+}
+
+}  // namespace gl

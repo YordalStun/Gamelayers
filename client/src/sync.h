@@ -23,6 +23,7 @@ class SyncWorker {
   void wake();
   // state: idle | queue | in_game
   void set_presence(const std::string& state, const std::string& game_id, const std::string& match_key);
+  void set_root(fs::path recordings);  // the recordings folder moved
   void signed_in();  // after the UI signed in: start working again
   std::string status() const;
 

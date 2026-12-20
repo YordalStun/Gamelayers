@@ -33,7 +33,7 @@ bool Canvas::begin(HWND hwnd) {
 void Canvas::end() {
   if (!rt_) return;
   if (clipped_) pop_clip();
-  if (rt_->EndDraw() == D2DERR_RECREATE_TARGET) {
+  if (rt_->EndDraw() == (HRESULT)D2DERR_RECREATE_TARGET) {
     rt_.Reset();
     brush_.Reset();
     pics_.clear();

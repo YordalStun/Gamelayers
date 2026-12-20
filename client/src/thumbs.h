@@ -11,5 +11,7 @@ namespace gl {
 //   frames/NN.jpg      320x180, the strip shown on the match page
 // Records them in s.extra["thumbs"]. Never throws; false if nothing was made.
 bool make_thumbnails(const fs::path& dir, Session& s);
+// 24-bit BGR pixels to a JPEG file (written to .part, then renamed).
+bool save_jpeg_bgr(const fs::path& file, const uint8_t* bgr, int w, int h, int stride);
 
 }  // namespace gl

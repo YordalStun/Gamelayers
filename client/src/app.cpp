@@ -26,6 +26,8 @@
 #include "ui/prompt.h"
 #include "ui/gfx.h"
 #include "ui/library.h"
+#include "ui/settings.h"
+#include "screenshots.h"
 #include "ui/overlay.h"
 #include "guard.h"
 
@@ -38,7 +40,7 @@ constexpr UINT WM_FINISHED = WM_APP + 3;   // lParam: Session* (owned by receive
 constexpr UINT WM_SHOW_LIBRARY = WM_APP + 4;
 constexpr UINT WM_SERVER = WM_APP + 5;     // lParam: ServerState* (owned by receiver)
 enum { HK_MARKER = 1, HK_TOGGLE, HK_LIBRARY };
-enum { MENU_LIBRARY = 100, MENU_MARK, MENU_PAUSE, MENU_RECORDINGS, MENU_ABOUT, MENU_IMPORT, MENU_SIGNIN, MENU_QUIT };
+enum { MENU_LIBRARY = 100, MENU_MARK, MENU_PAUSE, MENU_RECORDINGS, MENU_ABOUT, MENU_IMPORT, MENU_SIGNIN, MENU_QUIT, MENU_SETTINGS };
 constexpr UINT_PTR TIMER_DETECT = 1, TIMER_STATUS = 2, TIMER_SERVER = 3, TIMER_AFTER_SPLASH = 4;
 
 struct Found {
@@ -106,6 +108,10 @@ class App {
   void check_server();
   void sign_in();
   void update_presence();
+  void apply_settings(const Config& c);
+  void open_settings(int page = 0);
+  void forget_server();
+  void selftest_from_ui();
 
   HINSTANCE inst_ = nullptr;
   HWND hwnd_ = nullptr;
@@ -116,6 +122,7 @@ class App {
   HICON tray_icon_ = nullptr;
   ui::Badge badge_;
   ui::LibraryWindow library_;
+  ui::SettingsWindow settings_;
 
   std::unique_ptr<Recorder> rec_;
   std::unique_ptr<LeagueAdapter> league_;
@@ -154,6 +161,14 @@ int App::run(HINSTANCE inst, bool start_in_tray) {
   if (!start_in_tray) SetTimer(hwnd_, TIMER_AFTER_SPLASH, 1900, nullptr);
   badge_.init(inst);
   library_.create(inst, paths::recordings(cfg_).wstring(), widen(version_full()));
+  library_.set_storage_cap(cfg_.storage_cap_gb);
+  library_.on_settings = [this] { open_settings(); };
+  settings_.create(inst, widen(version_full()));
+  settings_.on_changed = [this](const Config& c) { apply_settings(c); };
+  settings_.on_import_setup = [this] { import_setup(); };
+  settings_.on_sign_in = [this] { sign_in(); };
+  settings_.on_forget_server = [this] { forget_server(); };
+  settings_.on_selftest = [this] { selftest_from_ui(); };
   tray_add();
   log_info("tray icon added, Library ready");
 
@@ -262,6 +277,7 @@ LRESULT App::handle(UINT m, WPARAM wp, LPARAM lp) {
           ShellExecuteW(nullptr, L"open", paths::recordings(cfg_).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
           break;
         case MENU_ABOUT: about(); break;
+        case MENU_SETTINGS: open_settings(); break;
         case MENU_IMPORT: import_setup(); break;
         case MENU_SIGNIN: sign_in(); break;
         case MENU_QUIT: DestroyWindow(hwnd_); break;
@@ -315,6 +331,7 @@ void App::tray_menu() {
   AppendMenuW(m, MF_STRING, MENU_PAUSE,
               recording ? L"Stop this recording" : paused_ ? L"Resume auto-recording" : L"Pause auto-recording");
   AppendMenuW(m, MF_STRING, MENU_RECORDINGS, L"Open recordings folder");
+  AppendMenuW(m, MF_STRING, MENU_SETTINGS, L"Settings…");
   AppendMenuW(m, MF_STRING, MENU_IMPORT, L"Connect to a friend server\u2026");
   if (server_.configured) AppendMenuW(m, MF_STRING, MENU_SIGNIN, L"Sign in to the friend server\u2026");
   AppendMenuW(m, MF_STRING, MENU_ABOUT, L"About");
@@ -497,8 +514,54 @@ void App::update_status() {
   st.server = widen(server_.summary());
   if (auto sy = sync_.status(); !sy.empty() && server_.configured) st.server += L" \u00b7 " + widen(sy);
   st.server_mismatch = server_.mismatch;
+  st.is_recording = rec_ && rec_->recording();
   library_.set_status(st);
+  settings_.set_server_text(st.server, server_.configured);
   tray_update();
+}
+
+void App::open_settings(int page) { settings_.show(cfg_, page); }
+
+// Settings saved: take them on now where we can. A recording in progress
+// keeps its own copy; new quality settings apply from the next game.
+void App::apply_settings(const Config& c) {
+  const bool hotkeys_changed = c.hotkey_marker != cfg_.hotkey_marker || c.hotkey_toggle != cfg_.hotkey_toggle ||
+                               c.hotkey_library != cfg_.hotkey_library;
+  const bool dir_changed = paths::recordings(c) != paths::recordings(cfg_);
+  cfg_ = c;
+  if (hotkeys_changed) {
+    UnregisterHotKey(hwnd_, HK_MARKER);
+    UnregisterHotKey(hwnd_, HK_TOGGLE);
+    UnregisterHotKey(hwnd_, HK_LIBRARY);
+    bool ok = register_hotkey(hwnd_, HK_MARKER, cfg_.hotkey_marker);
+    ok &= register_hotkey(hwnd_, HK_TOGGLE, cfg_.hotkey_toggle);
+    ok &= register_hotkey(hwnd_, HK_LIBRARY, cfg_.hotkey_library);
+    if (!ok) notify(L"Hotkey not available", L"Another app is using one of those keys. Try a different combination.");
+  }
+  library_.set_storage_cap(cfg_.storage_cap_gb);
+  if (dir_changed) {
+    std::error_code ec;
+    fs::create_directories(paths::recordings(cfg_), ec);
+    library_.set_recordings_dir(paths::recordings(cfg_).wstring());
+    sync_.set_root(paths::recordings(cfg_));
+  }
+  log_info("settings saved");
+}
+
+void App::forget_server() {
+  ServerApi api;
+  if (api.open(nullptr)) api.forget_credentials();
+  sync_.wake();
+  check_server();
+}
+
+void App::selftest_from_ui() {
+  std::thread([this] {
+    const int failed = guarded("self-test", [] { return run_selftest(); }, 1);
+    std::wstring msg = failed == 0 ? L"All required checks passed. This PC is ready to record."
+                                   : L"Some checks failed. The details are in gamelayers.log (Settings › About › Open logs).";
+    MessageBoxW(settings_.hwnd(), msg.c_str(), L"Game Layers self-test", failed ? MB_ICONWARNING : MB_ICONINFORMATION);
+  }).detach();
 }
 
 void App::about() {
@@ -604,6 +667,16 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     }
     if (a == L"--selftest") selftest = true;
     if (a == L"--tray") tray = true;
+    if (a == L"--screenshots" && i + 1 < argc) {
+      attach_console();
+      SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+      CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+      Log::init(paths::logs(), "screenshots");
+      int rc = run_screenshots(inst, argv[i + 1]);
+      std::printf("screenshots %s\n", rc == 0 ? "saved" : "FAILED");
+      Log::shutdown();
+      return rc;
+    }
     if (a == L"--server-test" && i + 2 < argc) {
       attach_console();
       CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
