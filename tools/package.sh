@@ -47,7 +47,7 @@ if [ "$PLATFORM" = "win64" ]; then
     (cd "$OUT" && zip -qr "GameLayers-$LABEL-win64.zip" "GameLayers-$LABEL-win64")
     # Installer (per-user, no admin) when NSIS is available.
     if command -v makensis >/dev/null; then
-      L="$OUT/nsis-lists"; rm -rf "$L"; mkdir -p "$L"
+      L="$(cd "$OUT" && pwd)/nsis-lists"; rm -rf "$L"; mkdir -p "$L"
       : > "$L/files.nsh"; : > "$L/unfiles.nsh"
       (cd "$D" && find . -type f | sed 's|^\./||' | sort) | while read -r f; do
         win="${f//\//\\}"
