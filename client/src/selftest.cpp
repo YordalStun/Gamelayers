@@ -120,6 +120,12 @@ int run_selftest() {
     auto mp = probe(dir / L"recording.mp4");
     rep.check(mp && std::abs(mp->duration_ms - 3000) < 500,
               "MP4 length is 3 s (got " + std::to_string(mp ? mp->duration_ms : -1) + " ms)");
+    if (video && ok) {
+      std::string cerr;
+      bool cut = cut_clip(dir / L"recording.mp4", dir / L"clip.mp4", 1000, 2500, false, &cerr);
+      auto ci = cut ? probe(dir / L"clip.mp4") : std::nullopt;
+      rep.check(cut && ci && ci->streams == 2, "clip cuts from the MP4 (video + full mix)" + (cerr.empty() ? "" : ": " + cerr));
+    }
   }
 
   // Crash recovery: a session left in "recording" state with an MKV.

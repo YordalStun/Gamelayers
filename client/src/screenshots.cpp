@@ -207,6 +207,8 @@ int run_screenshots(HINSTANCE inst, const fs::path& out) {
     lib.open_match(newest);
   }
   saved += shoot(lib.hwnd(), out / L"3-library-match.png");
+  lib.show_clip_editor();
+  saved += shoot(lib.hwnd(), out / L"3b-library-clip-editor.png");
   ShowWindow(lib.hwnd(), SW_HIDE);
 
   ui::SettingsWindow set;
@@ -223,7 +225,7 @@ int run_screenshots(HINSTANCE inst, const fs::path& out) {
   }
   ShowWindow(set.hwnd(), SW_HIDE);
   fs::remove_all(root, ec);
-  return saved == 10 ? 0 : 1;
+  return saved == 11 ? 0 : 1;
 }
 
 }  // namespace gl

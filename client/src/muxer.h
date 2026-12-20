@@ -44,5 +44,9 @@ std::optional<MediaInfo> probe(const fs::path& path);
 // MKV -> MP4 without re-encoding, then check the MP4 opens with the same
 // streams and length. The MKV is only deleted by the caller after this passes.
 bool remux_to_mp4(const fs::path& mkv, const fs::path& mp4, std::string* err = nullptr);
+// Cut a clip out of a finished MP4 without re-encoding. all_audio=false keeps
+// only the first track (the full mix), which every player plays.
+bool cut_clip(const fs::path& src, const fs::path& dst, int64_t start_ms, int64_t end_ms, bool all_audio,
+              std::string* err = nullptr);
 
 }  // namespace gl

@@ -1,5 +1,6 @@
 #pragma once
 #include <windows.h>
+#include <atomic>
 #include <functional>
 #include <string>
 #include <vector>
@@ -34,6 +35,7 @@ class LibraryWindow {
   void set_recordings_dir(const std::wstring& dir);
   void open_match(const std::string& session_id);  // jump straight to a match
   void show_game(const std::string& game_id);
+  void show_clip_editor() { start_clip_mode(); tab_ = 1; InvalidateRect(hwnd_, nullptr, FALSE); }
   HWND hwnd() const { return hwnd_; }
 
   // Stops playback, e.g. when a game starts.
@@ -71,6 +73,10 @@ class LibraryWindow {
   void play_from(int64_t ms);
   void place_player();
   void delete_match();
+  void export_clip(int64_t start_ms, int64_t end_ms, const std::string& label, int highlight);
+  void start_clip_mode();
+  int64_t time_at(float x) const;
+  void toast(const std::wstring& t);
   float dip(int px) const;
 
   HINSTANCE inst_ = nullptr;
@@ -95,6 +101,14 @@ class LibraryWindow {
   float mouse_x_ = -1, mouse_y_ = -1;
   int hover_id_ = 0, hover_arg_ = 0;
   bool tracking_ = false;
+  // Clip editor
+  bool clip_mode_ = false;
+  int64_t clip_in_ = 0, clip_out_ = 0;
+  int drag_ = 0;               // 1 = in handle, 2 = out handle
+  int tab_ = 0;                // right column: 0 markers, 1 highlights & clips
+  std::atomic<int> exporting_{0};
+  std::wstring toast_;
+  DWORD toast_until_ = 0;
 };
 
 }  // namespace gl::ui

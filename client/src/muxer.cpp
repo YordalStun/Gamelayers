@@ -177,4 +177,103 @@ bool remux_to_mp4(const fs::path& mkv, const fs::path& mp4, std::string* err) {
   return true;
 }
 
+// Cut [start_ms, end_ms) out of a finished MP4 without re-encoding. Starts
+// at the keyframe at or before start_ms (keyframes are every 2 s).
+bool cut_clip(const fs::path& src, const fs::path& dst, int64_t start_ms, int64_t end_ms, bool all_audio,
+              std::string* err) {
+  auto fail = [&](std::string m) { if (err) *err = std::move(m); return false; };
+  if (end_ms <= start_ms) return fail("the clip has no length");
+  AVFormatContext* in = nullptr;
+  int r = avformat_open_input(&in, u8(src).c_str(), nullptr, nullptr);
+  if (r < 0) return fail("open: " + av_err(r));
+  if ((r = avformat_find_stream_info(in, nullptr)) < 0) { avformat_close_input(&in); return fail("info: " + av_err(r)); }
+  const int vs = av_find_best_stream(in, AVMEDIA_TYPE_VIDEO, -1, -1, nullptr, 0);
+  if (vs < 0) { avformat_close_input(&in); return fail("no video in the recording"); }
+
+  const fs::path tmp = fs::path(dst.wstring() + L".part");
+  AVFormatContext* out = nullptr;
+  avformat_alloc_output_context2(&out, nullptr, "mp4", u8(tmp).c_str());
+  if (!out) { avformat_close_input(&in); return fail("mp4 context"); }
+  std::vector<int> map(in->nb_streams, -1);
+  bool audio_taken = false;
+  for (unsigned i = 0; i < in->nb_streams; ++i) {
+    auto* is = in->streams[i];
+    auto t = is->codecpar->codec_type;
+    if (t == AVMEDIA_TYPE_AUDIO) {
+      if (audio_taken && !all_audio) continue;
+      audio_taken = true;
+    } else if ((int)i != vs) {
+      continue;
+    }
+    AVStream* os = avformat_new_stream(out, nullptr);
+    avcodec_parameters_copy(os->codecpar, is->codecpar);
+    os->codecpar->codec_tag = 0;
+    os->time_base = is->time_base;
+    av_dict_copy(&os->metadata, is->metadata, 0);
+    map[i] = os->index;
+  }
+  if ((r = avio_open(&out->pb, u8(tmp).c_str(), AVIO_FLAG_WRITE)) < 0) {
+    avformat_free_context(out); avformat_close_input(&in); return fail("open clip: " + av_err(r));
+  }
+  AVDictionary* opts = nullptr;
+  av_dict_set(&opts, "movflags", "+faststart", 0);
+  r = avformat_write_header(out, &opts);
+  av_dict_free(&opts);
+  bool ok = r >= 0;
+  std::string why = ok ? "" : "header: " + av_err(r);
+
+  const AVRational ms{1, 1000};
+  const AVStream* v = in->streams[vs];
+  if (ok && av_seek_frame(in, vs, av_rescale_q(start_ms, ms, v->time_base), AVSEEK_FLAG_BACKWARD) < 0)
+    av_seek_frame(in, -1, 0, AVSEEK_FLAG_BACKWARD);
+  AVPacket* pkt = av_packet_alloc();
+  int64_t t0_ms = -1;  // where the clip really starts (the keyframe)
+  std::vector<int64_t> last_dts(out->nb_streams, INT64_MIN);
+  std::vector<bool> done(in->nb_streams, false);
+  while (ok && av_read_frame(in, pkt) >= 0) {
+    const int si = pkt->stream_index;
+    const int o = si < (int)map.size() ? map[si] : -1;
+    if (o < 0 || done[si]) { av_packet_unref(pkt); continue; }
+    const AVRational tb = in->streams[si]->time_base;
+    const int64_t ts = pkt->pts != AV_NOPTS_VALUE ? pkt->pts : pkt->dts;
+    const int64_t at_ms = ts == AV_NOPTS_VALUE ? 0 : av_rescale_q(ts, tb, ms);
+    if (t0_ms < 0) {
+      // Wait for the first video keyframe; audio before it is dropped.
+      if (si != vs || !(pkt->flags & AV_PKT_FLAG_KEY)) { av_packet_unref(pkt); continue; }
+      t0_ms = at_ms;
+    }
+    if (at_ms < t0_ms) { av_packet_unref(pkt); continue; }
+    if (at_ms >= end_ms) {
+      done[si] = true;
+      av_packet_unref(pkt);
+      if (std::all_of(map.begin(), map.end(), [&, i = 0](int m) mutable { return m < 0 || done[i++]; })) break;
+      continue;
+    }
+    const int64_t off = av_rescale_q(t0_ms, ms, tb);
+    if (pkt->pts != AV_NOPTS_VALUE) pkt->pts -= off;
+    if (pkt->dts != AV_NOPTS_VALUE) pkt->dts -= off;
+    av_packet_rescale_ts(pkt, tb, out->streams[o]->time_base);
+    pkt->stream_index = o;
+    pkt->pos = -1;
+    if (pkt->dts != AV_NOPTS_VALUE && pkt->dts <= last_dts[o]) { av_packet_unref(pkt); continue; }
+    if (pkt->dts != AV_NOPTS_VALUE) last_dts[o] = pkt->dts;
+    if ((r = av_interleaved_write_frame(out, pkt)) < 0) { ok = false; why = "write: " + av_err(r); }
+    av_packet_unref(pkt);
+  }
+  av_packet_free(&pkt);
+  if (ok && t0_ms < 0) { ok = false; why = "no keyframe in that part of the recording"; }
+  if (ok && (r = av_write_trailer(out)) < 0) { ok = false; why = "trailer: " + av_err(r); }
+  avio_closep(&out->pb);
+  avformat_free_context(out);
+  avformat_close_input(&in);
+  std::error_code ec;
+  if (!ok) { fs::remove(tmp, ec); return fail(why); }
+  auto mi = probe(tmp);
+  if (!mi || mi->duration_ms < (end_ms - start_ms) / 2) { fs::remove(tmp, ec); return fail("clip verify failed"); }
+  fs::remove(dst, ec);
+  fs::rename(tmp, dst, ec);
+  if (ec) return fail("rename: " + ec.message());
+  return true;
+}
+
 }  // namespace gl
