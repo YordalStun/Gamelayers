@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Game Layers: UI mockups</title>
+<style>
+  :root {
+    --bg: #121316;
+    --panel: #1b1d22;
+    --panel-2: #23262d;
+    --line: #2e323b;
+    --text: #e8eaee;
+    --muted: #8b919c;
+    --accent: #5b8cff;
+    --api: #5b8cff;
+    --template: #f5a524;
+    --manual: #30a46c;
+    --danger: #e5484d;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: #08090b; color: var(--text);
+    font: 13px/1.4 "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+  }
+  .tabs {
+    display: flex; gap: 4px; padding: 12px 16px; background: #0d0e11;
+    border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 2;
+  }
+  .tabs button {
+    background: none; border: 1px solid transparent; color: var(--muted);
+    padding: 6px 12px; border-radius: 6px; cursor: pointer; font: inherit;
+  }
+  .tabs button.on { color: var(--text); background: var(--panel-2); border-color: var(--line); }
+  .screen { display: none; padding: 16px; }
+  .screen.on { display: block; }
+  .window {
+    background: var(--bg); border: 1px solid var(--line); border-radius: 10px;
+    overflow: hidden; max-width: 1100px; margin: 0 auto;
+  }
+  .titlebar {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 8px 12px; background: var(--panel); border-bottom: 1px solid var(--line);
+  }
+  .titlebar .dots span { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #3a3e48; margin-right: 6px; }
+  .body { display: grid; grid-template-columns: 200px 1fr; min-height: 560px; }
+  .sidebar { background: var(--panel); border-right: 1px solid var(--line); padding: 12px; }
+  .sidebar h4 { margin: 14px 4px 6px; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+  .sidebar .item { padding: 7px 8px; border-radius: 6px; color: var(--muted); cursor: default; }
+  .sidebar .item.on { background: var(--panel-2); color: var(--text); }
+  .main { padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
+  .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .muted { color: var(--muted); }
+  .btn {
+    background: var(--panel-2); border: 1px solid var(--line); color: var(--text);
+    border-radius: 6px; padding: 6px 12px; font: inherit;
+  }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .video {
+    aspect-ratio: 16 / 9; background: linear-gradient(135deg, #1d2230, #0c0d10);
+    border: 1px solid var(--line); border-radius: 8px; display: flex;
+    align-items: center; justify-content: center; color: var(--muted);
+  }
+  .scrub { position: relative; height: 56px; background: var(--panel-2); border-radius: 6px; margin-top: 8px; }
+  .scrub .thumbs { position: absolute; inset: 4px; display: flex; gap: 2px; }
+  .scrub .thumbs div { flex: 1; background: #2a2f3a; border-radius: 3px; }
+  .playhead { position: absolute; top: 0; bottom: 0; left: 38%; width: 2px; background: #fff; }
+  .marker { position: absolute; top: 0; bottom: 0; width: 3px; border-radius: 2px; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px; border-radius: 999px; background: var(--panel-2); font-size: 12px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+  .legend .dot { margin-right: 2px; }
+  .markers { display: grid; grid-template-columns: 90px 1fr auto; gap: 6px 12px; align-items: center; }
+  .markers .t { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .status { border-top: 1px solid var(--line); padding: 8px 12px; background: var(--panel); display: flex; gap: 18px; color: var(--muted); font-size: 12px; }
+  .bar { height: 6px; background: var(--panel-2); border-radius: 3px; overflow: hidden; width: 120px; display: inline-block; vertical-align: middle; }
+  .bar i { display: block; height: 100%; background: var(--accent); }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .grid2 .video { aspect-ratio: 16 / 10; }
+  .cam-label { position: relative; }
+  .cam-label span { position: absolute; left: 8px; bottom: 8px; background: rgba(0,0,0,.6); padding: 2px 8px; border-radius: 4px; font-size: 12px; }
+  .mixer .ch { display: grid; grid-template-columns: 90px 1fr 44px; gap: 10px; align-items: center; padding: 6px 0; }
+  .slider { width: 100%; accent-color: var(--accent); }
+  .form { display: grid; grid-template-columns: 180px 1fr; gap: 10px 14px; align-items: center; }
+  .form input, .form select {
+    background: var(--panel-2); color: var(--text); border: 1px solid var(--line);
+    border-radius: 6px; padding: 6px 8px; font: inherit; width: 100%;
+  }
+  .form .section { grid-column: 1 / -1; color: var(--accent); font-size: 12px; text-transform: uppercase; letter-spacing: .06em; margin-top: 8px; }
+  .note { color: var(--muted); font-size: 12px; margin-top: 10px; }
+</style>
+</head>
+<body>
+
+<nav class="tabs">
+  <button class="on" data-s="main">Main window</button>
+  <button data-s="timeline">Timeline</button>
+  <button data-s="multicam">Multi-cam</button>
+  <button data-s="settings">Settings</button>
+</nav>
+
+<!-- 1. MAIN WINDOW -->
+<section class="screen on" id="main">
+  <div class="window">
+    <div class="titlebar"><strong>Game Layers</strong><span class="dots"><span></span><span></span><span></span></span></div>
+    <div class="body">
+      <aside class="sidebar">
+        <div class="item on">Library</div>
+        <div class="item">Games</div>
+        <div class="item">Archive</div>
+        <div class="item">Highlights</div>
+        <h4>Groups</h4>
+        <div class="item">Crew</div>
+        <div class="item">+ Join group</div>
+        <h4>App</h4>
+        <div class="item">Settings</div>
+      </aside>
+      <div class="main">
+        <div class="row" style="justify-content:space-between">
+          <div>
+            <div style="font-size:16px;font-weight:600">League of Legends</div>
+            <div class="muted">20 Dec 2026, 21:14 · 42 min · 1920×1080 · 60 fps</div>
+          </div>
+          <div class="row">
+            <span class="chip">Auto-share: Crew</span>
+            <button class="btn">Keep</button>
+            <button class="btn primary">Open timeline</button>
+          </div>
+        </div>
+        <div class="video">Video preview</div>
+        <div class="card">
+          <div class="row" style="justify-content:space-between">
+            <strong>Sessions</strong><span class="muted">Newest first</span>
+          </div>
+          <div class="markers" style="margin-top:10px">
+            <div class="t">21:14</div><div>League of Legends, 42 min</div><div class="chip"><span class="dot" style="background:var(--api)"></span>12 markers</div>
+            <div class="t">19:02</div><div>VALORANT, 58 min</div><div class="chip"><span class="dot" style="background:var(--template)"></span>9 markers</div>
+            <div class="t">Yesterday</div><div>Counter-Strike 2, 1 h 10 min</div><div class="chip">Archived · AV1</div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="status">
+      <span>● Idle</span>
+      <span>Storage <span class="bar"><i style="width:42%"></i></span> 42 GB / 100 GB</span>
+      <span>Archive: 2 jobs waiting (idle)</span>
+      <span>Crew: 3 online</span>
+    </div>
+  </div>
+</section>
+
+<!-- 2. TIMELINE -->
+<section class="screen" id="timeline">
+  <div class="window">
+    <div class="titlebar"><strong>League of Legends · 20 Dec 2026, 21:14</strong><span class="muted">Layers ▾</span></div>
+    <div class="body" style="grid-template-columns: 1fr 260px">
+      <div class="main">
+        <div class="video">Frame at 14:32</div>
+        <div class="row">
+          <button class="btn">⏮ Prev marker</button>
+          <button class="btn primary">▶ Play</button>
+          <button class="btn">Next marker ⏭</button>
+          <span class="muted" style="margin-left:auto">14:32 / 42:10</span>
+        </div>
+        <div>
+          <div class="scrub">
+            <div class="thumbs"><div></div><div></div><div></div><div></div><div></div><div></div><div></div><div></div><div></div><div></div><div></div><div></div></div>
+            <div class="marker" style="left:12%;background:var(--api)"></div>
+            <div class="marker" style="left:29%;background:var(--template)"></div>
+            <div class="marker" style="left:46%;background:var(--manual)"></div>
+            <div class="marker" style="left:63%;background:var(--api)"></div>
+            <div class="marker" style="left:81%;background:var(--template)"></div>
+            <div class="playhead"></div>
+          </div>
+          <div class="row legend muted" style="margin-top:8px">
+            <span class="chip"><span class="dot" style="background:var(--api)"></span>Game API</span>
+            <span class="chip"><span class="dot" style="background:var(--template)"></span>Template match</span>
+            <span class="chip"><span class="dot" style="background:var(--manual)"></span>Manual</span>
+          </div>
+        </div>
+        <div class="card">
+          <div class="row" style="justify-content:space-between"><strong>Layer track</strong><span class="muted">Shown: Mix</span></div>
+          <div class="row" style="margin-top:8px">
+            <span class="chip">0 Mix</span><span class="chip">1 Mic</span><span class="chip">2 Discord</span><span class="chip">3 Game</span><span class="chip">4 System</span>
+          </div>
+        </div>
+      </div>
+      <aside class="sidebar" style="border-left:1px solid var(--line);border-right:none">
+        <h4>Markers</h4>
+        <div class="markers" style="grid-template-columns:70px 1fr;">
+          <div class="t">03:12</div><div><span class="dot" style="background:var(--api)"></span> Kill</div>
+          <div class="t">07:40</div><div><span class="dot" style="background:var(--template)"></span> Ace</div>
+          <div class="t">09:02</div><div><span class="dot" style="background:var(--manual)"></span> Manual</div>
+          <div class="t">14:31</div><div><span class="dot" style="background:var(--api)"></span> Multi-kill</div>
+          <div class="t">18:55</div><div><span class="dot" style="background:var(--template)"></span> Headshot</div>
+        </div>
+        <h4>Filter</h4>
+        <div class="item">☑ Game API</div>
+        <div class="item">☑ Template match</div>
+        <div class="item">☑ Manual</div>
+        <h4>Highlights</h4>
+        <div class="item">Ace · 07:10 (kept)</div>
+        <div class="item">Multi-kill · 14:21</div>
+      </aside>
+    </div>
+    <div class="status"><span>← → 5 s</span><span>[ ] jump marker</span><span>M add marker</span></div>
+  </div>
+</section>
+
+<!-- 3. MULTI-CAM -->
+<section class="screen" id="multicam">
+  <div class="window">
+    <div class="titlebar"><strong>Multi-cam · League of Legends · Crew</strong><span class="muted">3 members · synced ±60 ms</span></div>
+    <div class="body" style="grid-template-columns:1fr 240px">
+      <div class="main">
+        <div class="grid2">
+          <div class="video cam-label" style="outline:2px solid var(--accent)"><span>Alex (POV)</span></div>
+          <div class="video cam-label"><span>Sam</span></div>
+          <div class="video cam-label"><span>Jamie</span></div>
+          <div class="video cam-label" style="display:flex;align-items:center;justify-content:center"><span style="position:static">Click a player to make them the main view</span></div>
+        </div>
+        <div>
+          <div class="scrub">
+            <div class="thumbs"><div></div><div></div><div></div><div></div><div></div><div></div><div></div><div></div><div></div><div></div></div>
+            <div class="marker" style="left:25%;background:var(--api)"></div>
+            <div class="marker" style="left:58%;background:var(--manual)"></div>
+            <div class="playhead" style="left:44%"></div>
+          </div>
+          <div class="row" style="margin-top:8px">
+            <button class="btn">⏮</button><button class="btn primary">▶</button><button class="btn">⏭</button>
+            <span class="muted" style="margin-left:auto">Shared playhead · 18:20 / 42:10</span>
+          </div>
+        </div>
+      </div>
+      <aside class="sidebar mixer" style="border-left:1px solid var(--line);border-right:none">
+        <h4>Friend mic (local only)</h4>
+        <div class="ch"><span>Alex</span><input class="slider" type="range" value="80"><span class="muted">80%</span></div>
+        <div class="ch"><span>Sam</span><input class="slider" type="range" value="55"><span class="muted">55%</span></div>
+        <div class="ch"><span>Jamie</span><input class="slider" type="range" value="100"><span class="muted">100%</span></div>
+        <div class="note">Changes only what you hear. Recordings are not affected.</div>
+        <h4>Sharing</h4>
+        <div class="item">☑ Mic</div>
+        <div class="item">☑ Game</div>
+        <div class="item">☐ Discord</div>
+        <div class="item">☐ System</div>
+        <h4>Group</h4>
+        <div class="item">Alex · In game</div>
+        <div class="item">Sam · In game</div>
+        <div class="item">Jamie · In game</div>
+      </aside>
+    </div>
+    <div class="status"><span>Synced to group clock</span><span>Download: needs owner consent</span></div>
+  </div>
+</section>
+
+<!-- 4. SETTINGS -->
+<section class="screen" id="settings">
+  <div class="window">
+    <div class="titlebar"><strong>Settings</strong><span class="muted">Changes apply on Save</span></div>
+    <div class="body" style="grid-template-columns:200px 1fr">
+      <aside class="sidebar">
+        <div class="item on">Recording</div>
+        <div class="item">Games</div>
+        <div class="item">Storage</div>
+        <div class="item">Archive</div>
+        <div class="item">Hotkeys</div>
+        <div class="item">Friends</div>
+        <div class="item">General</div>
+      </aside>
+      <div class="main">
+        <div class="card">
+          <div class="form">
+            <div class="section">Recording</div>
+            <label>Resolution</label><select><option>Match the game (default)</option><option>1080p</option><option>1440p</option></select>
+            <label>Frame rate</label><select><option>60 fps</option><option>30 fps</option></select>
+            <label>Segment length</label><select><option>60 seconds</option><option>30 seconds</option><option>5 minutes</option></select>
+            <label>Capture</label><select><option>Game window (default)</option></select>
+            <div class="section">Storage</div>
+            <label>Recording folder</label><input value="%USERPROFILE%\Videos\GameLayers\recordings">
+            <label>Storage cap</label><input value="100 GB">
+            <label>Keep originals for</label><input value="14 days">
+            <div class="section">Archive</div>
+            <label>Codec</label><select><option>AV1 (recommended)</option><option>H.265 / HEVC</option><option>H.264</option><option>H.266 / VVC (slowest, smallest)</option></select>
+            <label>Quality</label><input value="CRF 30">
+            <label>Run when</label><select><option>Idle AND in window (default)</option><option>Idle only</option><option>Window only</option></select>
+            <label>Schedule window</label><input value="01:00 – 07:00">
+            <label>Idle limits</label><input value="CPU < 25%, GPU < 25%">
+            <div class="section">Hotkeys</div>
+            <label>Manual marker</label><input value="Ctrl + Alt + M">
+            <label>Start / stop</label><input value="Ctrl + Alt + R">
+          </div>
+        </div>
+        <div class="row" style="justify-content:flex-end"><button class="btn">Cancel</button><button class="btn primary">Save</button></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<script>
+  const tabs = document.querySelectorAll('.tabs button');
+  tabs.forEach(b => b.addEventListener('click', () => {
+    tabs.forEach(t => t.classList.remove('on'));
+    b.classList.add('on');
+    document.querySelectorAll('.screen').forEach(s => s.classList.toggle('on', s.id === b.dataset.s));
+  }));
+</script>
+</body>
+</html>
