@@ -25,8 +25,10 @@ Each feature below is written so that an AI or developer can build it without as
 ### 1.2 Recording pipeline
 - Capture the game window or screen using Windows graphics capture (WGC or DXGI Desktop Duplication).
 - Hardware-encode with the GPU encoder where available (NVENC, AMF, QuickSync), with a software fallback.
-- Save files in segments so a crash does not lose the whole session.
-- **Acceptance:** a 1-hour session survives an app crash with at most the last segment lost.
+- Save each session as **one MKV file**, written in small chunks (about every 2 s) so a crash loses only the last few seconds.
+- When the game closes, convert (remux) the MKV to MP4 with no quality loss and all five audio tracks. The MKV is deleted only after the MP4 is checked.
+- A new file is started only if the game changes resolution mid-session.
+- **Acceptance:** a 1-hour session survives an app crash with at most the last 5 seconds lost, and the recovered MKV is converted to MP4 on the next start.
 
 ### 1.3 Audio capture (per-source layers)
 Each recording stores separate audio tracks:
@@ -50,7 +52,7 @@ Each recording stores separate audio tracks:
 Every marker has a source, and the timeline shows each source in a different colour:
 
 1. **Game API / events** (first choice): if the game exposes events (kills, deaths, round results), use them.
-2. **OCR** (fallback): if the game has no API, read on-screen text (kill feed, score, round banners) from captured frames.
+2. **Template matching** (fallback): if the game has no API, match on-screen icons (kill-feed icons, round banners) against reference images from the game pack. No OCR (text reading) in v1.
 3. **Manual markers:** the user can always add a marker, either from the app or by pressing a hotkey in-game.
 
 - Colours are set per source and are user-changeable.
@@ -64,7 +66,7 @@ Every marker has a source, and the timeline shows each source in a different col
 - **Acceptance:** jumping to any marker lands within one second of its timestamp.
 
 ### 2.3 Highlight keeper
-- Automatically keeps the segments around important markers (e.g. 30 s before to 10 s after) as highlight clips.
+- Automatically keeps the footage around important markers (e.g. 30 s before to 10 s after) as highlight clips.
 - Lets the user keep or delete footage without losing the original.
 - **Acceptance:** highlights are created automatically at the end of a session, and deleting the source footage does not delete a kept highlight.
 
@@ -155,15 +157,20 @@ The user picks the archive codec in settings:
 - **Originals after compression:** deleted only after the archive is verified **and** older than the user's retention period.
 - **Retention period:** user-configurable.
 - **Timeline default:** marker list plus a scrub bar with thumbnails.
-- **Game APIs (first wave):** League of Legends (live client data), Valorant (no public API, so OCR/manual), Counter-Strike 2 (Game State Integration).
+- **Game APIs (first wave):** League of Legends (live client data), Valorant (no public API, so template matching/manual), Counter-Strike 2 (Game State Integration).
 - **Friend groups:** auto-share a session when group members are in the same game.
 
 - **Accounts:** username and password.
-- **Media path:** peer-to-peer with TURN relay fallback.
+- **Media path:** server-stored (see 4.6). No peer-to-peer video.
 - **Shared media:** kept 7 days; downloads only with owner consent.
 - **Marker detection:** game APIs where available, template matching for icons, manual markers. No OCR in v1.
 - **Game support:** game packs (data), updated without an app update.
 - **Test GPU:** NVIDIA (NVENC) first.
+- **Recording file:** one MKV per session (crash-safe), converted to MP4 when the game closes. No 60 s segment files.
+- **Server OS:** probably Windows, but kept open. The server must build and run on both Windows and Linux.
+- **Server budget:** under $10/month (the 2 vCPU, 2 GB RAM, 100 GB VPS in `DESIGN.md` 8.1).
+- **Admin login:** certificate plus a one-time code from an authenticator app.
+- **Pack release bar:** at least 5 test clips per game, 95% of expected markers found, at most 1 false marker per clip.
 
 ## Open questions
 

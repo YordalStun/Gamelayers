@@ -9,7 +9,7 @@ This document turns the features in `TODO.md` into a technical design. It is wri
 - **Lightweight:** under 30 MB installed, idle CPU under 1%, idle RAM under 80 MB, fast startup (under 1 s to tray).
 - **Native:** C++20, Win32 / WinUI, no bundled browser or heavy runtime.
 - **Non-blocking capture:** the recorder must never stall the game. All encoding and disk writes happen off the render path.
-- **Crash-safe:** recordings are written in segments, so a crash loses at most the last segment.
+- **Crash-safe:** each session is one MKV file written in small chunks, so a crash loses only the last few seconds.
 
 ---
 
@@ -29,14 +29,14 @@ The app is one process with separate subsystems, each on its own thread(s), talk
                    |     |     |     |
           +--------v-+ +-v---+ | +---v-----------+
           | Capture  | |Audio| | | Marker engine |
-          | + encode | |5 trk| | | API / OCR /   |
+          | + encode | |5 trk| | | API / icons / |
           +----+-----+ +--+--+ | | manual        |
                |          |    | +-------+-------+
                +----+-----+    |         |
                     v          |         v
               +-----+----------v--+  +---+-----------+
-              | Segment writer     |  | Sidecar index |
-              | (MP4/MKV segments) |  | (markers JSON)|
+              | Session writer     |  | Sidecar index |
+              | (MKV, then MP4)    |  | (markers JSON)|
               +---------+----------+  +---+-----------+
                         |                 |
               +---------v-----------------v---+
@@ -57,7 +57,7 @@ The app is one process with separate subsystems, each on its own thread(s), talk
 | **Capture** | Captures the game window using WGC; falls back to DXGI duplication for window-less cases. Passes frames to the encoder. | 1 capture thread |
 | **Encoder** | Hardware encode (NVENC, AMF, QuickSync) via Media Foundation; software x264 fallback. | 1 encode thread |
 | **Audio** | Five WASAPI streams: mic (capture), Discord and game (per-process loopback), system (loopback minus those two), and the full mix. | 1 audio thread per stream |
-| **Segment writer** | Writes encoded video and audio tracks to rolling segment files, with a checkpoint every segment. | 1 I/O thread |
+| **Session writer** | Writes encoded video and audio tracks into one MKV per session, flushing a cluster about every 2 s. Remuxes to MP4 when the session ends. | 1 I/O thread |
 | **Marker engine** | Receives markers from game packs (API, template matching), and manual input. Writes them to the sidecar index with a source tag. | 1 marker thread; template matching runs on a worker pool |
 | **Game pack loader** | Loads per-game packs (data files plus recognition rules). Packs can be updated without a full app update. See 4.4. | Runs on the controller thread at startup and on update |
 | **Highlight keeper** | After a session, cuts clips around markers (default -30 s to +10 s) and records them as highlight entries. | Runs on the controller thread, after stop |
@@ -74,9 +74,14 @@ The app is one process with separate subsystems, each on its own thread(s), talk
 2. Controller moves to **Recording** and opens a new session folder.
 3. Capture attaches to the game window. Window-to-process matching uses the process ID.
 4. Encoder and audio streams start. Frames and samples are queued.
-5. Segment writer rolls to a new segment every **60 s** (default, configurable). Each segment is a complete, playable file.
-6. Game exits: capture stops, streams flush, the final segment is closed, the session is marked complete.
-7. Highlight keeper runs and the session is ready for timeline review.
+5. Session writer writes one **MKV** file (`recording.mkv`). It closes a Matroska cluster and flushes it to disk about every **2 s**, so the file is playable up to the last flush if the app or PC crashes.
+6. Game exits: capture stops, streams flush, the MKV is closed.
+7. The MKV is remuxed (stream copy, no re-encode) to `recording.mp4`. The MP4 is checked with the audio integrity rule (section 3.3) and for matching duration. Only then is the MKV deleted. If the remux or check fails, the MKV is kept and the session still plays from it.
+8. The session is marked complete. Highlight keeper runs and the session is ready for timeline review.
+
+**Crash recovery:** on start, any session with an MKV and no `complete` flag is marked *recovered*, and steps 7 and 8 run on it.
+
+**Why MKV first:** a normal MP4 is only playable once its index is written at the end, so a crash would lose the whole session. MKV stays playable while it is written. Media Foundation has no MKV writer, so a Matroska muxer is needed (libavformat, or a small in-house writer). Decision recorded in section 11.
 
 ### 3.2 Capture and encoding (decided)
 
@@ -84,7 +89,7 @@ The app is one process with separate subsystems, each on its own thread(s), talk
 - API: **Windows Graphics Capture (WGC)**. The capture item is created from the game's window handle (`CreateForWindow`), not from a monitor (`CreateForMonitor`). Only that window's pixels are captured.
 - Works for windowed, borderless and fullscreen games. Windows 11 can hide the capture border (`IsBorderRequired = false`); we use that on the Windows 11 test PC.
 - Not used: DXGI Desktop Duplication, because it captures whole monitors.
-- If the game window is closed or moved to another monitor, the session continues on the new window. If the window disappears, the segment is closed and recording waits for it to return.
+- If the game window is closed or moved to another monitor, the session continues on the new window. If the window disappears, recording pauses (the MKV stays open) and resumes when it returns.
 - Anti-cheat or protected games that block WGC: the session records audio, shows a clear notice, and the failure is logged (see section 9).
 
 **Hardware encoding: NVIDIA NVENC (first target).**
@@ -96,7 +101,7 @@ The app is one process with separate subsystems, each on its own thread(s), talk
 
 - Simple view first: quality **templates** (Light, Balanced, High) set resolution, frame rate and bitrate. Balanced is the default.
 - Audio devices are on the simple view: default microphone (with a level meter), output device, and Discord track toggle.
-- **Advanced** is a collapsed dropdown with every detailed option (resolution, frame rate, live codec, encoder, bitrate, segment length, archive codec, archive timing, idle limits, retention, hotkeys).
+- **Advanced** is a collapsed dropdown with every detailed option (resolution, frame rate, live codec, encoder, bitrate, archive codec, archive timing, idle limits, retention, hotkeys).
 - Unsupported options (e.g. AV1 on an older card) are shown but disabled with a reason.
 - Mockup: `docs/mockups/settings-simple.html`.
 
@@ -115,7 +120,7 @@ The app is one process with separate subsystems, each on its own thread(s), talk
 **Capture details**
 
 - The game window is captured with WGC (see above).
-- If the game window changes size, the encoder reinitialises at the new resolution in a new segment. The default is "match the game's resolution".
+- If the game window changes size, the encoder reinitialises at the new resolution and the session continues in a new part file (`recording_part2.mkv`, and so on). This is the only case where a session has more than one file. The default is "match the game's resolution".
 - Frame pacing: the capture callback writes into a fixed ring buffer of 4 frames. If the encoder falls behind, the oldest frame is dropped and the drop count is logged. This prevents stalls in the game.
 
 ### 3.3 Audio layers
@@ -172,10 +177,10 @@ packs/
 - Packs are updated by download from the server. A new pack goes live without an app update.
 - A pack declares the minimum app version it needs. Older apps skip packs they cannot run.
 - Adding a game means adding a pack folder. No code change is needed for template-only games.
-- Each pack ships with a test clip and expected markers, used to check a pack before release.
+- Each pack ships with at least 5 test clips and expected markers, used to check a pack before release (see `GAME_PACKS.md` section 8).
 - The pack contract (file formats) is part of the design and must be versioned.
 
-**Open:** who makes packs (you only, or can users submit them), and how packs are signed to stop tampering.
+**Decided:** only the project owner makes packs. Packs use a SHA-256 checksum manifest, not signatures (see `GAME_PACKS.md`).
 
 ### 4.1 Marker model
 
@@ -183,21 +188,21 @@ packs/
 {
   "id": "m_0001",
   "time_ms": 734210,
-  "source": "api | ocr | manual",
+  "source": "api | template | manual",
   "label": "Kill",
   "detail": { "game": "lol", "event": "ChampionKill" },
   "color": "#E5484D"
 }
 ```
 
-- Colours by source (default, user-changeable): API = blue, OCR = amber, manual = green.
+- Colours by source (default, user-changeable): API = blue, template = amber, manual = green.
 - Manual markers can be added from the app or by a global hotkey while in game.
 
 ### 4.2 Sidecar file
 
-Each session has a `session.json` sidecar next to its segments. It contains:
-- session metadata (game, start time, end time, resolution, track layout),
-- the segment list (file name, start time, duration),
+Each session has a `session.json` sidecar next to its recording. It contains:
+- session metadata (game, start time, end time, resolution, track layout, state: recording, complete or recovered),
+- the file list (file name, start time, duration). Usually one file; more only after a resolution change,
 - markers,
 - highlight entries (start and end times, source markers, kept or not).
 
@@ -362,7 +367,7 @@ Peer-to-peer video was dropped: friends are often mid-game, and sending a 20 GB 
 ### 7.4 Settings
 
 - General: start with Windows, hotkeys, theme.
-- Recording: quality (match game by default), segment length (60 s), game list.
+- Recording: quality (match game by default), game list.
 - Storage: recording folder, archive folder, size cap, retention period.
 - Archive: schedule window, idle thresholds, codec (AV1, H.265, H.264, H.266/VVC), quality.
 - Friends: groups, shared tracks, mic defaults.
@@ -375,8 +380,7 @@ Peer-to-peer video was dropped: friends are often mid-game, and sending a 20 GB 
 %USERPROFILE%\Videos\GameLayers\
   recordings\
     2026-12-20_2114_lol\
-      seg_0001.mp4
-      seg_0002.mp4
+      recording.mp4        # recording.mkv while recording, or if the remux failed
       session.json
   archive\
     2026-12-20_2114_lol.<codec>.mkv
@@ -385,14 +389,15 @@ Peer-to-peer video was dropped: friends are often mid-game, and sending a 20 GB 
   config.json
 ```
 
-- Segments are MP4 with multiple audio tracks; archive files use MKV for more codec options.
+- Recordings are written as MKV and kept as MP4, with all five audio tracks. Archive files use MKV for more codec options (e.g. VVC).
 - `config.json` stores user settings (per-game list, hotkeys, paths, caps, schedule).
 
 ---
 
 ### 8.1 Server hosting profile (decided)
 
-- **Host:** the owner's own VPS, running **Windows IoT Enterprise (LTSC)**.
+- **Host:** the owner's own VPS, probably running **Windows IoT Enterprise (LTSC)**. The host OS is not final: the server must build and run on **both Windows and Linux** (portable C++, no Windows-only APIs outside a small platform layer).
+- **Budget:** under **$10/month**, so the profile below is the target.
 - **Specs:** 2 vCPU, 2 GB RAM, 100 GB disk.
 - **Goal:** run the friend server on this profile, with no paid add-ons.
 
@@ -466,18 +471,16 @@ Passwords alone are not enough for an admin panel on the open internet. Every co
 - After 5 failed attempts, the source is locked out for 15 minutes.
 - **No home-IP lock** (most home connections have no static IP). The admin panel uses certificate only.
 - **Friend certificates** are stored in the **Windows certificate store**, protected by the friend's Windows login.
-- **Extra security (owner is open to it, not yet decided):** a second factor on the admin panel, such as a one-time code from a phone app, or a VPN into the VPS.
+- **Second factor (decided):** the admin panel needs the admin certificate **and** a 6-digit one-time code from an authenticator app (TOTP, RFC 6238). The TOTP secret is created at admin pairing, shown once as a QR code, and stored on the server encrypted at rest. One-time recovery codes are given at pairing; resetting TOTP is done from the VPS console only.
 - Certificate lifetime: **2 years** for the admin, **1 year** for friends. Renewal is done from the panel.
 - Lost or stolen devices are revoked from the panel.
-
-**Open:** whether to add a second factor for the admin panel (one-time code or VPN). Owner is open to it.
 
 **Mockup:** `docs/mockups/admin.html` (Security tab, and Users &amp; groups for issuing certificates).
 
 ## 9. Error handling
 
 - **Capture fails** (game blocks capture): show a notice, keep recording audio, and log the reason.
-- **Encoder fails:** fall back to software encoding for the next segment, and mark the session with the switch.
+- **Encoder fails:** fall back to software encoding, continue in a new part file, and mark the session with the switch.
 - **Disk full:** pause recording with a warning, never silently drop data.
 - **Network drop (sync):** local recording continues. The client queues sync metadata and resends it on reconnect.
 - **Archive verification fails:** keep the original and mark the archive as failed.
@@ -487,7 +490,7 @@ Passwords alone are not enough for an admin panel on the open internet. Every co
 ## 10. Testing approach
 
 - **Linux here:** cross-compile with MinGW-w64 and run unit tests under Wine. Covers the state machine, marker model, sidecar read and write, schedule logic, storage cap maths, and sync message format.
-- **Windows PC:** capture, encoder, WASAPI per-process loopback, OCR, and game-API adapters. Each game adapter needs a recorded test fixture.
+- **Windows PC:** capture, encoder, WASAPI per-process loopback, template matching, and game-API adapters. Each game adapter needs a recorded test fixture.
 - **Measured budgets:** idle CPU, recording CPU and RAM, and frame drops per minute, logged to a benchmark file.
 
 ---
@@ -503,9 +506,16 @@ Passwords alone are not enough for an admin panel on the open internet. Every co
 - **Marker detection:** template matching for icons, plus game APIs where available. No OCR in v1.
 - **Game support:** game packs, updated separately from the app.
 - **Test GPU:** NVIDIA (NVENC) first.
+- **Recording file:** one MKV per session, flushed about every 2 s, remuxed to MP4 at session end (section 3.1). No 60 s segments.
+- **Server platform:** probably Windows, kept open; the server builds for Windows and Linux.
+- **Server budget:** under $10/month.
+- **Admin second factor:** TOTP one-time code (section 8.3).
+- **Pack release bar:** at least 5 test clips per game, 95% of expected markers found, at most 1 false marker per clip.
+- **Discord:** desktop app only (see `GAME_PACKS.md`).
+- **Multi-game overlap:** the focused game is recorded (see `GAME_PACKS.md`).
 
 ### Open
-0. **Server cost:** VPS disk size for uploaded multi-cam copies (about 7 days of 720p per group), and bandwidth limits for full-quality requests.
+0. **Server sizing:** with a budget under $10/month (about 100 GB disk), how big a group and what weekly upload cap per friend fit? Bandwidth limits for full-quality requests still need setting.
 
 **Decided (server account and storage):**
 - **Password recovery:** the group owner (admin) resets a member's password. No email is stored.
@@ -513,7 +523,4 @@ Passwords alone are not enough for an admin panel on the open internet. Every co
 - **Leaving a group:** a friend's uploaded footage is kept until the normal 7-day retention ends.
 
 1. **Pack authoring:** packs are published by you only (decided). Signing was declined; checksums only.
-2. **Discord browser version:** should Discord in a browser also be captured, or only the desktop app?
-3. **Template matching accuracy:** how many reference images and test clips per game are needed before a pack ships?
-4. **Multi-game overlap:** if two supported games run at once, which one is recorded?
-5. **Hosting:** where is the server hosted, and what is its budget for relay bandwidth?
+2. **Server host OS:** Windows or Linux for the live server (both must work; see 8.1).

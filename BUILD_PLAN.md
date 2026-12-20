@@ -24,13 +24,14 @@ Tech: C++20, Win32/WinUI, NVENC first. Linux container builds with MinGW-w64 and
 - Controller state machine: Idle, Recording, Stopping, Idle.
 - Capture of the game window using Windows Graphics Capture.
 - Hardware encoding via Media Foundation with NVENC. Software fallback is a later milestone.
-- Segment writer: 60 s MP4 segments, each one playable on its own.
+- Session writer: one MKV per session, flushed about every 2 s. Remux to MP4 when the game closes, check it, then delete the MKV.
+- Crash recovery: on start, remux any unfinished MKV and mark the session recovered.
 - Ring buffer of 4 frames; drops are counted and logged.
-- Session folder and `session.json` with segment list.
+- Session folder and `session.json` with the file list (one file unless the resolution changed).
 
-**Done when:** launching a listed game on the Windows PC produces playable 60 s segments, and closing the game finalizes the session. A 1-hour session survives a forced app kill with at most the last segment lost.
+**Done when:** launching a listed game on the Windows PC produces a playable MKV while recording and a playable MP4 after the game closes. A 1-hour session survives a forced app kill with at most the last 5 seconds lost.
 
-**Testing:** Windows PC only (capture and encoder). Logic tests (state machine, segment naming, sidecar format) run under Wine.
+**Testing:** Windows PC only (capture and encoder). Logic tests (state machine, file naming, sidecar format, recovery) run under Wine.
 
 ---
 
@@ -38,7 +39,7 @@ Tech: C++20, Win32/WinUI, NVENC first. Linux container builds with MinGW-w64 and
 
 - WASAPI streams: mic, per-process loopback for the game, per-process loopback for Discord, system loopback, and the full mix.
 - Derived "rest of system" track: full mix minus Discord and game.
-- Five tracks written into each MP4 segment.
+- Five tracks written into the MKV and kept bit for bit in the MP4.
 - Track drift check: sum of tracks 1–4 vs track 0 stays within tolerance.
 
 **Done when:** a recorded session has five audio tracks, and playing Discord and the game at once produces separate, audible tracks.
@@ -77,12 +78,12 @@ Tech: C++20, Win32/WinUI, NVENC first. Linux container builds with MinGW-w64 and
 
 ## Milestone 5: Game packs for the first games
 
-- Valorant pack: kill-feed and round templates, regions, test clip.
+- Valorant pack: kill-feed and round templates, regions, at least 5 test clips.
 - League of Legends API adapter (`league_live_client`) and pack.
 - Counter-Strike 2 GSI adapter (`cs2_gsi`) and pack.
 - Pack update flow: download, checksum, staging, swap when game is closed, one-version rollback.
 
-**Done when:** each of the three games produces its expected markers on its test clip, within tolerance, with no extra false positives.
+**Done when:** each of the three games passes its pack tests: at least 5 clips, 95% of expected markers found within tolerance, at most 1 false marker per clip.
 
 **Testing:** Windows PC with real game clips. Each game's terms are checked before its adapter ships (see `GAME_PACKS.md` section 11).
 
@@ -140,11 +141,11 @@ Tech: C++20, Win32/WinUI, NVENC first. Linux container builds with MinGW-w64 and
 - Password reset by the group owner (no email stored).
 - Per-friend weekly upload cap set by the group admin. Client warns before the cap; if ignored, the oldest uploaded footage is deleted.
 - Leaving a group keeps the friend's footage until the 7-day retention ends.
-- Server runs on the owner's VPS, written in C++.
+- Server runs on the owner's VPS, written in portable C++. It builds and runs on both Windows and Linux.
 
 **Done when:** two test accounts join a group, see each other's presence, a same-game event is emitted to both, the group owner can reset a password, and the upload cap warning fires.
 
-**Testing:** server tests on Linux (the container). Client tests on the Windows PC against a test server.
+**Testing:** server tests on Linux (the container) and on Windows (cross-compiled, under Wine, then on the VPS). Admin login tested with the TOTP code. Client tests on the Windows PC against a test server.
 
 ---
 
@@ -210,4 +211,5 @@ M8 (settings UI) can run in parallel with M5 once M4 exists. M9 (server) can sta
 - Test hardware: the Windows PC's GPU and OS version need to be confirmed before M1.
 - Which games are first for M5 besides Valorant, League and CS2.
 - Installer tool choice (M11).
-- VPS sizing: disk for about 7 days of 720p copies per group, and bandwidth for full-quality requests (DESIGN.md section 11, item 0).
+- VPS sizing: with a budget under $10/month (about 100 GB disk), set group size and weekly upload caps, and bandwidth for full-quality requests (DESIGN.md section 11, item 0).
+- Server host OS: Windows or Linux for the live server (both supported).
