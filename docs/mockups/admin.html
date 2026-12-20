@@ -61,6 +61,25 @@
   .qh div { height:26px; border-radius:4px; background:rgba(255,255,255,.06); }
   .qh div.q { background:linear-gradient(180deg,var(--violet),var(--cyan)); opacity:.8; }
   .note { color:var(--muted); font-size:11px; margin-top:8px; }
+  @keyframes rise { from { opacity:0; transform:translateY(10px) scale(.98) } to { opacity:1; transform:none } }
+  @keyframes shimmer { 0% { background-position:0% 50% } 100% { background-position:200% 50% } }
+  @keyframes ring { 0%,100% { box-shadow:0 0 0 0 rgba(34,211,238,.35) } 50% { box-shadow:0 0 0 6px rgba(34,211,238,0) } }
+  .screen.on .card, .screen.on .stat { animation:rise .45s ease-out both; }
+  .screen.on .card:nth-child(2), .screen.on .stat:nth-child(2) { animation-delay:.07s; }
+  .screen.on .card:nth-child(3), .screen.on .stat:nth-child(3) { animation-delay:.14s; }
+  .screen.on .card:nth-child(4), .screen.on .stat:nth-child(4) { animation-delay:.21s; }
+  .card { transition:transform .25s ease, border-color .25s ease, box-shadow .25s ease; }
+  .card:hover { transform:translateY(-2px); border-color:rgba(168,85,247,.35); box-shadow:0 10px 30px rgba(168,85,247,.12); }
+  .badge.live { animation:ring 2s ease-out infinite; }
+  .brand { background-size:200% auto; animation:shimmer 6s linear infinite; }
+  .bar i { background-size:200% 100%; animation:fill 1.2s ease-out, shimmer 5s linear infinite; }
+  tr { transition:background .2s ease; }
+  .btn.go { background-size:200% 100%; animation:shimmer 4s linear infinite; }
+  .pill { transition:transform .2s ease; }
+  .pill:hover { transform:scale(1.05); }
+  .toggle { transition:background .25s ease; }
+  nav button { position:relative; }
+  nav button.on::before { content:""; position:absolute; left:-14px; top:8px; bottom:8px; width:3px; border-radius:3px; background:linear-gradient(var(--cyan),var(--violet)); }
 </style>
 </head>
 <body>
@@ -68,7 +87,7 @@
 <div class="win">
   <div class="top">
     <span class="brand">Game Layers Admin</span>
-    <span class="badge">Connected · server certificate valid · 2026-12-20</span>
+    <span class="badge live">● Connected · server certificate valid · 2026-12-20</span>
   </div>
   <div class="body">
     <nav>
