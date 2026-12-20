@@ -225,9 +225,9 @@ Each pack ships with at least one test clip and an expected-marker file:
 
 - Packs are published by the project owner to a server endpoint.
 - The app downloads a pack, checks its `manifest.sha256` against the files, and only then loads it.
-- The manifest is itself signed with a key baked into the app.
+- **Decision:** the manifest is **not signed** in v1. The app verifies checksums only.
 
-> **Note on the checksum-only choice:** the manifest should be checked against the files, but a checksum alone does not stop someone who can change both the pack and its manifest. For example, someone who controls the download server could swap a pack. Signing the manifest with a key in the app stops this. If you later want protection against that, the signature step is a small addition. Until then, the app only verifies integrity.
+> **Known risk (accepted):** a checksum does not stop someone who controls the download server from replacing a pack and its manifest together. Packs are data only, with no code, so the damage is limited to bad markers, not malware. Adding a signature later is a small change if this becomes a concern.
 
 Update flow:
 1. App checks the server for pack versions once a day, and on startup.
@@ -249,7 +249,6 @@ Update flow:
 
 ## 11. Open questions
 
-1. **Signing:** should the manifest be signed now (recommended to prevent tampering from a compromised server), or later?
-2. **Pack server:** where are packs hosted, and how is the owner's upload done?
+1. **Pack server:** where are packs hosted, and how is the owner's upload done?
 3. **Template count:** how many reference images per game are enough before a pack ships? Needs testing on real clips.
 4. **Riot and developer terms:** check each game's terms before shipping an adapter. Some games restrict data use or local APIs.
