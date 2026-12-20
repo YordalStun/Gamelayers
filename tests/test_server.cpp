@@ -47,9 +47,18 @@ struct Client {
     c->set_connection_timeout(5);
   }
   httplib::Headers h() const { return token.empty() ? httplib::Headers{} : httplib::Headers{{"Authorization", "Bearer " + token}}; }
-  httplib::Result get(const std::string& p) { return c->Get(p, h()); }
-  httplib::Result post(const std::string& p, const json& b) { return c->Post(p, h(), b.dump(), "application/json"); }
-  httplib::Result put(const std::string& p, const std::string& body) { return c->Put(p, h(), body, "application/octet-stream"); }
+  bool quiet = false;  // connections expected to fail don't print
+  httplib::Result report(httplib::Result r, const std::string& p) {
+    if (!r && !quiet) {
+      char buf[256] = "";
+      if (r.ssl_openssl_error()) ERR_error_string_n(r.ssl_openssl_error(), buf, sizeof buf);
+      std::printf("    %s: %s (ssl %d, openssl %s)\n", p.c_str(), httplib::to_string(r.error()).c_str(), r.ssl_error(), buf);
+    }
+    return r;
+  }
+  httplib::Result get(const std::string& p) { return report(c->Get(p, h()), p); }
+  httplib::Result post(const std::string& p, const json& b) { return report(c->Post(p, h(), b.dump(), "application/json"), p); }
+  httplib::Result put(const std::string& p, const std::string& body) { return report(c->Put(p, h(), body, "application/octet-stream"), p); }
   int login(const std::string& user, const std::string& pw, const std::string& machine = "pc-1") {
     auto r = post("/api/login", {{"username", user}, {"password", pw}, {"machine_id", machine}, {"client_build", this_build().build}});
     if (!r) return -1;
@@ -101,11 +110,13 @@ TEST("server: setup, sign-in, build sync, machine binding, lockout") {
   CHECK(err.find("45") != std::string::npos);
 
   Client nocert(e, nullptr);
+  nocert.quiet = true;
   CHECK(!nocert.get("/api/version"));  // TLS refuses connections without a certificate
 
   Client s(e, &sam->device);
   auto v = s.get("/api/version");
   CHECK(v && v->status == 200);
+  if (!v) return;  // nothing below can work without a connection
   CHECK_EQ(json::parse(v->body)["build"].get<int>(), this_build().build);
   CHECK_EQ(v->get_header_value("X-GL-Build"), std::to_string(this_build().build));
 
