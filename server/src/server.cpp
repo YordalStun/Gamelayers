@@ -1,4 +1,6 @@
+#ifndef CPPHTTPLIB_OPENSSL_SUPPORT
 #define CPPHTTPLIB_OPENSSL_SUPPORT
+#endif
 #include "server.h"
 #include <httplib/httplib.h>
 #include <openssl/ssl.h>

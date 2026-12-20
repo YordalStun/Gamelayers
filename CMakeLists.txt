@@ -28,9 +28,18 @@ if(MINGW)
   # Ship without MinGW runtime DLLs.
   add_link_options(-static -static-libgcc -static-libstdc++)
 endif()
+# Release binaries are stripped (see gl_strip); the test runner keeps symbols
+# so a crash on CI can be traced to a line.
+set(GL_STRIP OFF)
 if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_BUILD_TYPE STREQUAL "Release")
-  add_link_options(-s)  # strip symbols from release binaries
+  set(GL_STRIP ON)
+  add_compile_options(-g1)
 endif()
+function(gl_strip target)
+  if(GL_STRIP)
+    target_link_options(${target} PRIVATE -s)
+  endif()
+endfunction()
 
 # ---- Third party -----------------------------------------------------------
 add_library(nlohmann_json INTERFACE)

@@ -15,8 +15,11 @@ int main(int argc, char** argv) {
 #ifdef _WIN32
   SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
   SetUnhandledExceptionFilter([](EXCEPTION_POINTERS* e) -> LONG {
-    std::printf("CRASH in %s: exception 0x%08lX at %p\n", g_current, e->ExceptionRecord->ExceptionCode,
-                e->ExceptionRecord->ExceptionAddress);
+    auto base = reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
+    auto at = reinterpret_cast<uintptr_t>(e->ExceptionRecord->ExceptionAddress);
+    std::printf("CRASH in %s: exception 0x%08lX at %p (image offset 0x%llx; addr2line -e gl_tests.exe 0x%llx)\n", g_current,
+                e->ExceptionRecord->ExceptionCode, e->ExceptionRecord->ExceptionAddress, (unsigned long long)(at - base),
+                (unsigned long long)(0x140000000ull + (at - base)));
     std::fflush(stdout);
     return EXCEPTION_EXECUTE_HANDLER;
   });

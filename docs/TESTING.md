@@ -60,6 +60,8 @@ Check in the MP4:
 - [ ] It has 5 audio tracks. In VLC: Audio → Audio Track. The tracks are Full mix, Mic, Discord, Game, Rest of system
 - [ ] The Game track has only game sound; the Discord track has only Discord (if Discord was in a call)
 
+If the video is black, set League's window mode to **Borderless**. Some PCs can't capture true exclusive fullscreen. Tell me if this happens, because it decides which capture fallback to build next.
+
 ## 4. Things that should not break it
 
 - [ ] Alt-Tab out of the game for a minute, then back: the video holds the last frame and the recording continues
@@ -70,10 +72,14 @@ Check in the MP4:
 
 ## 5. Friend server
 
-See `docs/SERVER.md` to start a server, then in the client choose tray → **Connect to a friend server…** and pick your `.gl-cert` file.
+See `docs/SERVER.md` to start a server and add a user. In the client, choose tray → **Connect to a friend server…** and pick that user's `.gl-cert` file.
 
+- [ ] A sign-in window opens. Sign in with the temporary password, then choose your own
 - [ ] The Library header says `Friend server: in sync (both build N)`
 - [ ] With an older server build, the header and tray turn gold and say which side to update
+- [ ] After a match, the header shows "Making the multi-cam copy: N%", then "Uploading…", then "up to date"
+- [ ] Start a new match during the upload: it pauses at once and resumes after the match
+- [ ] `gl_server --status` on the server shows the used space growing
 
 ## Where to look when something goes wrong
 
@@ -84,5 +90,5 @@ Send the log together with the build number.
 
 ## Not built yet
 
-- Uploads to the server, the timeline player and clip editor, the settings window, archive compression, and the Windows installer.
+- Full-quality range requests in the client (the server side is done), the multi-cam viewer, the timeline player and clip editor, the settings window, archive compression, and the Windows installer.
 - The "Rest of system" track currently includes Discord. Windows can exclude only one app's audio per stream, so "everything except the game" is the nearest match.

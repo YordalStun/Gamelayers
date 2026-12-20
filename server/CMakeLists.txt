@@ -32,3 +32,5 @@ endif()
 add_executable(gl_server src/main.cpp)
 target_link_libraries(gl_server PRIVATE gl_server_lib)
 install(TARGETS gl_server RUNTIME DESTINATION .)
+
+gl_strip(gl_server)

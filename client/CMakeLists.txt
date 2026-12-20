@@ -48,3 +48,5 @@ add_custom_command(TARGET GameLayers POST_BUILD
   COMMAND ${CMAKE_COMMAND} -E copy_if_different ${GL_FFMPEG_DIR}/bin/avcodec-62.dll ${GL_FFMPEG_DIR}/bin/avformat-62.dll
           ${GL_FFMPEG_DIR}/bin/avutil-60.dll ${GL_FFMPEG_DIR}/bin/swresample-6.dll ${GL_FFMPEG_DIR}/bin/swscale-9.dll
           $<TARGET_FILE_DIR:GameLayers>)
+
+gl_strip(GameLayers)

@@ -18,7 +18,7 @@ constexpr int64_t kPadBehind100ns = 1'500'000;  // pad silence up to 150 ms behi
 
 int64_t to_samples(int64_t t100ns) { return t100ns * kAudioRate / 10'000'000; }
 
-class ActivateHandler : public IActivateAudioInterfaceCompletionHandler, public IAgileObject {
+class ActivateHandler final : public IActivateAudioInterfaceCompletionHandler, public IAgileObject {
  public:
   ActivateHandler() { done = CreateEventW(nullptr, TRUE, FALSE, nullptr); }
   ~ActivateHandler() { CloseHandle(done); }
@@ -91,7 +91,7 @@ ComPtr<IAudioClient> activate_endpoint(EDataFlow flow, const std::wstring& id) {
 
 bool process_loopback_supported() {
   using RtlGetVersionFn = LONG(WINAPI*)(OSVERSIONINFOW*);
-  auto fn = reinterpret_cast<RtlGetVersionFn>(GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "RtlGetVersion"));
+  auto fn = reinterpret_cast<RtlGetVersionFn>((void*)GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "RtlGetVersion"));
   OSVERSIONINFOW v{sizeof(v)};
   return fn && fn(&v) == 0 && (v.dwMajorVersion > 10 || (v.dwMajorVersion == 10 && v.dwBuildNumber >= 19041));
 }
