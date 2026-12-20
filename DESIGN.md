@@ -404,9 +404,12 @@ Peer-to-peer video was dropped: friends are often mid-game, and sending a 20 GB 
 
 ### Open
 0. **Server cost:** VPS disk size for uploaded multi-cam copies (about 7 days of 720p per group), and bandwidth limits for full-quality requests.
-0a. **Account recovery:** without email, how does a user reset a forgotten password?
-0b. **Upload limits per user:** a cap on how much each friend can upload per week, to protect the server disk.
-0c. **Group deletion:** what happens to a friend's uploaded footage if they leave the group?
+
+**Decided (server account and storage):**
+- **Password recovery:** the group owner (admin) resets a member's password. No email is stored.
+- **Upload cap:** the group admin sets a weekly upload cap per friend. Before a friend reaches it, the client warns them and lets them choose to free space. If they do nothing, the oldest uploaded footage is deleted automatically.
+- **Leaving a group:** a friend's uploaded footage is kept until the normal 7-day retention ends.
+
 1. **Pack authoring:** packs are published by you only (decided). Signing was declined; checksums only.
 2. **Discord browser version:** should Discord in a browser also be captured, or only the desktop app?
 3. **Template matching accuracy:** how many reference images and test clips per game are needed before a pack ships?
