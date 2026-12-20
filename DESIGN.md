@@ -428,6 +428,7 @@ A small program that connects to the server and lets the owner:
 - **Server re-encoding:** only the server's stored multi-cam copies, never friends' originals or requested full-quality clips.
 - **CPU encoding:** test on the VPS first, then set the limits from the measured speed. Re-encoding runs only in quiet hours, one job at a time, and pauses if a friend starts an upload.
 - **Re-encode targets:** lower settings (for example 720p to 540p) or better codecs (for example H.264 to HEVC), chosen in the panel.
+- **Speed caps:** separate upload and download caps on the server, set in the panel. They must stay at or below the 100 Mbps link. The default is 100 Mbps each way, so caps are only needed to keep the link free for other use. Caps apply to the whole server, and can also be set per friend.
 
 **Open:** the panel's login method and how it is kept secure on the internet (for example an IP allow-list, or a VPN into the VPS).
 
