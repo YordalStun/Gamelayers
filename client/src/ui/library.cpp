@@ -1239,7 +1239,7 @@ void LibraryWindow::paint_match() {
   const float frames_h = (left_w - 7 * 8) / 8 * 9 / 16 + 26;
   const auto views = angles();
   const float views_h = views.empty() ? 0.f : 42.f;
-  const float vid_h = std::max(160.f, std::min(left_w * 9 / 16, H - y - 22 - 96 - frames_h - 20 - views_h - (clip_mode_ ? 38.f : 0.f)));
+  const float vid_h = std::max(160.f, std::min(left_w * 9 / 16, H - y - 22 - 96 - frames_h - 20 - views_h - (clip_mode_ ? 72.f : 0.f)));
   const float vid_w = std::min(left_w, vid_h * 16 / 9);
   video_ = {kPad, y, kPad + vid_w, y + vid_h};
   cv_.fill(video_, 0x000000, 1, 12);
@@ -1301,16 +1301,21 @@ void LibraryWindow::paint_match() {
     float bx = kPad + 170;
     cv_.text(std::format(L"Clip {} \u2013 {}  ({})", w(format_duration(clip_in_)), w(format_duration(clip_out_)),
                          w(format_duration(clip_out_ - clip_in_))),
-             {bx, y - 2, bx + 260, y + 26}, 13.5f, kText, 1, DWRITE_FONT_WEIGHT_SEMI_BOLD);
-    bx += 270;
-    bx += small_btn(bx, y - 2, L"\u25b6 Preview", H_CLIP_PREVIEW) + 8;
-    bx += small_btn(bx, y - 2, L"Save clip", H_CLIP_SAVE, true) + 8;
-    small_btn(bx, y - 2, L"Cancel", H_CLIP_CANCEL);
+             {bx, y - 2, kPad + left_w, y + 26}, 13.5f, kText, 1, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+    // Buttons from the right edge of the left column, so they never run under the stats.
+    auto bw = [&](const wchar_t* t) { return cv_.text_width(t, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 26; };
+    float rx2 = kPad + left_w - bw(L"Cancel");
+    small_btn(rx2, y - 2, L"Cancel", H_CLIP_CANCEL);
+    rx2 -= bw(L"Save clip") + 8;
+    small_btn(rx2, y - 2, L"Save clip", H_CLIP_SAVE, true);
+    rx2 -= bw(L"\u25b6 Preview") + 8;
+    small_btn(rx2, y - 2, L"\u25b6 Preview", H_CLIP_PREVIEW);
   } else {
     float lx = kPad + 170;
     for (auto [c, t] : std::initializer_list<std::pair<UINT32, const wchar_t*>>{
              {kCyan, L"Kills"}, {kBlue, L"Assists"}, {kRed, L"Deaths"}, {kGold, L"Objectives"}, {kPink, L"Your marks"},
              {kViolet, L"Highlights"}}) {
+      if (lx + 14 + cv_.text_width(t, 12) > kPad + left_w - 150) break;  // leave room for "Make a clip"
       cv_.circle({lx + 5, y + 10}, 4.5f, c);
       cv_.text(t, {lx + 14, y, lx + 120, y + 20}, 12, kMuted);
       lx += cv_.text_width(t, 12) + 30;
@@ -1330,6 +1335,7 @@ void LibraryWindow::paint_match() {
     ax += 82;
     auto chip = [&](const std::wstring& t, int id, int arg, bool on) {
       const float cw = cv_.text_width(t, 12.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 22;
+      if (ax + cw > kPad + left_w) { ax = kPad + 82; y += 34; }  // wrap onto a second line
       D2D1_RECT_F c{ax, y, ax + cw, y + 28};
       const bool hov = hover_id_ == id && hover_arg_ == arg;
       if (on) cv_.hgrad(c, kCyan, kViolet, 1, 14);
@@ -1345,7 +1351,6 @@ void LibraryWindow::paint_match() {
       ax += 10;
       cv_.line({ax - 8, y + 4}, {ax - 8, y + 24}, 0xFFFFFF, 0.12f);
       for (size_t i = 0; i < e->s.tracks.size() && i < export_sel_.size(); ++i) {
-        if (ax > kPad + left_w - 60) break;
         chip((export_sel_[i] ? L"\u2713 " : L"") + w(e->s.tracks[i].name), H_EXP_TRACK, (int)i, export_sel_[i]);
       }
     } else {
