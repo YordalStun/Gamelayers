@@ -1,16 +1,21 @@
 # Game Layers: Feature TODO
 
-Game Layers is a lightweight automatic game recorder for Windows. It detects games, records them, marks the big moments, compresses old footage, keeps audio per source, and lets friends sync recordings into multi-cam sessions.
+Game Layers is a lightweight automatic game recorder for Windows. It detects games, records them, marks the big moments, compresses old footage, keeps audio per source, and lets friends sync recordings into multi-cam sessions. A small server on the owner's VPS handles friend groups and video, and an admin panel manages it.
 
-Each feature below is written so that an AI or developer can build it without asking more questions. Items marked **Decision** are settled; items marked **Open** still need an answer before building.
+Each feature is written so an AI or developer can build it without asking more questions. Items marked **Decided** are settled. Items marked **Open** still need an answer.
 
-## Tech stack (settled)
+Related docs: `DESIGN.md` (architecture and decisions), `GAME_PACKS.md` (game pack spec), `BUILD_PLAN.md` (milestones), `docs/mockups/` (UI mockups, also published as artifacts).
 
-- **Language:** C++ (C++20 or later).
-- **UI:** Win32 / WinUI. Native Windows look, lowest overhead.
-- **Target:** Windows 10 and 11, 64-bit.
-- **Build/test from Linux:** cross-compile the Windows binary here and run it under Wine. Native Windows testing on the user's PC is also needed for capture, audio and GPU work, which Wine cannot fully emulate.
-- **Priorities:** lightweight, fast startup, low idle CPU and RAM, no heavy runtime dependencies.
+---
+
+## Tech stack (decided)
+
+- **Client language:** C++20. **UI:** Win32 / WinUI. Windows 10 and 11, 64-bit.
+- **Server language:** C++, with SQLite for accounts, groups and requests.
+- **Server host:** owner's own VPS, **Windows IoT Enterprise (LTSC)**, 2 vCPU, 2 GB RAM, 100 GB disk. Licence already owned. Link is 100 Mbps up and down.
+- **Capture:** Windows Graphics Capture on the **game window only**, never the whole monitor.
+- **Encoding:** NVIDIA NVENC first (test PC: Windows 11, RTX). Software fallback.
+- **Build and test from Linux:** cross-compile with MinGW-w64 and run unit tests under Wine. Capture, encoder, audio and GPU work is tested on the Windows PC.
 
 ---
 
@@ -18,153 +23,236 @@ Each feature below is written so that an AI or developer can build it without as
 
 ### 1.1 Automatic game detection
 - Detect when a game starts and stops (process and window based).
-- Start recording automatically when a game is detected; stop when it exits.
-- Allow the user to add or remove games from a list, and to ignore processes.
-- **Acceptance:** launching a listed game starts a recording within a few seconds, and closing it finalizes the file.
+- Start recording automatically; stop when the game exits.
+- The user can add or remove games and ignore processes.
+- If two supported games run at once, record the **focused** game.
+- **Acceptance:** launching a listed game starts a recording within a few seconds, and closing it finalises the file.
 
 ### 1.2 Recording pipeline
-- Capture the game window or screen using Windows graphics capture (WGC or DXGI Desktop Duplication).
-- Hardware-encode with the GPU encoder where available (NVENC, AMF, QuickSync), with a software fallback.
-- Save files in segments so a crash does not lose the whole session.
+- Capture the game window with WGC. Works for windowed, borderless and fullscreen.
+- Hardware-encode with NVENC. Live codec: **H.264** by default. **HEVC (H.265)** and **AV1** (RTX 40-series and newer only) under Advanced.
+- Default quality: **match the game's resolution**, 60 fps.
+- Save in 60-second segments so a crash loses at most the last segment.
 - **Acceptance:** a 1-hour session survives an app crash with at most the last segment lost.
 
-### 1.3 Audio capture (per-source layers)
-Each recording stores separate audio tracks:
+### 1.3 Audio layers (five tracks per file)
 
-| Layer | Source | Method |
+| Track | Layer | Source |
 |---|---|---|
-| 1 | All tracks | Normal full mix of all sources, one track. |
-| 2 | User mic | Default capture device (WASAPI capture). |
-| 3 | Discord | Discord process audio only (per-process loopback, WASAPI). |
-| 4 | Game | The game's process audio only (per-process loopback). |
-| 5 | Rest of system | Everything not in Layers 2–4 (system loopback minus the above). |
+| 0 | Full mix | Everything, one track |
+| 1 | Mic | Default capture device |
+| 2 | Discord | Discord desktop app audio only (per-process loopback) |
+| 3 | Game | Game process audio only |
+| 4 | Rest of system | Everything not in 1 to 3 |
 
 - Each layer is its own audio track in the saved file.
-- **Acceptance:** playing a game with Discord open produces separate tracks for game, Discord, mic and the rest.
+- **Audio integrity rule (decided):** audio is never changed, merged, dropped or re-encoded by any client, archive or server job. Video is the only thing re-encoded. Audio is copied bit for bit.
+- Any re-encode or archive job checks track count, order, codec and duration of each audio track against the source. If a check fails, the job is rejected, the source is kept, and the owner is alerted.
+- **Acceptance:** playing a game with Discord open gives separate tracks for mix, mic, Discord, game and the rest. The same five tracks survive archiving and server copies.
 
 ---
 
 ## 2. Big moments and timeline
 
-### 2.1 Marker sources
-Every marker has a source, and the timeline shows each source in a different colour:
+### 2.1 Marker sources (decided)
+Each marker has a source, and the timeline shows each source in its own colour:
+1. **Game API / events** where the game has one: League of Legends (live client data), Counter-Strike 2 (Game State Integration).
+2. **Template matching** for icons and symbols, such as kill-feed icons and round banners. Matched against reference images in the game pack.
+3. **Manual markers:** from the app, or a hotkey in-game (default Ctrl+Alt+M).
 
-1. **Game API / events** (first choice): if the game exposes events (kills, deaths, round results), use them.
-2. **OCR** (fallback): if the game has no API, read on-screen text (kill feed, score, round banners) from captured frames.
-3. **Manual markers:** the user can always add a marker, either from the app or by pressing a hotkey in-game.
-
-- Colours are set per source and are user-changeable.
-- Markers are stored in a sidecar file next to the recording, so they can be edited later.
-- **Acceptance:** a game with an API and a game without one both produce markers, and each marker shows its source colour on the timeline.
+- **No OCR in v1.** Text such as scores is not read.
+- Valorant has no public API, so it uses template matching plus manual markers.
+- Colours are set per source and can be changed.
+- Markers are stored in `session.json` next to the recording, so they can be edited later.
+- **Acceptance:** a game with an API and a game without one both produce markers, and each shows its source colour on the timeline.
 
 ### 2.2 Timeline scrubbing
-- A timeline per recording with all markers.
-- Click or drag to scrub; jump marker-to-marker with keys.
-- Filter the timeline by marker source.
+- One timeline per recording, with all markers.
+- Click or drag to scrub. Jump marker to marker with keys.
+- Filter by marker source.
+- Default view: marker list plus a scrub bar with thumbnails.
 - **Acceptance:** jumping to any marker lands within one second of its timestamp.
 
 ### 2.3 Highlight keeper
-- Automatically keeps the segments around important markers (e.g. 30 s before to 10 s after) as highlight clips.
-- Lets the user keep or delete footage without losing the original.
-- **Acceptance:** highlights are created automatically at the end of a session, and deleting the source footage does not delete a kept highlight.
+- Keeps the segments around important markers (default 30 s before to 10 s after) as highlight clips.
+- The user can keep or delete footage without losing the original.
+- **Acceptance:** highlights are created automatically at session end, and deleting the source does not delete a kept highlight.
 
 ---
 
 ## 3. Compress later (archive)
 
-### 3.1 Background compression
-- When the PC is under light load, compress recordings and move them to the archive.
-- Run only when **both** are true (see 3.2): the PC is idle, and the user's chosen schedule window is active.
-- Pause immediately when the user starts something heavy (e.g. a game launch).
+### 3.1 When it runs (decided)
+- Runs only when **both** are true: the PC is idle (or in queue, not in game), and the user's schedule window is active.
+- Pauses immediately when a game starts.
+- Default schedule window: 01:00 to 07:00. Idle limits: CPU and GPU under 25%.
 - **Acceptance:** compression stops within 5 seconds of a game starting.
 
-### 3.2 Trigger rules (both are used)
-- **Idle threshold:** run only when CPU and GPU load are below user-set limits (defaults: CPU < 25%, GPU < 25%).
-- **Schedule window:** run only in a user-chosen time range (e.g. 01:00–07:00).
-- Both must be satisfied for compression to run.
-
-### 3.3 Codec options (user-selectable)
-The user picks the archive codec in settings:
-- **AV1** (strong compression, reasonable encode speed on modern GPUs).
+### 3.2 Archive codecs (decided)
+The user picks the archive codec and quality in settings:
+- **AV1** (default, strong compression, fast on RTX 40-series and newer).
 - **H.265 / HEVC** (good compression, wide hardware support).
-- **H.264** (quality-based settings, fastest, largest files).
-- **H.266 / VVC** (maximum compression, very slow, not widely supported; offered as an option with a warning).
-- Each codec has a quality setting (CRF-style) the user can adjust.
+- **H.264** (fastest, largest files).
+- **H.266 / VVC** (maximum compression, very slow, software only). Shown with a warning in settings.
+- Each codec has a quality setting (CRF or CQ).
+- Originals are deleted only after the archive is verified **and** the retention period has passed.
+- **Acceptance:** each codec produces a playable archive, keeps all five audio tracks, and the original is kept until verification passes.
 
-- **Acceptance:** each codec option can be selected, produces a playable archive file, and the original is kept until the archive file is verified.
+### 3.3 Storage and retention (decided)
+- Total storage cap: default **100 GB**, set by the user. When full, the oldest footage is compressed or removed first.
+- Originals are kept **14 days** by default (user-configurable).
+- Highlights and sessions marked "keep" are never removed automatically.
 
 ---
 
-## 4. Friend sync and multi-cam
+## 4. Friend groups, sync and multi-cam
 
-### 4.1 Friend groups
+### 4.1 Groups and accounts (decided)
 - Friends join a group with an **invite code**.
-- Group membership is managed by the hosted server.
-- **Acceptance:** two users with the same invite code appear in the same group.
+- Accounts use **username and password**. Passwords are stored as salted hashes (Argon2id).
+- **Password reset** is done by the group owner. No email is stored.
+- Each friend also has a **device certificate** that names their username. Sign-in needs both the password and the certificate.
+- **Acceptance:** two users with the same invite code appear in the same group, and a user cannot sign in as another user with a copied certificate.
 
-### 4.2 Game-presence detection
-- The app detects when two or more group members are in the **same game** at the same time.
-- A "multi-cam available" notice appears in the group.
+### 4.2 Game presence
+- The app tells the server which game each member is in (about every 5 s).
+- When two or more members are in the same game, the group sees a "multi-cam available" notice.
+- Default: sessions auto-share when the group is in the same game.
 
-### 4.3 Multi-cam timeline
-- All group members' recordings for the same session are aligned in time.
-- The user can view any member's camera, and switch between views while the timeline stays in sync.
-- Scrubbing moves all views together.
-- **Acceptance:** two synced recordings stay within 100 ms of each other while scrubbing and switching views.
+### 4.3 Video storage and upload (decided)
+- Video is **server-stored**, not peer-to-peer. Friends are often mid-game, and a 20 GB file from a friend's PC during play is not acceptable.
+- After a game ends, the client uploads a **720p, 30 fps multi-cam copy** in the background, in resumable chunks.
+- **Uploads and re-encoding run only when the player is in queue or idle. Never while in game.**
+- The live recording encoder is the only encoder active during play.
+- Server keeps multi-cam copies and requested ranges for **7 days**.
+- **Acceptance:** a game ends, the copy uploads, and uploads pause if a game starts mid-upload.
 
-### 4.4 Friend mic control
-- Each friend's mic track can be turned up or down.
-- **Local playback only:** this changes what the user hears, and does not change anyone's recording.
-- Requires the friend's mic track to be shared to the group (see 4.5).
+### 4.4 Full-quality requests (decided)
+- A friend can request full quality for a time range, for example when exporting a clip or using multi-cam on part of a session.
+- Each request shows its **time range, requester, requested time, estimated size and status** to the whole group.
+- The upload **starts automatically**. The owner then **confirms** the request.
+- If the owner declines after the upload, the server deletes the range and the requester sees "declined".
+- **Acceptance:** a request appears for the whole group, the owner confirms or declines, and a declined range is gone from the server.
 
-### 4.5 Sharing and privacy
-- Each user chooses which of their tracks (mic, game, Discord, system) are shared with the group.
-- Shared tracks are only seen by group members. Shared media is kept 7 days; downloads need owner consent.
-- Password reset is done by the group owner. No email is stored.
-- Group admin sets a weekly upload cap per friend. The client warns before it is reached.
-- Leaving a group keeps the friend's footage until the 7-day retention ends.
+### 4.5 Multi-cam timeline
+- All members' copies for the same session are aligned to the group clock.
+- Switch the main view at any time. All views stay in sync, including while scrubbing.
+- Views stream from the server.
+- **Acceptance:** synced views stay within 100 ms while scrubbing and switching.
 
-### 4.6 Networking and media
-- The **hosted server** (own VPS, C++) handles group membership, presence, sync metadata, and video storage.
-- Video is **server-stored**, not peer-to-peer. After each game, a 720p multi-cam copy is uploaded in the background.
-- Uploads and re-encoding run only while the player is in queue or idle. Never while in game.
+### 4.6 Friend mic control
+- Each friend's mic can be turned up or down.
+- **Local playback only.** Recordings are never changed.
+- Only available for mics the friend has shared with the group.
 
-### 4.7 Full-quality requests
-- A friend can request full quality for a time range (e.g. when exporting a clip or using multi-cam on part of a session).
-- Each request shows its time range, requester, estimated size and status to the whole group.
-- The upload starts automatically. The owner then confirms; if declined, the server deletes it.
+### 4.7 Sharing and privacy
+- Each user chooses which tracks (mic, game, Discord, system) are shared with the group.
+- Shared tracks are only visible to group members.
+- Downloads need the owner's consent.
+- Group admin sets a **weekly upload cap per friend**. The client warns before the cap is reached. If the friend ignores the warning, the oldest uploaded footage is deleted.
+- Leaving a group keeps that friend's footage until the 7-day retention ends.
 
 ---
 
-## 5. Settings and general app
+## 5. Server and admin panel
 
-- Start with Windows (optional).
-- Hotkeys: manual marker, start/stop recording, open timeline.
-- Storage: choose a recording folder and an archive folder; show free space.
+### 5.1 Server (decided)
+- Runs on the VPS as a Windows service, restarts after a crash.
+- Stores minimal user data: username, password hash, group membership, requests, and certificate records.
+- Never encodes video in normal operation. Server re-encoding is only for quiet hours (see 5.4).
+- HTTPS with a Let's Encrypt certificate.
+- **Targets:** server process under 400 MB RAM. Media is streamed from disk, never loaded whole.
+- Media cap: **55 GB**. Oldest footage is removed first when it is reached.
+- Connection cap: about 50 at once.
+- Alerts when free disk drops below 10 GB.
+
+### 5.2 Certificates and security (decided)
+- On install, the server creates its own **certificate authority (CA)**. Only the server signs device certificates.
+- Every connection to the admin panel or the friend API needs a valid certificate, as well as a password for accounts.
+- Connections without a certificate are refused and logged.
+- After 5 failed attempts, the source is locked out for 15 minutes.
+- Certificate lifetime: **2 years** for the admin, **1 year** for friends. Renewal is done in the panel.
+- Friend certificates are stored in the **Windows certificate store**, protected by their Windows login.
+- Lost or stolen devices are revoked from the panel.
+- No home-IP lock (most home connections have no static IP).
+- **Open:** whether to add a second factor for the admin panel (a one-time code or a VPN). The owner is open to it.
+
+### 5.3 Admin pairing (decided)
+1. On install, the server generates the **admin key file**. The owner imports it into the Windows certificate store on their PC.
+2. The first connection from the admin panel is held as **pending**. Nothing else works until it is accepted.
+3. The owner remotes into the VPS and clicks **Accept**. The server pins that admin key.
+4. Only the pinned admin key can approve friends or change server settings.
+- Remote desktop to the VPS must sit behind a VPN or an allow-listed address, with network-level authentication on.
+- Re-pairing and revoking the admin key are done from the VPS console only.
+
+### 5.4 Admin panel (decided, desktop app on the owner's PC)
+- **Dashboard:** media disk against the cap, server RAM, live link speed, monthly traffic, live activity and alerts.
+- **Users and groups:** create users (username, group, weekly upload cap, role), issue or revoke device certificates, reset passwords.
+- **Storage:** usage by group, media cap, retention, cleanup.
+- **Speed caps:** upload and download caps, set below 100 Mbps, for the server and per user.
+- **Quiet hours and re-encode:** quiet-hour window (default 01:00 to 07:00). Re-encodes only the server's multi-cam copies, one job at a time, paused when a friend uploads.
+- **Re-encode targets (video only):** codec (H.264, H.265/HEVC, AV1, H.266/VVC), resolution, frame rate, bitrate or quality target (CRF/CQ), and encoder (software on the VPS, or hardware if available). The speed test decides which options stay enabled.
+- **Full-quality requests:** keep or decline.
+- **Security:** certificates, access rules, lockouts.
+- **Admin pairing:** pending key, accept or reject on the VPS.
+- **Logs:** connections, refusals, jobs and changes.
+- **Open:** the panel's second factor (see 5.2).
+
+### 5.5 Server re-encode test (open)
+- Before any server re-encoding is promised, test the speed on the VPS (2 cores, no GPU).
+- Sample results will decide which targets are enabled (for example 720p to 540p is likely fast enough; AV1 and H.266 probably too slow).
+
+---
+
+## 6. Client settings and general app
+
+### 6.1 Recording settings (decided)
+- **Simple view:** quality templates **Minion, Scuttle, Dragon (default), Baron, Elder Dragon**, from lowest to highest. Each sets resolution, frame rate and bitrate.
+- **Audio devices on the simple view:** default microphone (with a level meter), output device, Discord track on or off.
+- **Advanced (dropdown):** resolution, frame rate, bitrate, segment length, live codec (H.264, H.265, AV1), encoder, archive codec (AV1, H.265, H.264, H.266), archive timing, idle limits, retention, hotkeys.
+- Unsupported options (for example AV1 on older cards) are shown greyed out with the reason.
+- Recording folder with a Browse button.
+- Mockups: `docs/mockups/settings-simple.html` and the interactive settings artifact.
+
+### 6.2 Hotkeys and general
+- Start or stop recording, manual marker, open timeline.
+- Start with Windows (optional). App opens to the Library window, then a short splash of about 1 second.
 - Low-resource mode: lower frame rate or resolution when the PC is busy.
-- Minimal dark UI theme (light theme later).
+- Minimal dark UI theme. Light theme later.
+- Logo: **A4, a play button built from layers**. Mockup in `docs/mockups/brand.html`.
 
 ---
 
-## Decisions (from Q&A)
+## 7. Game packs (decided)
 
-- **Default quality:** match the game's output resolution.
-- **Capture target:** the game window/process, not whole monitors. Supports windowed, borderless and fullscreen.
-- **Recording while idle in game:** record everything (no pausing for menus).
-- **Storage:** user sets a total size cap; when full, oldest footage is compressed or removed.
-- **Originals after compression:** deleted only after the archive is verified **and** older than the user's retention period.
-- **Retention period:** user-configurable.
-- **Timeline default:** marker list plus a scrub bar with thumbnails.
-- **Game APIs (first wave):** League of Legends (live client data), Valorant (no public API, so OCR/manual), Counter-Strike 2 (Game State Integration).
-- **Friend groups:** auto-share a session when group members are in the same game.
+- Each game is a data-only **game pack**: detection rules, screen regions, template images, and test clips with expected markers.
+- Packs are published only by the project owner. Integrity is checked with **checksums only** (signing was declined). Known risk: a compromised download server could swap a pack. Packs are data only, so the damage is limited to wrong markers.
+- Packs update without an app update.
+- Packs are specified in `GAME_PACKS.md`.
+- First packs: **Valorant** (template matching), **League of Legends** (API adapter), **Counter-Strike 2** (GSI adapter).
+- Discord is supported from the desktop app only.
 
-- **Accounts:** username and password.
-- **Media path:** peer-to-peer with TURN relay fallback.
-- **Shared media:** kept 7 days; downloads only with owner consent.
-- **Marker detection:** game APIs where available, template matching for icons, manual markers. No OCR in v1.
-- **Game support:** game packs (data), updated without an app update.
-- **Test GPU:** NVIDIA (NVENC) first.
+---
+
+## 8. Mockups (done, as artifacts and files)
+
+| Mockup | Artifact | File |
+|---|---|---|
+| Client settings (interactive) | https://claude.ai/artifact/GdECNY3UH6wJyNvtAKdZSu | `docs/mockups/settings-simple.html` |
+| Logo and splash | not published yet | `docs/mockups/brand.html` |
+| Admin panel (includes pairing) | https://claude.ai/artifact/H1mrscX1URdy4Lo9aRFnr6 | `docs/mockups/admin.html` |
+| Friend app | https://claude.ai/artifact/4nNtQWy7fxZD9eQEaxsG8b | `docs/mockups/friend.html` |
+| Main window, timeline, multi-cam | not published yet | `docs/mockups/index.html` |
+
+**Open:** check the mockups visually for layout problems.
+
+---
 
 ## Open questions
 
-See the "Open" section of `DESIGN.md`, section 11.
+- **5.2:** second factor for the admin panel (one-time code or VPN).
+- **5.5:** server re-encode speed on the VPS (needs a test).
+- **Retention mismatch:** the client default keeps originals 14 days, while shared server media is kept 7 days. Confirm these are separate on purpose.
+- **Discord in a web browser:** not supported in v1. Confirm.
+- **Template matching accuracy:** how many reference images and test clips per game before a pack ships.
+- **Multi-game overlap:** covered (focused game is recorded).
