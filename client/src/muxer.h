@@ -60,6 +60,9 @@ struct AudioPlan {
 // end_ms = INT64_MAX: to the end. Video is copied from the keyframe at or before start.
 bool cut_with_audio(const fs::path& src, const fs::path& dst, int64_t start_ms, int64_t end_ms, const AudioPlan& plan,
                     std::string* err = nullptr);
+// How loud each audio track is (RMS in dBFS, -120 for silence), from the first
+// `max_ms` of the file. Tells a silent track from a working one.
+std::vector<double> audio_levels_db(const fs::path& file, int64_t max_ms = 600'000);
 bool cut_clip(const fs::path& src, const fs::path& dst, int64_t start_ms, int64_t end_ms, bool all_audio,
               std::string* err = nullptr);
 

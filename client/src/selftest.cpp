@@ -223,6 +223,11 @@ int run_selftest() {
       rep.check(back && back->extra.value("mix_has_mic", false) && back->tracks.size() == 3 && mi && mi->audio_streams == 3 &&
                     back->tracks.back().name == "Without your mic",
                 "your mic is mixed into the Full mix (" + std::to_string(mi ? mi->audio_streams : 0) + " audio tracks)");
+      const nlohmann::json lv = back && back->extra.contains("track_levels") ? back->extra["track_levels"] : nlohmann::json::array();
+      std::string l;
+      for (auto& x : lv) l += (l.empty() ? "" : ", ") + std::to_string((int)x.get<double>()) + " dB";
+      rep.check(lv.size() == 3 && lv[0].get<double>() > -40 && lv[1].get<double>() > -40,
+                "track levels measured, Full mix and Mic have sound (" + l + ")");
     }
     if (v)
       rep.check(back && fs::exists(sdir / L"thumb.jpg") && back->extra.contains("thumbs") &&

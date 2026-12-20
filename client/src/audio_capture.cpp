@@ -1,5 +1,6 @@
 #include "audio_capture.h"
 #include <audioclient.h>
+#include <functiondiscoverykeys_devpkey.h>
 #include <mmdeviceapi.h>
 #include <tlhelp32.h>
 #include <wrl/client.h>
@@ -77,12 +78,23 @@ ComPtr<IAudioClient> activate_process(DWORD pid, bool include) {
   return client;
 }
 
-ComPtr<IAudioClient> activate_endpoint(EDataFlow flow, const std::wstring& id) {
+ComPtr<IAudioClient> activate_endpoint(EDataFlow flow, const std::wstring& id, std::string* name) {
   ComPtr<IMMDeviceEnumerator> en;
   if (FAILED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, IID_PPV_ARGS(&en)))) return {};
   ComPtr<IMMDevice> dev;
   if (!id.empty()) en->GetDevice(id.c_str(), &dev);
   if (!dev && FAILED(en->GetDefaultAudioEndpoint(flow, eConsole, &dev))) return {};
+  // Which device this is, for the log: the usual reason a track is silent.
+  ComPtr<IPropertyStore> ps;
+  if (name && SUCCEEDED(dev->OpenPropertyStore(STGM_READ, &ps))) {
+    PROPVARIANT v;
+    PropVariantInit(&v);
+    if (SUCCEEDED(ps->GetValue(PKEY_Device_FriendlyName, &v)) && v.vt == VT_LPWSTR) *name = narrow(v.pwszVal);
+    PropVariantClear(&v);
+  }
+  DWORD st = 0;
+  dev->GetState(&st);
+  if (name && st != DEVICE_STATE_ACTIVE) *name += " (not active)";
   ComPtr<IAudioClient> client;
   dev->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr, reinterpret_cast<void**>(client.GetAddressOf()));
   return client;
@@ -155,10 +167,11 @@ void AudioCapture::run() {
 
 bool AudioCapture::capture_once() {
   ComPtr<IAudioClient> client;
+  std::string device;
   bool loopback = true;
   switch (kind_) {
-    case AudioKind::SystemMix: client = activate_endpoint(eRender, {}); break;
-    case AudioKind::Mic: client = activate_endpoint(eCapture, device_id_); loopback = false; break;
+    case AudioKind::SystemMix: client = activate_endpoint(eRender, {}, &device); break;
+    case AudioKind::Mic: client = activate_endpoint(eCapture, device_id_, &device); loopback = false; break;
     case AudioKind::ProcessOnly:
     case AudioKind::AllButProcess: {
       DWORD pid = pid_ ? pid_() : 0;
@@ -188,7 +201,7 @@ bool AudioCapture::capture_once() {
     CloseHandle(ev);
     return false;
   }
-  log_info("audio[{}]: capturing", name_);
+  log_info("audio[{}]: capturing{}", name_, device.empty() ? "" : " from " + device);
   active_ = true;
 
   // Also watch the target process for exit, so Discord restarting is picked up.

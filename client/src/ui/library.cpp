@@ -20,6 +20,7 @@ constexpr UINT_PTR TIMER_PLAYHEAD = 1, TIMER_TOAST = 2, TIMER_CREW_ANIM = 3, TIM
 constexpr UINT WM_CLIP_DONE = WM_APP + 50;  // wParam ok, lParam std::wstring* message
 constexpr UINT WM_CREW_DATA = WM_APP + 51;  // lParam CrewData*
 constexpr UINT WM_CREW_DONE = WM_APP + 52;  // wParam ok, lParam std::wstring* message (nullable)
+constexpr UINT WM_LEVELS_DONE = WM_APP + 54;  // track levels measured for an older recording
 constexpr UINT WM_CREW_PLAY = WM_APP + 53;  // a download finished that should start playing; lParam std::string* id
 
 enum Hit {
@@ -247,6 +248,7 @@ LRESULT LibraryWindow::handle(UINT m, WPARAM wp, LPARAM lp) {
       InvalidateRect(hwnd_, nullptr, FALSE);
       return 0;
     }
+    case WM_LEVELS_DONE: refresh(); return 0;
     case WM_CREW_PLAY: {
       std::unique_ptr<std::string> id(reinterpret_cast<std::string*>(lp));
       if (id && page_ == Page::Match && *id == angle_id_) play_from(pos_ms());
@@ -653,6 +655,25 @@ void LibraryWindow::toast(const std::wstring& t) {
 void LibraryWindow::ensure_export_defaults() {
   const Entry* e = match();
   if (!e || export_for_ == e->s.id) return;
+  // Older recordings: measure the tracks once, in the background, so silent ones are marked.
+  if (!e->s.extra.contains("track_levels") && e->s.state != SessionState::Recording && !e->s.files.empty()) {
+    const fs::path folder = e->folder, file = folder / widen(e->s.files.front().name);
+    HWND hw = hwnd_;
+    std::thread([=] {
+      guarded("track levels", [&] {
+        auto lv = audio_levels_db(file);
+        auto s = load_session(folder / L"session.json");
+        if (lv.empty() || !s) return;
+        s->extra["track_levels"] = lv;
+        std::string line;
+        for (size_t i = 0; i < lv.size(); ++i)
+          line += std::format("{}{} {:.0f} dB", i ? ", " : "", i < s->tracks.size() ? s->tracks[i].name : "?", lv[i]);
+        log_info("track levels of {}: {}", s->id, line);
+        save_session(folder / L"session.json", *s);
+        PostMessageW(hw, WM_LEVELS_DONE, 0, 0);
+      });
+    }).detach();
+  }
   export_for_ = e->s.id;
   export_sel_.assign(std::max<size_t>(1, e->s.tracks.size()), false);
   export_sel_[0] = true;  // the full mix...
@@ -666,8 +687,12 @@ void LibraryWindow::choose_audio(D2D1_RECT_F at) {
   const Entry* e = match();
   if (!e || e->s.tracks.empty()) return;
   HMENU menu = CreatePopupMenu();
-  for (size_t i = 0; i < e->s.tracks.size(); ++i)
-    AppendMenuW(menu, MF_STRING | ((int)i == audio_ ? MF_CHECKED : 0), i + 1, w(e->s.tracks[i].name).c_str());
+  const json lv = e->s.extra.contains("track_levels") && e->s.extra["track_levels"].is_array() ? e->s.extra["track_levels"] : json::array();
+  for (size_t i = 0; i < e->s.tracks.size(); ++i) {
+    std::wstring t = w(e->s.tracks[i].name);
+    if (i < lv.size() && lv[i].is_number()) t += lv[i].get<double>() < -60 ? L"\t(silent)" : L"";
+    AppendMenuW(menu, MF_STRING | ((int)i == audio_ ? MF_CHECKED : 0), i + 1, t.c_str());
+  }
   const float s = GetDpiForWindow(hwnd_) / 96.f;
   POINT p{(LONG)(at.left * s), (LONG)(at.bottom * s)};
   ClientToScreen(hwnd_, &p);
@@ -1202,6 +1227,8 @@ void LibraryWindow::paint_match() {
   const Entry* e = match();
   const Group* g = group();
   if (!e) return;
+  ensure_export_defaults();  // once per match: clip audio defaults, and track levels for older recordings
+  e = match();
   const float W = cv_.width(), H = cv_.height();
   const json& st = e->stats;
   float y = kHead + 18;

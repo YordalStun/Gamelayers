@@ -97,6 +97,17 @@ void finalize_files(const fs::path& dir, Session& s, const Config* cfg) {
     }
   }
   if (made > 0 && mixed == made) tracks_after_mic_mix(s);
+  // How loud each track is: shows silent tracks in the Library and in the log.
+  if (!s.files.empty()) {
+    auto lv = audio_levels_db(dir / widen(s.files.front().name));
+    std::string line;
+    for (size_t i = 0; i < lv.size(); ++i)
+      line += std::format("{}{} {:.0f} dB", i ? ", " : "", i < s.tracks.size() ? s.tracks[i].name : "track " + std::to_string(i + 1), lv[i]);
+    if (!lv.empty()) {
+      s.extra["track_levels"] = lv;
+      log_info("track levels: {}", line);
+    }
+  }
   const int pre = cfg ? cfg->highlight_pre_s : 30, post = cfg ? cfg->highlight_post_s : 10;
   s.highlights = build_highlights(s.markers, s.duration_ms(), pre * 1000LL, post * 1000LL);
   make_thumbnails(dir, s);  // the Library's pictures; harmless if it can't
