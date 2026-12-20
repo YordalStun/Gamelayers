@@ -440,6 +440,18 @@ Passwords alone are not enough for an admin panel on the open internet. Every co
 3. The admin creates each user in the panel. Each user gets a **device certificate** that names their username. The server checks the certificate on every connection, so one friend cannot act as another.
 4. A friend's certificate works on one PC. The admin can revoke it at any time, and the revoked certificate is refused straight away.
 
+**Admin pairing (decided)**
+1. On install, the server generates the **admin key file**. The owner copies it to their PC and imports it into the Windows certificate store.
+2. The first connection from the admin panel is held as **pending**. The server refuses everything else until pairing is complete.
+3. The owner remotes into the Windows VPS and clicks **Accept** on the pending admin. The server pins that admin key.
+4. Only the pinned admin key can approve friends or change server settings.
+
+**Rules for pairing**
+- Remote desktop to the VPS is limited to a VPN or an allow-listed address, with network-level authentication on and a strong password.
+- The admin key file is treated like a password, and is never shared or copied to other machines.
+- Re-pairing (new admin key) is done only from the VPS console, and invalidates the old key.
+- The admin can revoke the admin key from the VPS console if the PC is lost.
+
 **Rules**
 - Both the admin panel and the friend API require a valid certificate. A password is needed as well for user accounts.
 - Connections without a certificate are refused and logged.
