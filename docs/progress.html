@@ -26,6 +26,16 @@ h2{font:700 22px/1.2 Sora,sans-serif;margin:38px 0 12px}
 ol{padding-left:22px}li{margin:6px 0}
 code{background:var(--p2);padding:1px 6px;border-radius:6px;font-size:14px;overflow-wrap:anywhere}
 .small{color:var(--mut);font-size:14px}
+.todo-wrap{background:var(--p);border:1px solid #ffffff12;border-radius:18px;padding:20px}
+.bar{height:12px;border-radius:99px;background:#ffffff12;overflow:hidden;margin:10px 0 4px}
+.bar i{display:block;height:100%;background:linear-gradient(90deg,var(--cy),var(--vi),var(--pk))}
+.tl{list-style:none;padding:0;margin:14px 0 0}
+.tl li{display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:12px;align-items:start;padding:12px 0;border-top:1px solid #ffffff10;margin:0}
+.tl .ic{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-size:13px;font-weight:700;margin-top:2px}
+.tl .d .ic{background:#22c55e;color:#06210f}.tl .w .ic{background:#f59e0b;color:#2a1a00}.tl .n .ic{background:#ffffff1a;color:var(--mut)}
+.tl b{font-weight:600}.tl p{margin:2px 0 0;color:var(--mut);font-size:14px}
+.tl .w b::after{content:"  working on it";font-size:12px;color:#fcd34d;font-weight:600}
+.tl .bn{font-size:13px;color:var(--mut);white-space:nowrap}
 @media(max-width:560px){header{grid-template-columns:1fr}}
 </style>
 </head>
@@ -42,11 +52,18 @@ code{background:var(--p2);padding:1px 6px;border-radius:6px;font-size:14px;overf
     <path d="M35.4 37.8 L53.1 48 L35.4 58.2 Z" fill="url(#i)" stroke="url(#i)" stroke-width="3" stroke-linejoin="round"/>
   </svg>
   <div>
-    <h1>League recording and the friend server are built; next is a real game test</h1>
+    <h1>Recording works; now building the Library, timeline and settings</h1>
     <p class="lead">The Windows app and the friend server both build on GitHub from the same commit, so they always share a build number. On a Windows test machine with no GPU, the self-test records and converts video, and the client signs in and uploads to a real server. Capture and NVENC still need your RTX PC and a League match: use the checklist in <code>docs/TESTING.md</code>.</p>
     <span class="badge" id="build">Last fully tested on CI: 0.1.0 · Build 48 (app start-up fixed)</span>
   </div>
 </header>
+
+<h2>To-do list</h2>
+<div class="todo-wrap">
+  <div id="count" style="font-weight:600"></div>
+  <div class="bar"><i id="fill"></i></div>
+  <ul class="tl" id="todo"></ul>
+</div>
 
 <h2>What is built</h2>
 <div class="grid" id="parts"></div>
@@ -57,10 +74,28 @@ code{background:var(--p2);padding:1px 6px;border-radius:6px;font-size:14px;overf
   <li>Download <b>GameLayers-0.1.0-buildN-win64</b> (the app) and <b>GameLayersServer-0.1.0-buildN-win64</b> (the server). The N is the same on both.</li>
   <li>Unzip the app, run <code>GameLayers.exe --selftest</code>, then start it and play a League match.</li>
 </ol>
-<p class="small">Updated by Claude while you were asleep. Build numbers count commits, so a later build is always a higher number.</p>
+<p class="small">Updated by Claude as each piece lands. Build numbers count commits, so a later build is always a higher number.</p>
 </main>
 <script>
 {
+const todo=[
+ // [title, state d=done w=working n=not started, detail, build]
+ ["Fix: app closed right after the splash","d","Missing friend-server file crashed start-up. Now any bad file or reply is logged instead of closing the app.","48"],
+ ["Match stats saved with each game","d","Champion, K/D/A, CS, wards, level, kill participation and win/loss, from League's local data.","50"],
+ ["Pictures from each recording","d","A tile picture and up to 8 frames per match, your big plays first. Checked by the self-test.","50"],
+ ["New Library: game tiles","w","One tile per game with a picture from your latest match, matches played and time played.",""],
+ ["Game page: stats + match grid","w","Wins and losses, average KDA, favourite champion, and a card per match with its picture and result.",""],
+ ["Match page: built-in player + timeline","w","Play inside the app. Timeline of kills, deaths, objectives and your marks with highlights shaded; click to jump there.",""],
+ ["Settings window","n","Quality, frame rate, encoder, hotkeys, badge and sound, recordings folder, storage cap, start with Windows, friend server.",""],
+ ["Clip editor","n","Pick in and out points on the timeline and export a clip; highlights saved as clips automatically.",""],
+ ["Night-time compression","n","Old recordings re-encoded to AV1/HEVC between 01:00 and 07:00 when the PC is idle; storage cap enforced.",""],
+ ["Crew screens","n","Friends online, matches you played together with multi-cam playback, full-quality requests, weekly upload meter.",""],
+ ["Installer + first-run setup","n","Installs without admin, Start menu entry, start with Windows, a first-run walkthrough for audio and hotkeys.",""],
+];
+const nd=todo.filter(t=>t[1]=='d').length, nw=todo.filter(t=>t[1]=='w').length;
+document.getElementById('count').textContent=`${nd} of ${todo.length} done · ${nw} in progress`;
+document.getElementById('fill').style.width=((nd+nw*0.5)/todo.length*100)+'%';
+document.getElementById('todo').innerHTML=todo.map(([t,st,d,b])=>`<li class="${st}"><span class="ic">${st=='d'?'✓':st=='w'?'…':''}</span><div><b>${t}</b><p>${d}</p></div><span class="bn">${b?'Build '+b:st=='w'?'next build':''}</span></li>`).join('');
 const parts=[
  ["Build numbers everywhere","ok","Splash, tray tooltip, Library title, About, exe file properties, server replies (X-GL-Build) and every download name."],
  ["GitHub builds the exe","ok","Cross-compiles on Linux, then runs the tests, a server start-up and the client self-test on a real Windows runner."],
@@ -73,7 +108,7 @@ const parts=[
  ["Tray, splash, Library","done","Tray icon states, the logo splash and a Library listing past sessions with their markers."],
  ["Client ↔ server","ok","Setup-file import, sign-in with a forced password change, presence, the build check and resumable chunked upload. Checked end to end on a Windows runner against a real server."],
  ["720p multi-cam copy","done","Made after each game (never during one) with the full-mix audio, then uploaded in the background. Pauses as soon as a new match starts."],
- ["Clip editor, settings window, archive","todo","Later milestones."]
+ ["Library pictures + match stats","done","Tile picture and frames from each recording; champion, K/D/A, CS and win/loss saved per match."]
 ];
 document.getElementById('parts').innerHTML=parts.map(([t,s,d])=>`<div class="card"><h3>${t}<span class="st ${s=='ok'?'done':s}">${s==='ok'?'Built and tested':s==='done'?'Built, not yet tested on a GPU':s==='part'?'In progress':'Not started'}</span></h3><p>${d}</p></div>`).join('');
 }
