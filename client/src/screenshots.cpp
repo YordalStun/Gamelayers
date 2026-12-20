@@ -15,6 +15,7 @@
 #include "gl/version.h"
 #include "thumbs.h"
 #include "ui/gfx.h"
+#include "crew.h"
 #include "ui/library.h"
 #include "ui/settings.h"
 
@@ -166,6 +167,7 @@ void make_demo(const fs::path& root) {
     }
     s.extra["thumbs"] = list;
     s.extra["thumb"] = "thumb.jpg";
+    if (n == 0) s.extra["match_key"] = "demo-match-1";  // friends were in this one
     save_session(dir / L"session.json", s);
     ++n;
   };
@@ -186,6 +188,30 @@ int run_screenshots(HINSTANCE inst, const fs::path& out) {
 
   ui::LibraryWindow lib;
   lib.create(inst, root.wstring(), build);
+  {
+    CrewData c;
+    c.ok = c.configured = true;
+    c.group = "Friday squad";
+    c.me = "you";
+    c.cap_bytes = 20LL << 30;
+    c.used_bytes = 7LL << 30;
+    c.members = {{"you", "member", "idle", "", true},
+                 {"ana", "owner", "in_game", "lol", true},
+                 {"bo", "member", "queue", "lol", false},
+                 {"cy", "member", "offline", "", true}};
+    std::string start;
+    for (auto& e : fs::directory_iterator(root, ec))
+      if (auto s = load_session(e.path() / L"session.json"); s && s->extra.value("match_key", "") == "demo-match-1")
+        start = s->started_utc;
+    auto shifted = [&](int64_t ms) { return utc_iso(parse_utc_iso(start).value_or(unix_ms()) + ms); };
+    c.videos = {{"a1", "ana", "2026-12-20_2114_lol", "lol", "demo-match-1", shifted(2000), "multicam", 31 * 60'000, 410LL << 20},
+                {"b1", "bo", "2026-12-20_2115_lol", "lol", "demo-match-1", shifted(-1500), "multicam", 30 * 60'000, 395LL << 20},
+                {"a2", "ana", "2026-12-18_1902_lol", "lol", "older-match", shifted(-2 * 86'400'000LL), "full", 60'000, 380LL << 20,
+                 754'000, 814'000}};
+    c.requests = {{1, "bo", "you", "x", "demo-match-1", "pending", "", "", 1'212'000, 1'272'000, 450LL << 20, true},
+                  {2, "you", "ana", "y", "older-match", "approved", "a2", "", 754'000, 814'000, 380LL << 20, false}};
+    lib.set_crew(c, true);
+  }
   lib.set_storage_cap(100);
   lib.on_settings = [] {};
   ui::LibraryStatus st;
@@ -209,6 +235,8 @@ int run_screenshots(HINSTANCE inst, const fs::path& out) {
   saved += shoot(lib.hwnd(), out / L"3-library-match.png");
   lib.show_clip_editor();
   saved += shoot(lib.hwnd(), out / L"3b-library-clip-editor.png");
+  lib.show_crew();
+  saved += shoot(lib.hwnd(), out / L"3c-crew.png");
   ShowWindow(lib.hwnd(), SW_HIDE);
 
   ui::SettingsWindow set;
@@ -225,7 +253,7 @@ int run_screenshots(HINSTANCE inst, const fs::path& out) {
   }
   ShowWindow(set.hwnd(), SW_HIDE);
   fs::remove_all(root, ec);
-  return saved == 11 ? 0 : 1;
+  return saved == 12 ? 0 : 1;
 }
 
 }  // namespace gl

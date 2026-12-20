@@ -2,9 +2,12 @@
 #include <windows.h>
 #include <atomic>
 #include <functional>
+#include <map>
+#include <memory>
 #include <string>
 #include <vector>
 #include <nlohmann/json.hpp>
+#include "crew.h"
 #include "gl/session.h"
 #include "ui/canvas.h"
 #include "ui/player.h"
@@ -25,7 +28,7 @@ struct LibraryStatus {
 class LibraryWindow {
  public:
   std::function<void()> on_settings;   // the Settings button
-  std::function<void()> on_crew;       // the Crew button (friend server)
+  std::function<void()> on_server_settings;  // "Set up the friend server" on the Crew page
 
   void create(HINSTANCE inst, const std::wstring& recordings_dir, const std::wstring& build_text);
   void show();
@@ -35,6 +38,10 @@ class LibraryWindow {
   void set_recordings_dir(const std::wstring& dir);
   void open_match(const std::string& session_id);  // jump straight to a match
   void show_game(const std::string& game_id);
+  void show_crew();
+  // Friend-server data for the Crew page and match views. fixed=true keeps it
+  // (demo screenshots) instead of fetching from the server.
+  void set_crew(const CrewData& d, bool fixed = false);
   void show_clip_editor() { start_clip_mode(); tab_ = 1; InvalidateRect(hwnd_, nullptr, FALSE); }
   HWND hwnd() const { return hwnd_; }
 
@@ -42,7 +49,13 @@ class LibraryWindow {
   void stop_playback();
 
  private:
-  enum class Page { Home, Game, Match };
+  enum class Page { Home, Game, Match, Crew };
+  struct Angle {           // a friend's view of the open match
+    int video = -1;        // into crew_.videos
+    std::wstring name;
+    int64_t offset_ms = 0; // their video time + offset = this match's time
+    bool cached = false;
+  };
   struct Entry {
     std::wstring folder;
     Session s;
@@ -64,6 +77,14 @@ class LibraryWindow {
   void paint_game();
   void paint_match();
   void paint_timeline(D2D1_RECT_F r, const Entry& e);
+  void paint_crew();
+  void fetch_crew_async();
+  void download_video(int video, bool then_play);
+  void answer_request(int req, bool approve);
+  void ask_full_quality();
+  std::vector<Angle> angles() const;
+  int64_t pos_ms() const;  // the playhead in this match's time, whichever view is playing
+  std::wstring game_title(const std::string& game_id) const;
   void click(float x, float y);
   void go(Page p);
   void scroll(float dy);
@@ -107,6 +128,12 @@ class LibraryWindow {
   int drag_ = 0;               // 1 = in handle, 2 = out handle
   int tab_ = 0;                // right column: 0 markers, 1 highlights & clips
   std::atomic<int> exporting_{0};
+  // Crew
+  CrewData crew_;
+  bool crew_fixed_ = false, crew_loading_ = false;
+  std::string angle_id_;   // upload id of the friend's view playing, empty = yours
+  std::map<std::string, std::shared_ptr<std::atomic<int>>> downloads_;  // upload id -> permille
+  std::map<int64_t, std::shared_ptr<std::atomic<int>>> answering_;      // request id -> permille
   std::wstring toast_;
   DWORD toast_until_ = 0;
 };

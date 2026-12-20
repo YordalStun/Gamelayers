@@ -17,6 +17,7 @@
 #include "muxer.h"
 #include "paths.h"
 #include "recorder.h"
+#include "crew.h"
 #include "server_link.h"
 #include <nlohmann/json.hpp>
 #include "ui/gfx.h"
@@ -228,6 +229,22 @@ int run_server_test(const std::wstring& setup, const std::string& temp_pw) {
   rep.check(s.status == 200 && s.body.find("\"ready\"") != std::string::npos, "server marks the copy ready");
   auto m = id.empty() ? ServerApi::Reply{} : api.call("GET", "/api/uploads/" + id + "/media");
   rep.check(m.status == 200 && m.body == data, "downloaded copy matches what was sent");
+
+  // The Crew page: group, members, friends' videos (our own copy shows up too), and the
+  // streaming download that friends' views use.
+  CrewData crew = fetch_crew();
+  rep.check(crew.ok, "Crew page loads" + (crew.error.empty() ? "" : ": " + crew.error));
+  const CrewVideo* mine = nullptr;
+  for (auto& v : crew.videos) if (v.id == id) mine = &v;
+  rep.check(mine != nullptr, "the uploaded copy is listed for the group");
+  if (mine) {
+    std::error_code ec;
+    fs::remove(crew_cache_file(mine->id), ec);
+    bool dl = download_crew_video(*mine, nullptr, nullptr, &err);
+    auto got = read_file(crew_cache_file(mine->id));
+    rep.check(dl && got && *got == data, "streamed download to the cache matches" + (dl ? "" : ": " + err));
+    fs::remove(crew_cache_file(mine->id), ec);
+  }
   rep.line(rep.failed ? std::to_string(rep.failed) + " check(s) failed" : "All server checks passed");
   return rep.failed ? 1 : 0;
 }

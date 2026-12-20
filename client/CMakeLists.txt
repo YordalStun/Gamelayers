@@ -13,6 +13,7 @@ endforeach()
 add_executable(GameLayers WIN32
   src/app.cpp
   src/archive.cpp
+  src/crew.cpp
   src/audio_capture.cpp
   src/audio_encoder.cpp
   src/capture_wgc.cpp

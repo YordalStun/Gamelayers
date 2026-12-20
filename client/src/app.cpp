@@ -43,7 +43,7 @@ constexpr UINT WM_FINISHED = WM_APP + 3;   // lParam: Session* (owned by receive
 constexpr UINT WM_SHOW_LIBRARY = WM_APP + 4;
 constexpr UINT WM_SERVER = WM_APP + 5;     // lParam: ServerState* (owned by receiver)
 enum { HK_MARKER = 1, HK_TOGGLE, HK_LIBRARY };
-enum { MENU_LIBRARY = 100, MENU_MARK, MENU_PAUSE, MENU_RECORDINGS, MENU_ABOUT, MENU_IMPORT, MENU_SIGNIN, MENU_QUIT, MENU_SETTINGS, MENU_NEVER };
+enum { MENU_LIBRARY = 100, MENU_MARK, MENU_PAUSE, MENU_RECORDINGS, MENU_ABOUT, MENU_IMPORT, MENU_SIGNIN, MENU_QUIT, MENU_SETTINGS, MENU_NEVER, MENU_CREW };
 constexpr UINT_PTR TIMER_DETECT = 1, TIMER_STATUS = 2, TIMER_SERVER = 3, TIMER_AFTER_SPLASH = 4;
 
 struct Found {
@@ -179,6 +179,7 @@ int App::run(HINSTANCE inst, bool start_in_tray) {
   library_.create(inst, paths::recordings(cfg_).wstring(), widen(version_full()));
   library_.set_storage_cap(cfg_.storage_cap_gb);
   library_.on_settings = [this] { open_settings(); };
+  library_.on_server_settings = [this] { open_settings(5); };
   settings_.create(inst, widen(version_full()));
   settings_.on_changed = [this](const Config& c) { apply_settings(c); };
   settings_.on_import_setup = [this] { import_setup(); };
@@ -292,6 +293,7 @@ LRESULT App::handle(UINT m, WPARAM wp, LPARAM lp) {
     case WM_COMMAND:
       switch (LOWORD(wp)) {
         case MENU_LIBRARY: library_.show(); break;
+        case MENU_CREW: library_.show_crew(); break;
         case MENU_MARK: add_manual_marker(); break;
         case MENU_PAUSE:
           if (rec_ && rec_->recording()) { ignore_pid_ = current_.pid; stop_recording("menu"); }
@@ -358,6 +360,7 @@ void App::tray_menu() {
               recording ? L"Stop this recording" : paused_ ? L"Resume auto-recording" : L"Pause auto-recording");
   if (recording && current_.game == &other_)
     AppendMenuW(m, MF_STRING, MENU_NEVER, (L"Never record " + widen(other_.name)).c_str());
+  if (server_.configured) AppendMenuW(m, MF_STRING, MENU_CREW, L"Crew");
   AppendMenuW(m, MF_STRING, MENU_RECORDINGS, L"Open recordings folder");
   AppendMenuW(m, MF_STRING, MENU_SETTINGS, L"Settings…");
   AppendMenuW(m, MF_STRING, MENU_IMPORT, L"Connect to a friend server\u2026");
