@@ -133,6 +133,9 @@ void make_demo(const fs::path& root) {
     s.encoder = "h264_nvenc";
     s.started_utc = utc_iso(unix_ms() - (int64_t)day_ago * 86'400'000);
     s.files.push_back({"recording.mp4", 0, (int64_t)mins * 60'000, 2560, 1440});
+    s.tracks = default_tracks();
+    s.tracks.push_back({5, "Without your mic", "speakers"});
+    s.extra["mix_has_mic"] = true;
     std::mt19937 rng(n * 31 + 7);
     const char* labels[] = {"Kill", "Death", "Assist", "Dragon", "Double kill", "Turret", "Kill", "Baron", "Assist"};
     if (d) {

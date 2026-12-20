@@ -36,6 +36,7 @@ class Muxer {
 struct MediaInfo {
   int64_t duration_ms = 0;
   int streams = 0;
+  int audio_streams = 0;
   int width = 0, height = 0;
   std::string video_codec;
 };
@@ -46,6 +47,19 @@ std::optional<MediaInfo> probe(const fs::path& path);
 bool remux_to_mp4(const fs::path& mkv, const fs::path& mp4, std::string* err = nullptr);
 // Cut a clip out of a finished MP4 without re-encoding. all_audio=false keeps
 // only the first track (the full mix), which every player plays.
+// Which audio goes into a cut: `mix` tracks are summed into one new track
+// (first, played by default), `copy` tracks are kept as they are. Track numbers
+// count audio streams only: 0 = Full mix, 1 = Mic, ... as in Session::tracks.
+struct AudioPlan {
+  std::vector<int> copy;
+  std::vector<int> mix;
+  std::string mix_title = "Mix";
+  std::vector<std::string> copy_titles;  // optional new names for the copied tracks
+  std::vector<int> mono;                 // mixed tracks folded to mono first (a one-sided mic)
+};
+// end_ms = INT64_MAX: to the end. Video is copied from the keyframe at or before start.
+bool cut_with_audio(const fs::path& src, const fs::path& dst, int64_t start_ms, int64_t end_ms, const AudioPlan& plan,
+                    std::string* err = nullptr);
 bool cut_clip(const fs::path& src, const fs::path& dst, int64_t start_ms, int64_t end_ms, bool all_audio,
               std::string* err = nullptr);
 

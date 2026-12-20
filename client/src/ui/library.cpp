@@ -26,7 +26,7 @@ enum Hit {
   H_NONE, H_BACK, H_GAME, H_MATCH, H_SETTINGS, H_CREW, H_ROOT, H_PLAY, H_TIMELINE, H_FRAME, H_MARKER,
   H_FOLDER, H_EXTERNAL, H_DELETE, H_REFRESH, H_CLIP_MODE, H_CLIP_IN, H_CLIP_OUT, H_CLIP_SAVE, H_CLIP_CANCEL,
   H_CLIP_PREVIEW, H_TAB, H_HL_SAVE, H_CLIP_PLAY, H_CLIP_SHOW, H_KEEP, H_CREW_DL, H_CREW_WATCH, H_REQ_SEND,
-  H_REQ_DECLINE, H_ANGLE, H_ASK_FULL, H_CREW_SETUP
+  H_REQ_DECLINE, H_ANGLE, H_ASK_FULL, H_CREW_SETUP, H_AUDIO, H_EXP_MODE, H_EXP_TRACK
 };
 
 std::wstring w(const std::string& s) { return widen(s); }
@@ -394,6 +394,7 @@ void LibraryWindow::go(Page p) {
   }
   if (p == Page::Crew && p != page_) fetch_crew_async();
   angle_id_.clear();
+  audio_ = 0;
   page_ = p;
   clip_mode_ = false;
   tab_ = 0;
@@ -482,6 +483,15 @@ void LibraryWindow::click(float x, float y) {
       break;
     }
     case H_ASK_FULL: ask_full_quality(); break;
+    case H_AUDIO: choose_audio(audio_btn_); break;
+    case H_EXP_MODE: ensure_export_defaults(); export_mixed_ = h->arg == 0; break;
+    case H_EXP_TRACK:
+      ensure_export_defaults();
+      if (h->arg >= 0 && h->arg < (int)export_sel_.size()) {
+        export_sel_[h->arg] = !export_sel_[h->arg];
+        if (std::none_of(export_sel_.begin(), export_sel_.end(), [](bool b) { return b; })) export_sel_[h->arg] = true;
+      }
+      break;
     case H_ROOT: ShellExecuteW(hwnd_, L"open", root_.c_str(), nullptr, nullptr, SW_SHOWNORMAL); break;
     case H_REFRESH: refresh(); break;
     case H_PLAY:
@@ -583,8 +593,9 @@ void LibraryWindow::play_from(int64_t ms) {
     file = fs::path(e->folder) / widen(part->name);
     start = part->start_ms;
   }
-  if (!player_.is_open() || player_.file() != file) {
-    if (!player_.open(hwnd_, file)) {
+  const int want_audio = angle_id_.empty() ? audio_ : 0;  // a friend's copy has one track
+  if (!player_.is_open() || player_.file() != file || player_.audio_track() != want_audio) {
+    if (!player_.open(hwnd_, file, want_audio)) {
       MessageBoxW(hwnd_, L"Windows couldn't open this video. Try \"Open in your player\".", L"Game Layers",
                   MB_ICONWARNING);
       return;
@@ -639,7 +650,42 @@ void LibraryWindow::toast(const std::wstring& t) {
   InvalidateRect(hwnd_, nullptr, FALSE);
 }
 
+void LibraryWindow::ensure_export_defaults() {
+  const Entry* e = match();
+  if (!e || export_for_ == e->s.id) return;
+  export_for_ = e->s.id;
+  export_sel_.assign(std::max<size_t>(1, e->s.tracks.size()), false);
+  export_sel_[0] = true;  // the full mix...
+  // ...plus your mic, on recordings made before the full mix included it.
+  if (!e->s.extra.value("mix_has_mic", false))
+    for (size_t i = 0; i < e->s.tracks.size(); ++i)
+      if (e->s.tracks[i].source == "mic") export_sel_[i] = true;
+}
+
+void LibraryWindow::choose_audio(D2D1_RECT_F at) {
+  const Entry* e = match();
+  if (!e || e->s.tracks.empty()) return;
+  HMENU menu = CreatePopupMenu();
+  for (size_t i = 0; i < e->s.tracks.size(); ++i)
+    AppendMenuW(menu, MF_STRING | ((int)i == audio_ ? MF_CHECKED : 0), i + 1, w(e->s.tracks[i].name).c_str());
+  const float s = GetDpiForWindow(hwnd_) / 96.f;
+  POINT p{(LONG)(at.left * s), (LONG)(at.bottom * s)};
+  ClientToScreen(hwnd_, &p);
+  const int r = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN, p.x, p.y, 0, hwnd_, nullptr);
+  DestroyMenu(menu);
+  if (r <= 0 || r - 1 == audio_) return;
+  audio_ = r - 1;
+  if (player_.is_open() && angle_id_.empty()) {
+    const int64_t at_ms = pos_ms();
+    const bool was = player_.playing();
+    play_from(at_ms);  // reopens with the other track, same moment
+    if (!was) player_.pause();
+  }
+  toast(L"Listening to: " + w(e->s.tracks[audio_].name));
+}
+
 void LibraryWindow::start_clip_mode() {
+  ensure_export_defaults();
   const Entry* e = match();
   if (!e || e->s.state == SessionState::Recording) return;
   const int64_t dur = e->s.duration_ms();
@@ -667,6 +713,30 @@ void LibraryWindow::export_clip(int64_t start_ms, int64_t end_ms, const std::str
   std::string at = format_duration(start_ms);
   std::replace(at.begin(), at.end(), ':', '-');  // no colons in Windows file names
   const std::string name = std::format("clips/{}_{}.mp4", base, at);
+  // Audio: one mixed track of the chosen tracks, or every track kept separate.
+  ensure_export_defaults();
+  AudioPlan plan;
+  std::string audio_note;
+  const int ntracks = std::max<int>(1, (int)e->s.tracks.size());
+  if (export_mixed_) {
+    std::vector<int> sel;
+    for (int i = 0; i < (int)export_sel_.size(); ++i) if (export_sel_[i]) sel.push_back(i);
+    if (sel.size() == 1 && !(mic_mono_ && e->s.tracks[sel[0]].source == "mic")) {
+      plan.copy = sel;  // one track as it is: no re-encode
+    } else {
+      plan.mix = sel;
+      plan.mix_title = "Mix";
+      if (mic_mono_)
+        for (int i : sel) if (e->s.tracks[i].source == "mic") plan.mono.push_back(i);
+    }
+    for (int i : sel) audio_note += (audio_note.empty() ? "" : " + ") + e->s.tracks[i].name;
+  } else {
+    for (int i = 0; i < ntracks; ++i) {
+      plan.copy.push_back(i);
+      plan.copy_titles.push_back(i < (int)e->s.tracks.size() ? e->s.tracks[i].name : "");
+    }
+    audio_note = "separate tracks";
+  }
   ++exporting_;
   toast(L"Saving clip\u2026");
   HWND hw = hwnd_;
@@ -675,14 +745,14 @@ void LibraryWindow::export_clip(int64_t start_ms, int64_t end_ms, const std::str
     bool ok = guarded("clip", [&] {
       std::error_code ec;
       fs::create_directories(folder / L"clips", ec);
-      if (!cut_clip(src, folder / widen(name), start_ms - off, end_ms - off, false, &err)) return false;
+      if (!cut_with_audio(src, folder / widen(name), start_ms - off, end_ms - off, plan, &err)) return false;
       auto s = load_session(folder / L"session.json");
       if (!s) return false;
       if (!s->extra.contains("clips") || !s->extra["clips"].is_array()) s->extra["clips"] = nlohmann::json::array();
       auto& list = s->extra["clips"];
       for (size_t i = 0; i < list.size(); ++i)
         if (js(list[i], "file") == name) { list.erase(i); break; }
-      list.push_back({{"file", name}, {"start_ms", start_ms}, {"end_ms", end_ms}, {"label", label.empty() ? "Clip" : label}});
+      list.push_back({{"file", name}, {"start_ms", start_ms}, {"end_ms", end_ms}, {"label", label.empty() ? "Clip" : label}, {"audio", audio_note}});
       if (highlight >= 0 && highlight < (int)s->highlights.size()) s->highlights[highlight].file = name;
       return save_session(folder / L"session.json", *s);
     }, false);
@@ -1169,7 +1239,7 @@ void LibraryWindow::paint_match() {
   const float frames_h = (left_w - 7 * 8) / 8 * 9 / 16 + 26;
   const auto views = angles();
   const float views_h = views.empty() ? 0.f : 42.f;
-  const float vid_h = std::max(160.f, std::min(left_w * 9 / 16, H - y - 22 - 96 - frames_h - 20 - views_h));
+  const float vid_h = std::max(160.f, std::min(left_w * 9 / 16, H - y - 22 - 96 - frames_h - 20 - views_h - (clip_mode_ ? 38.f : 0.f)));
   const float vid_w = std::min(left_w, vid_h * 16 / 9);
   video_ = {kPad, y, kPad + vid_w, y + vid_h};
   cv_.fill(video_, 0x000000, 1, 12);
@@ -1214,6 +1284,18 @@ void LibraryWindow::paint_match() {
     cv_.hit(b, id);
     return bw;
   };
+  // Which audio track you hear (your own recording only; a friend's view has one).
+  if (angle_id_.empty() && e->s.tracks.size() > 1) {
+    const std::wstring t = L"\u266a " + w(e->s.tracks[std::min<size_t>(audio_, e->s.tracks.size() - 1)].name) + L"  \u25be";
+    const float tw = std::min(160.f, cv_.text_width(t, 12.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 22);
+    audio_btn_ = {kPad, y - 4, kPad + tw, y + 24};
+    const bool hov = hover_id_ == H_AUDIO;
+    cv_.fill(audio_btn_, hov ? kPanel2 : kPanel, 1, 14);
+    cv_.stroke(audio_btn_, 0xFFFFFF, hov ? 0.2f : 0.09f, 14);
+    cv_.text(t, {audio_btn_.left + 10, audio_btn_.top, audio_btn_.right - 8, audio_btn_.bottom}, 12.5f, kText, 1,
+             DWRITE_FONT_WEIGHT_SEMI_BOLD);
+    cv_.hit(audio_btn_, H_AUDIO);
+  }
   if (clip_mode_) {
     // Clip editor: drag the handles on the timeline.
     float bx = kPad + 170;
@@ -1239,6 +1321,39 @@ void LibraryWindow::paint_match() {
     }
   }
   y += 34;
+
+  // Clip audio: one mixed track of the tracks you pick, or every track kept separate.
+  if (clip_mode_) {
+    ensure_export_defaults();
+    float ax = kPad;
+    cv_.text(L"Clip audio", {ax, y, ax + 90, y + 28}, 13, kMuted);
+    ax += 82;
+    auto chip = [&](const std::wstring& t, int id, int arg, bool on) {
+      const float cw = cv_.text_width(t, 12.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 22;
+      D2D1_RECT_F c{ax, y, ax + cw, y + 28};
+      const bool hov = hover_id_ == id && hover_arg_ == arg;
+      if (on) cv_.hgrad(c, kCyan, kViolet, 1, 14);
+      else cv_.fill(c, hov ? kPanel2 : kPanel, 1, 14);
+      cv_.stroke(c, 0xFFFFFF, hov ? 0.22f : 0.09f, 14);
+      cv_.text(t, c, 12.5f, on ? kNight : kText, 1, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_CENTER);
+      cv_.hit(c, id, arg);
+      ax += cw + 6;
+    };
+    chip(L"Mixed together", H_EXP_MODE, 0, export_mixed_);
+    chip(L"Separate tracks", H_EXP_MODE, 1, !export_mixed_);
+    if (export_mixed_) {
+      ax += 10;
+      cv_.line({ax - 8, y + 4}, {ax - 8, y + 24}, 0xFFFFFF, 0.12f);
+      for (size_t i = 0; i < e->s.tracks.size() && i < export_sel_.size(); ++i) {
+        if (ax > kPad + left_w - 60) break;
+        chip((export_sel_[i] ? L"\u2713 " : L"") + w(e->s.tracks[i].name), H_EXP_TRACK, (int)i, export_sel_[i]);
+      }
+    } else {
+      cv_.text(std::format(L"All {} tracks, each on its own (for editing)", e->s.tracks.size()), {ax + 6, y, kPad + left_w, y + 28},
+               12.5f, kMuted);
+    }
+    y += 38;
+  }
 
   // Friends' views of the same match, kept in sync by start time.
   if (!views.empty()) {

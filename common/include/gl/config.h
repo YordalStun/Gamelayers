@@ -27,6 +27,7 @@ struct Config {
   // Audio
   std::string mic_device;            // empty = Windows default
   bool discord_track = true;
+  bool mic_mono = false;             // a mono mic heard on one side only: use the side with sound, in both ears
   int aac_kbps = 160;
 
   // Storage

@@ -127,6 +127,21 @@ int run_selftest() {
       bool cut = cut_clip(dir / L"recording.mp4", dir / L"clip.mp4", 1000, 2500, false, &cerr);
       auto ci = cut ? probe(dir / L"clip.mp4") : std::nullopt;
       rep.check(cut && ci && ci->streams == 2, "clip cuts from the MP4 (video + full mix)" + (cerr.empty() ? "" : ": " + cerr));
+      // Clip audio choices: tracks mixed into one (the mic folded to mono), or kept separate.
+      AudioPlan mixed;
+      mixed.mix = {0, 1};
+      mixed.mono = {1};
+      cerr.clear();
+      cut = cut_with_audio(dir / L"recording.mp4", dir / L"clip-mixed.mp4", 1000, 2500, mixed, &cerr);
+      ci = cut ? probe(dir / L"clip-mixed.mp4") : std::nullopt;
+      rep.check(cut && ci && ci->streams == 2 && ci->audio_streams == 1 && ci->duration_ms > 1000,
+                "clip with Full mix + Mic mixed into one track" + (cerr.empty() ? "" : ": " + cerr));
+      AudioPlan separate;
+      separate.copy = {0, 1};
+      cerr.clear();
+      cut = cut_with_audio(dir / L"recording.mp4", dir / L"clip-separate.mp4", 1000, 2500, separate, &cerr);
+      ci = cut ? probe(dir / L"clip-separate.mp4") : std::nullopt;
+      rep.check(cut && ci && ci->audio_streams == 2, "clip with every track kept separate" + (cerr.empty() ? "" : ": " + cerr));
       // Overnight compression needs NVENC: a warning, not a failure, on PCs without it.
       std::string aerr;
       bool comp = compress_video(dir / L"recording.mp4", dir / L"compressed.mp4", "hevc", 30, {}, {}, &aerr);
@@ -148,6 +163,7 @@ int run_selftest() {
     s.game_name = "League of Legends";
     s.state = SessionState::Recording;
     s.files.push_back({"recording.mkv", 0, 0, 640, 360});
+    s.tracks = {{0, "Full mix", "mix"}, {1, "Mic", "mic"}};
     s.add_marker({"m_0001", 1500, MarkerSource::Manual, "Marked", "high"});
     save_session(sdir / L"session.json", s);
     recover_sessions(dir / L"recordings");
@@ -156,6 +172,12 @@ int run_selftest() {
     rep.check(back && !back->files.empty() && back->files[0].name == "recording.mp4" && fs::exists(sdir / L"recording.mp4"),
               "recovered session has an MP4");
     rep.check(back && back->highlights.size() == 1, "recovered session has its highlight");
+    {
+      auto mi = probe(sdir / L"recording.mp4");
+      rep.check(back && back->extra.value("mix_has_mic", false) && back->tracks.size() == 3 && mi && mi->audio_streams == 3 &&
+                    back->tracks.back().name == "Without your mic",
+                "your mic is mixed into the Full mix (" + std::to_string(mi ? mi->audio_streams : 0) + " audio tracks)");
+    }
     if (v)
       rep.check(back && fs::exists(sdir / L"thumb.jpg") && back->extra.contains("thumbs") &&
                     back->extra["thumbs"].size() >= 2,

@@ -12,7 +12,10 @@ namespace gl::ui {
 class VideoPlayer {
  public:
   ~VideoPlayer() { close(); }
-  bool open(HWND parent, const std::filesystem::path& file);  // paused at 0
+  // Paused at 0. `audio` picks which audio track plays (0 = the first, the full mix);
+  // the others are switched off so Windows can't choose a different one.
+  bool open(HWND parent, const std::filesystem::path& file, int audio = 0);
+  int audio_track() const { return audio_; }
   void close();
   bool is_open() const { return player_ != nullptr; }
   const std::filesystem::path& file() const { return file_; }
@@ -34,6 +37,7 @@ class VideoPlayer {
   int64_t pending_seek_ = -1;
   bool want_play_ = false;
   bool was_playing_ = false;
+  int audio_ = 0;
 };
 
 }  // namespace gl::ui

@@ -4,6 +4,7 @@
 #include <functional>
 #include <string>
 #include <thread>
+#include <vector>
 #include "audio_encoder.h"
 
 namespace gl {
@@ -24,6 +25,7 @@ class AudioCapture {
   void start(std::string name, AudioKind kind, AudioTrackEncoder* enc, int64_t t0_100ns,
              PidFn pid = {}, std::wstring device_id = {});
   void stop();
+  void set_mono(bool on) { mono_ = on; }  // before start: fold a mono mic into both ears
   bool active() const { return active_; }  // currently receiving from a device
   const std::string& name() const { return name_; }
 
@@ -38,6 +40,8 @@ class AudioCapture {
   PidFn pid_;
   std::wstring device_id_;
   std::thread th_;
+  bool mono_ = false;
+  std::vector<float> mono_buf_;
   std::atomic<bool> stop_{false};
   std::atomic<bool> active_{false};
   HANDLE wake_ = nullptr;

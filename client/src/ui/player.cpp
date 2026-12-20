@@ -2,6 +2,7 @@
 #include <mfapi.h>
 #include <mfplay.h>
 #include <propvarutil.h>
+#include <vector>
 #include "gl/log.h"
 #include "gl/util.h"
 
@@ -30,7 +31,7 @@ LRESULT CALLBACK video_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
 int64_t to_ms(const PROPVARIANT& v) { return v.vt == VT_I8 ? v.hVal.QuadPart / 10'000 : 0; }
 }  // namespace
 
-bool VideoPlayer::open(HWND parent, const std::filesystem::path& file) {
+bool VideoPlayer::open(HWND parent, const std::filesystem::path& file, int audio) {
   close();
   static bool started = SUCCEEDED(MFStartup(MF_VERSION, MFSTARTUP_FULL));
   if (!started) return false;
@@ -46,12 +47,37 @@ bool VideoPlayer::open(HWND parent, const std::filesystem::path& file) {
   video_ = CreateWindowExW(0, L"GameLayersVideo", L"", WS_CHILD | WS_CLIPSIBLINGS, 0, 0, 10, 10, parent, nullptr,
                            GetModuleHandleW(nullptr), nullptr);
   SetWindowLongPtrW(video_, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
-  HRESULT hr = MFPCreateMediaPlayer(file.c_str(), FALSE, 0, nullptr, video_, &player_);
-  if (FAILED(hr) || !player_) {
+  HRESULT hr = MFPCreateMediaPlayer(nullptr, FALSE, 0, nullptr, video_, &player_);
+  IMFPMediaItem* item = nullptr;
+  if (SUCCEEDED(hr) && player_) hr = player_->CreateMediaItemFromURL(file.c_str(), TRUE, 0, &item);
+  if (FAILED(hr) || !player_ || !item) {
     log_warn("player: can't open {} (0x{:08x})", narrow(file.wstring()), (unsigned)hr);
+    if (item) item->Release();
     close();
     return false;
   }
+  // Exactly one audio track on: the one asked for (or the first, if there's no such track).
+  DWORD n = 0;
+  item->GetNumberOfStreams(&n);
+  std::vector<DWORD> audio_streams;
+  for (DWORD i = 0; i < n; ++i) {
+    PROPVARIANT v;
+    PropVariantInit(&v);
+    if (SUCCEEDED(item->GetStreamAttribute(i, MF_MT_MAJOR_TYPE, &v)) && v.vt == VT_CLSID && v.puuid &&
+        *v.puuid == MFMediaType_Audio)
+      audio_streams.push_back(i);
+    PropVariantClear(&v);
+  }
+  audio_ = audio >= 0 && audio < (int)audio_streams.size() ? audio : 0;
+  for (size_t k = 0; k < audio_streams.size(); ++k) item->SetStreamSelection(audio_streams[k], (int)k == audio_);
+  hr = player_->SetMediaItem(item);
+  item->Release();
+  if (FAILED(hr)) {
+    log_warn("player: can't play {} (0x{:08x})", narrow(file.wstring()), (unsigned)hr);
+    close();
+    return false;
+  }
+  log_info("player: {} audio tracks, playing track {}", audio_streams.size(), audio_ + 1);
   file_ = file;
   return true;
 }

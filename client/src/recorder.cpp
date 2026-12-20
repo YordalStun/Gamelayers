@@ -19,8 +19,56 @@ std::string part_name(int index, const char* ext) {
   return index == 1 ? std::string("recording.") + ext : "recording_part" + std::to_string(index) + "." + ext;
 }
 
+// "Full mix" is recorded from the speakers, so it misses your own voice. Once
+// the MP4 exists, mix the mic into it: tracks become Full mix (with your mic),
+// Mic, Discord, Game, Rest of system, Without your mic.
+bool add_mic_to_full_mix(const fs::path& mp4, const Session& s) {
+  if (s.extra.value("mix_has_mic", false)) return false;
+  if (s.tracks.size() < 2 || s.tracks[0].source != "mix" || s.tracks[1].source != "mic") return false;
+  auto before = probe(mp4);
+  if (!before || before->audio_streams != (int)s.tracks.size()) return false;
+  AudioPlan plan;
+  plan.mix = {0, 1};
+  plan.mix_title = "Full mix";
+  for (int i = 1; i < (int)s.tracks.size(); ++i) {
+    plan.copy.push_back(i);
+    plan.copy_titles.push_back(s.tracks[i].name);
+  }
+  plan.copy.push_back(0);
+  plan.copy_titles.push_back("Without your mic");
+  const fs::path tmp = fs::path(mp4.wstring() + L".mix.mp4");
+  std::string err;
+  const int64_t t0 = steady_ms();
+  if (!cut_with_audio(mp4, tmp, 0, INT64_MAX, plan, &err)) {
+    log_warn("mixing the mic into the full mix failed: {} (kept as it was)", err);
+    return false;
+  }
+  auto after = probe(tmp);
+  std::error_code ec;
+  if (!after || after->audio_streams != before->audio_streams + 1 || std::llabs(after->duration_ms - before->duration_ms) > 2000) {
+    log_warn("full mix with mic didn't verify (kept as it was)");
+    fs::remove(tmp, ec);
+    return false;
+  }
+  fs::remove(mp4, ec);
+  fs::rename(tmp, mp4, ec);
+  if (ec) { log_error("full mix rename: {}", ec.message()); return false; }
+  log_info("full mix now includes the mic ({} ms)", steady_ms() - t0);
+  return true;
+}
+
+void tracks_after_mic_mix(Session& s) {
+  auto old = s.tracks;
+  s.tracks.clear();
+  s.tracks.push_back({0, "Full mix", "mix"});
+  for (int i = 1; i < (int)old.size(); ++i) s.tracks.push_back({i, old[i].name, old[i].source});
+  s.tracks.push_back({(int)old.size(), "Without your mic", "speakers"});
+  s.extra["mix_has_mic"] = true;
+}
+
 // Finish one session folder: MKV parts -> verified MP4, highlights, state.
 void finalize_files(const fs::path& dir, Session& s, const Config* cfg) {
+  int mixed = 0, made = 0;
   for (auto& f : s.files) {
     fs::path p = dir / f.name;
     if (p.extension() != ".mkv") continue;
@@ -40,12 +88,15 @@ void finalize_files(const fs::path& dir, Session& s, const Config* cfg) {
       fs::remove(p, ec);
       f.name = narrow(mp4.filename().wstring());
       log_info("finished {}", narrow(mp4.wstring()));
+      ++made;
+      mixed += add_mic_to_full_mix(mp4, s);
     } else {
       // Keep the MKV; it plays in most players and the next start retries.
       log_error("MP4 conversion failed for {}: {} (MKV kept)", narrow(p.wstring()), err);
       if (auto mi = probe(p)) f.duration_ms = mi->duration_ms;
     }
   }
+  if (made > 0 && mixed == made) tracks_after_mic_mix(s);
   const int pre = cfg ? cfg->highlight_pre_s : 30, post = cfg ? cfg->highlight_post_s : 10;
   s.highlights = build_highlights(s.markers, s.duration_ms(), pre * 1000LL, post * 1000LL);
   make_thumbnails(dir, s);  // the Library's pictures; harmless if it can't
@@ -122,7 +173,10 @@ bool Recorder::start(const RecordTarget& t, const Config& cfg, std::string* err)
     const auto& s = tracks[i].source;
     AudioTrackEncoder* enc = audio_[i].get();
     if (s == "mix") src->start(s, AudioKind::SystemMix, enc, t0_);
-    else if (s == "mic") src->start(s, AudioKind::Mic, enc, t0_, {}, mic);
+    else if (s == "mic") {
+      src->set_mono(cfg.mic_mono);
+      src->start(s, AudioKind::Mic, enc, t0_, {}, mic);
+    }
     else if (s == "discord") {
       if (cfg.discord_track) src->start(s, AudioKind::ProcessOnly, enc, t0_, discord_pid);
       else src->start(s, AudioKind::ProcessOnly, enc, t0_, [] { return DWORD(0); });

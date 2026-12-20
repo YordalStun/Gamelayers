@@ -36,6 +36,7 @@ class LibraryWindow {
   void set_status(const LibraryStatus& s);
   void set_storage_cap(int gb) { cap_gb_ = gb; }
   void set_recordings_dir(const std::wstring& dir);
+  void set_mic_mono(bool on) { mic_mono_ = on; }  // fold the mic to mono when mixing exports
   void open_match(const std::string& session_id);  // jump straight to a match
   void show_game(const std::string& game_id);
   void show_crew();
@@ -85,6 +86,8 @@ class LibraryWindow {
   std::vector<Angle> angles() const;
   int64_t pos_ms() const;  // the playhead in this match's time, whichever view is playing
   std::wstring game_title(const std::string& game_id) const;
+  void choose_audio(D2D1_RECT_F at);
+  void ensure_export_defaults();
   void click(float x, float y);
   void go(Page p);
   void scroll(float dy);
@@ -128,6 +131,13 @@ class LibraryWindow {
   int drag_ = 0;               // 1 = in handle, 2 = out handle
   int tab_ = 0;                // right column: 0 markers, 1 highlights & clips
   std::atomic<int> exporting_{0};
+  // Audio: which track plays, and what a saved clip gets.
+  int audio_ = 0;
+  bool mic_mono_ = false;
+  bool export_mixed_ = true;
+  std::vector<bool> export_sel_;  // per audio track, for the mixed track
+  std::string export_for_;        // match the export choice belongs to
+  D2D1_RECT_F audio_btn_{};
   // Crew
   CrewData crew_;
   bool crew_fixed_ = false, crew_loading_ = false;

@@ -215,6 +215,19 @@ bool AudioCapture::capture_once() {
         silence.assign((size_t)frames * kAudioChannels, 0.0f);
         f = silence.data();
       }
+      if (mono_ && frames > 0 && !(fl & AUDCLNT_BUFFERFLAGS_SILENT)) {
+        // A mono mic often arrives as stereo with one side empty. Use the side that has
+        // the voice (or both averaged if they're alike) and put it in both ears.
+        double el = 0, er = 0;
+        for (UINT32 i = 0; i < frames; ++i) { el += f[i * 2] * f[i * 2]; er += f[i * 2 + 1] * f[i * 2 + 1]; }
+        const int pick = el > er * 4 ? 0 : er > el * 4 ? 1 : -1;
+        mono_buf_.resize((size_t)frames * 2);
+        for (UINT32 i = 0; i < frames; ++i) {
+          const float v = pick < 0 ? (f[i * 2] + f[i * 2 + 1]) * 0.5f : f[i * 2 + pick];
+          mono_buf_[i * 2] = mono_buf_[i * 2 + 1] = v;
+        }
+        f = mono_buf_.data();
+      }
       enc_->write(f, frames, to_samples(t - t0_));
       cap->ReleaseBuffer(frames);
     }

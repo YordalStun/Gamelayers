@@ -21,7 +21,7 @@ namespace {
 constexpr float kNav = 220, kPad = 30;
 enum HitId { H_NAV = 1, H_DROP, H_TOGGLE, H_HOTKEY, H_MINUS, H_PLUS, H_BUTTON, H_GAME, H_UNIGNORE };
 enum Key {
-  K_NONE, K_QUALITY, K_FPS, K_ENCODER, K_CODEC, K_BITRATE, K_MIC, K_DISCORD, K_AAC, K_HK_MARK, K_HK_TOGGLE,
+  K_NONE, K_QUALITY, K_FPS, K_ENCODER, K_CODEC, K_BITRATE, K_MIC, K_DISCORD, K_MIC_MONO, K_AAC, K_HK_MARK, K_HK_TOGGLE,
   K_HK_LIB, K_BADGE, K_SOUND, K_PRE, K_POST, K_OTHER_GAMES, K_DIR, K_CAP, K_RETENTION, K_ARCHIVE_ON,
   K_ARCHIVE_CODEC, K_ARCHIVE_WINDOW, K_START_WIN, K_SERVER_CONNECT, K_SERVER_SIGNIN, K_SERVER_FORGET, K_SELFTEST,
   K_OPEN_LOGS, K_OPEN_DATA
@@ -337,6 +337,7 @@ void SettingsWindow::click(float x, float y) {
     case H_TOGGLE:
       switch (k) {
         case K_DISCORD: cfg_.discord_track = !cfg_.discord_track; break;
+        case K_MIC_MONO: cfg_.mic_mono = !cfg_.mic_mono; break;
         case K_BADGE: cfg_.badge_enabled = !cfg_.badge_enabled; break;
         case K_SOUND: cfg_.badge_sound = !cfg_.badge_sound; break;
         case K_OTHER_GAMES: cfg_.record_other_games = !cfg_.record_other_games; break;
@@ -508,6 +509,9 @@ void SettingsWindow::paint() {
                {cx, y, cx + cw, y + 50}, 13.5f, kMuted);
       y += 60;
       choice(K_MIC, L"Microphone", L"Recorded on its own track, so you can turn it down later.");
+      toggle(H_TOGGLE, K_MIC_MONO, L"Treat my mic as mono",
+             L"For mics that only come out of one ear, or go missing in clips. Your voice goes equally into both ears.",
+             cfg_.mic_mono);
       toggle(H_TOGGLE, K_DISCORD, L"Record Discord on its own track", L"Your friends' voices, separate from the game.", cfg_.discord_track);
       choice(K_AAC, L"Audio quality", L"160 kb/s per track is plenty for voice and game sound.");
       break;

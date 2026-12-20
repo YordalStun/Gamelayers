@@ -180,6 +180,7 @@ int App::run(HINSTANCE inst, bool start_in_tray) {
   badge_.init(inst);
   library_.create(inst, paths::recordings(cfg_).wstring(), widen(version_full()));
   library_.set_storage_cap(cfg_.storage_cap_gb);
+  library_.set_mic_mono(cfg_.mic_mono);
   library_.on_settings = [this] { open_settings(); };
   library_.on_server_settings = [this] { open_settings(5); };
   settings_.create(inst, widen(version_full()));
@@ -619,6 +620,7 @@ void App::apply_settings(const Config& c) {
     if (!ok) notify(L"Hotkey not available", L"Another app is using one of those keys. Try a different combination.");
   }
   library_.set_storage_cap(cfg_.storage_cap_gb);
+  library_.set_mic_mono(cfg_.mic_mono);
   if (dir_changed) {
     std::error_code ec;
     fs::create_directories(paths::recordings(cfg_), ec);

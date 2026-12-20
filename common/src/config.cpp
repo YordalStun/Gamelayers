@@ -17,7 +17,7 @@ json config_to_json(const Config& c) {
   j["recording"] = {{"quality", c.quality}, {"fps", c.fps}, {"bitrate_kbps", c.bitrate_kbps},
                     {"live_codec", c.live_codec}, {"encoder", c.encoder}, {"games", games},
                     {"record_other_games", c.record_other_games}, {"ignored_processes", c.ignored_processes}};
-  j["audio"] = {{"mic_device", c.mic_device}, {"discord_track", c.discord_track}, {"aac_kbps", c.aac_kbps}};
+  j["audio"] = {{"mic_device", c.mic_device}, {"discord_track", c.discord_track}, {"mic_mono", c.mic_mono}, {"aac_kbps", c.aac_kbps}};
   j["storage"] = {{"recordings_dir", c.recordings_dir}, {"archive_dir", c.archive_dir},
                   {"cap_gb", c.storage_cap_gb}, {"retention_days", c.retention_days}};
   j["markers"] = {{"hotkey_marker", c.hotkey_marker}, {"hotkey_toggle", c.hotkey_toggle},
@@ -63,6 +63,7 @@ Config config_from_json(const json& j) {
   }
   json a = j.value("audio", json::object());
   get(a, "mic_device", c.mic_device); get(a, "discord_track", c.discord_track); get(a, "aac_kbps", c.aac_kbps);
+  get(a, "mic_mono", c.mic_mono);
   json s = j.value("storage", json::object());
   get(s, "recordings_dir", c.recordings_dir); get(s, "archive_dir", c.archive_dir);
   get(s, "cap_gb", c.storage_cap_gb); get(s, "retention_days", c.retention_days);
