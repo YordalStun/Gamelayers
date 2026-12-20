@@ -257,8 +257,9 @@ It pauses immediately if a game starts, and resumes when the conditions are met 
 Peer-to-peer video was dropped: friends are often mid-game, and sending a 20 GB file from their PC during play is not acceptable. The server stores and serves the multi-cam video.
 
 **Upload**
-- After a game ends, the client uploads a **low-quality multi-cam copy** (default 720p, 30 fps) in the background, when the PC is idle.
-- **No background encoding while a game is running.** The live recording encoder is the only encoder active during play. The multi-cam copy is encoded after the game closes.
+- After a game ends, the client uploads a **low-quality multi-cam copy** (default 720p, 30 fps) in the background, when the player is in queue or idle (not in game).
+- **No background encoding or upload while the player is in a game.** The live recording encoder is the only encoder active during play. The multi-cam copy is encoded after the game closes.
+- **Allowed states:** the client may upload and re-encode when the player is **in queue** (matchmaking, champion select, lobby) or **idle** (no game running). It is blocked only while the player is **in game**.
 - Upload is resumable, in chunks, so a dropped connection does not restart it.
 
 **Full-quality clips on request**
@@ -274,7 +275,7 @@ Peer-to-peer video was dropped: friends are often mid-game, and sending a 20 GB 
 - A request expires after the 7-day retention, the same as the footage.
 - Each request shows a progress bar while uploading, and changes to "ready" when the server has the full-quality range.
 
-**Open (for the request system):** whether the owner must approve a request before it uploads, or whether it uploads automatically.
+**Approval (decided):** the upload starts automatically when the player is in queue or idle. The owner must still confirm the request. If the owner says no after the upload, the server deletes the uploaded range. The request status moves to "declined" and the requester sees that.
 
 **Storage and retention**
 - The server keeps uploaded multi-cam copies and any requested full-quality ranges for **7 days**, then deletes them.
@@ -406,7 +407,7 @@ Peer-to-peer video was dropped: friends are often mid-game, and sending a 20 GB 
 - **Auth:** username and password.
 - **Media path:** server-stored. Low-quality multi-cam copy uploaded after each game; full-quality clips uploaded only on request, for the requested time range.
 - **Server:** own VPS, written in C++, storing minimum user data (username, password hash, group membership).
-- **No background encoding while a game is running.**
+- **No background encoding or upload while the player is in a game. Allowed in queue or idle.**
 - **Shared media:** kept 7 days; downloads only with owner consent.
 - **Marker detection:** template matching for icons, plus game APIs where available. No OCR in v1.
 - **Game support:** game packs, updated separately from the app.
