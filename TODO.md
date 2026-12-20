@@ -119,12 +119,20 @@ The user picks the archive codec in settings:
 
 ### 4.5 Sharing and privacy
 - Each user chooses which of their tracks (mic, game, Discord, system) are shared with the group.
-- Shared tracks are only seen by group members.
-- **Open:** how long shared media is kept on the server, and whether members can download each other's files.
+- Shared tracks are only seen by group members. Shared media is kept 7 days; downloads need owner consent.
+- Password reset is done by the group owner. No email is stored.
+- Group admin sets a weekly upload cap per friend. The client warns before it is reached.
+- Leaving a group keeps the friend's footage until the 7-day retention ends.
 
-### 4.6 Networking
-- Friends connect through a **hosted server** (the server handles group membership, presence, and sync metadata).
-- **Open:** whether video and audio streams go through the server or directly between peers.
+### 4.6 Networking and media
+- The **hosted server** (own VPS, C++) handles group membership, presence, sync metadata, and video storage.
+- Video is **server-stored**, not peer-to-peer. After each game, a 720p multi-cam copy is uploaded in the background.
+- Uploads and re-encoding run only while the player is in queue or idle. Never while in game.
+
+### 4.7 Full-quality requests
+- A friend can request full quality for a time range (e.g. when exporting a clip or using multi-cam on part of a session).
+- Each request shows its time range, requester, estimated size and status to the whole group.
+- The upload starts automatically. The owner then confirms; if declined, the server deletes it.
 
 ---
 

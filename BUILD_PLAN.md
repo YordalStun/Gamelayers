@@ -137,25 +137,31 @@ Tech: C++20, Win32/WinUI, NVENC first. Linux container builds with MinGW-w64 and
 - Auto-share sessions when the group is in the same game.
 - Track sharing choices per user (mic, game, Discord, system).
 - Shared media kept 7 days on the server; download only with owner consent.
+- Password reset by the group owner (no email stored).
+- Per-friend weekly upload cap set by the group admin. Client warns before the cap; if ignored, the oldest uploaded footage is deleted.
+- Leaving a group keeps the friend's footage until the 7-day retention ends.
+- Server runs on the owner's VPS, written in C++.
 
-**Done when:** two test accounts join a group, see each other's presence, and a same-game event is emitted to both.
+**Done when:** two test accounts join a group, see each other's presence, a same-game event is emitted to both, the group owner can reset a password, and the upload cap warning fires.
 
 **Testing:** server tests on Linux (the container). Client tests on the Windows PC against a test server.
 
 ---
 
-## Milestone 10: Media transfer and multi-cam
+## Milestone 10: Server media, requests and multi-cam
 
-- ICE for peer-to-peer (STUN discovery, UDP hole punching).
-- TURN relay fallback on the server when direct connection fails.
-- Shared-track streaming during a session.
+- Client uploads a low-quality multi-cam copy (720p, 30 fps) after each game, in resumable chunks.
+- Upload and re-encoding run only when the player is in queue or idle. Blocked while in a game.
+- Full-quality request system: a request records time range, requester, requested time, estimated size and status. The whole group sees all requests.
+- Full-quality upload for a requested range starts automatically. The owner then confirms; if declined, the server deletes the range and the requester sees "declined".
+- Server stores and serves multi-cam copies for 7 days.
 - Wall-clock sync through the server (NTP-style round-trip correction), target within 100 ms.
-- Multi-cam view: one shared playhead, switch main view, all views stay in sync.
+- Multi-cam view: one shared playhead, switch main view, all views stay in sync, streamed from the server.
 - Friend mic control: local playback mixer only.
 
-**Done when:** two PCs on different home networks stream a shared track, and the multi-cam view stays within 100 ms while scrubbing and switching views.
+**Done when:** a game ends, the multi-cam copy uploads, a friend's full-quality request appears for the whole group, the owner confirms it, and two synced views stay within 100 ms while scrubbing and switching.
 
-**Testing:** two Windows PCs on different networks, one behind strict NAT to test the relay.
+**Testing:** two Windows PCs on the test network, with the server on the VPS. Check that uploads pause while a game runs and resume in queue or idle.
 
 ---
 
@@ -193,8 +199,8 @@ M8 (settings UI) can run in parallel with M5 once M4 exists. M9 (server) can sta
 | Per-process audio loopback misses some Discord builds | Test Discord desktop in M2; the system-minus-others track keeps the layers usable. |
 | Template matching is too slow or too noisy | Restrict to small regions; tune thresholds per pack in M5 using test clips. |
 | Game API terms restrict local data use | Check terms before shipping each adapter (M5). |
-| Relay bandwidth cost | Relay only as fallback; monitor in M10. |
-| NAT traversal fails for many users | Relay fallback covers this; measure the relay share in M10. |
+| Server disk fills from multi-cam copies | Per-friend weekly upload cap, 7-day retention, and an oldest-first delete; size the VPS disk in M9. |
+| Uploads compete with the player's bandwidth | Upload only in queue or idle, never in game; throttle upload speed as an option. |
 | Only NVIDIA tested | AMD and Intel are M11; the software fallback covers other hardware in the meantime. |
 
 ---
@@ -204,3 +210,4 @@ M8 (settings UI) can run in parallel with M5 once M4 exists. M9 (server) can sta
 - Test hardware: the Windows PC's GPU and OS version need to be confirmed before M1.
 - Which games are first for M5 besides Valorant, League and CS2.
 - Installer tool choice (M11).
+- VPS sizing: disk for about 7 days of 720p copies per group, and bandwidth for full-quality requests (DESIGN.md section 11, item 0).
