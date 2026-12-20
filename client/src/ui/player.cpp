@@ -84,7 +84,10 @@ bool media_foundation_ready() {
 // and pitch of the first second. False if Media Foundation can't read it.
 bool windows_hears(const fs::path& file, int k, double* rms, double* hz, std::string* order) {
   IMFMediaSource* src = open_media_source(file.wstring());
-  if (!src) return false;
+  if (!src) {
+    if (order) *order = "(Windows can't open MP4 files here)";
+    return false;
+  }
   auto streams = audio_stream_order(src);
   if (order) {
     *order = "";

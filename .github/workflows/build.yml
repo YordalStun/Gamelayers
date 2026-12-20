@@ -120,6 +120,15 @@ jobs:
           ./server/gl_server.exe --data "$env:RUNNER_TEMP\gls" --create-group Crew
           ./server/gl_server.exe --data "$env:RUNNER_TEMP\gls" --add-user sam --group Crew --role owner
           ./server/gl_server.exe --data "$env:RUNNER_TEMP\gls" --status
+      - name: Media Foundation (Windows Server has it off; every Windows 10/11 PC has it)
+        if: success() || failure()
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $f = Install-WindowsFeature Server-Media-Foundation
+          $f | Out-Host
+          if ($f.RestartNeeded -eq "Yes") { Write-Host "A restart is needed for Media Foundation; playback checks will be warnings" }
+
       - name: Client self-test (no GPU on CI)
         if: success() || failure()
         shell: pwsh
