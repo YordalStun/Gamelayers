@@ -8,6 +8,7 @@
 #include <vector>
 #include "gl/log.h"
 #include "http.h"
+#include "guard.h"
 
 namespace gl {
 namespace {
@@ -34,7 +35,7 @@ void LeagueAdapter::start(ElapsedFn elapsed, MarkerFn on_marker) {
   elapsed_ = std::move(elapsed);
   on_marker_ = std::move(on_marker);
   stop_ = false;
-  th_ = std::thread([this] { run(); });
+  th_ = std::thread([this] { guarded("League events", [this] { run(); }); });
 }
 
 void LeagueAdapter::stop() {
@@ -52,6 +53,7 @@ static std::string compute_match_key(const nlohmann::json& players, const nlohma
   std::vector<std::string> names;
   if (players.is_array())
     for (const auto& p : players) {
+      if (!p.is_object()) continue;
       std::string n = p.value("riotId", p.value("summonerName", ""));
       if (!n.empty()) names.push_back(to_lower(n));
     }

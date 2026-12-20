@@ -5,11 +5,13 @@
 #include <fstream>
 #include <nlohmann/json.hpp>
 #include <vector>
+#include "gl/json_safe.h"
 #include "gl/log.h"
 #include "gl/session.h"
 #include "gl/version.h"
 #include "multicam.h"
 #include "server_link.h"
+#include "guard.h"
 
 namespace gl {
 namespace {
@@ -22,7 +24,7 @@ void SyncWorker::start(HWND notify, fs::path recordings) {
   notify_ = notify;
   root_ = std::move(recordings);
   stop_ = false;
-  th_ = std::thread([this] { run(); });
+  th_ = std::thread([this] { guarded("friend server sync", [this] { run(); }); });
 }
 
 void SyncWorker::stop() {
@@ -130,7 +132,7 @@ void SyncWorker::run() {
       if (!s || s->state == SessionState::Recording || s->files.empty()) continue;
       auto started = parse_utc_iso(s->started_utc);
       if (!started || unix_ms() - *started > kKeepDays * 86'400'000LL) continue;
-      json mc = s->extra.value("multicam", json::object());
+      json mc = s->extra.contains("multicam") && s->extra["multicam"].is_object() ? s->extra["multicam"] : json::object();
       const std::string st = mc.value("status", "");
       if (st == "uploaded" || st == "skipped") continue;
 
@@ -170,7 +172,7 @@ void SyncWorker::run() {
           continue;
         }
         if (r.status != 201) { set_status("Friend server: " + reply_error(r)); break; }
-        auto j = json::parse(r.body, nullptr, false);
+        auto j = parse_object(r.body);
         id = j.value("id", "");
         chunk = std::clamp<int64_t>(j.value("chunk_bytes", chunk), 1 << 20, 16 << 20);
         mc["upload_id"] = id;
@@ -187,7 +189,7 @@ void SyncWorker::run() {
         save_session(file, *s);
         break;
       }
-      int64_t offset = q.status == 200 ? json::parse(q.body, nullptr, false).value("offset", int64_t{0}) : 0;
+      int64_t offset = q.status == 200 ? parse_object(q.body).value("offset", int64_t{0}) : 0;
       std::ifstream in(copy, std::ios::binary);
       std::string buf;
       bool failed = false;
@@ -198,9 +200,9 @@ void SyncWorker::run() {
         in.read(buf.data(), n);
         auto r = api->call("PUT", "/api/uploads/" + id + "?offset=" + std::to_string(offset), buf,
                            "application/octet-stream", 120'000);
-        auto j = json::parse(r.body, nullptr, false);
+        auto j = parse_object(r.body);
         if (r.status == 200 || r.status == 409) {
-          if (j.is_discarded() || !j.contains("offset")) { failed = true; break; }
+          if (!j.contains("offset") || !j["offset"].is_number_integer()) { failed = true; break; }
           offset = j["offset"].get<int64_t>();
           set_status(std::format("Uploading the multi-cam copy: {}%", (int)(offset * 100 / std::max<int64_t>(1, bytes))));
         } else {

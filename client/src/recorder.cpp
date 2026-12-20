@@ -9,6 +9,7 @@
 #include "gl/highlights.h"
 #include "gl/log.h"
 #include "gl/version.h"
+#include "guard.h"
 
 namespace gl {
 namespace {
@@ -77,7 +78,7 @@ bool Recorder::start(const RecordTarget& t, const Config& cfg, std::string* err)
   bool cap_ok = false;
   std::thread([&] {
     RoInitialize(RO_INIT_MULTITHREADED);
-    cap_ok = capture_.start(t.hwnd, &gpu_);
+    cap_ok = guarded("starting window capture", [&] { return capture_.start(t.hwnd, &gpu_); }, false);
   }).join();
   if (!cap_ok) { if (err) *err = "window capture failed to start"; return false; }
 
@@ -129,7 +130,7 @@ bool Recorder::start(const RecordTarget& t, const Config& cfg, std::string* err)
   }
 
   running_ = true;
-  video_thread_ = std::thread([this] { video_loop(); });
+  video_thread_ = std::thread([this] { guarded("video capture", [this] { video_loop(); }); });
   std::lock_guard lk(session_mu_);
   save_session_locked();
   log_info("recording {} into {}", t.game.name, narrow(dir_.wstring()));

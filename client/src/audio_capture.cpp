@@ -8,6 +8,7 @@
 #include "clock.h"
 #include "gl/log.h"
 #include "win_abi.h"
+#include "guard.h"
 
 using Microsoft::WRL::ComPtr;
 
@@ -120,7 +121,7 @@ void AudioCapture::start(std::string name, AudioKind kind, AudioTrackEncoder* en
   device_id_ = std::move(device_id);
   stop_ = false;
   wake_ = CreateEventW(nullptr, FALSE, FALSE, nullptr);
-  th_ = std::thread([this] { run(); });
+  th_ = std::thread([this] { guarded("audio capture", [this] { run(); }); });
 }
 
 void AudioCapture::stop() {

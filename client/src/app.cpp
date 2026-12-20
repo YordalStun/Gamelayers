@@ -27,6 +27,7 @@
 #include "ui/gfx.h"
 #include "ui/library.h"
 #include "ui/overlay.h"
+#include "guard.h"
 
 namespace gl {
 namespace {
@@ -166,7 +167,7 @@ int App::run(HINSTANCE inst, bool start_in_tray) {
   // Finish anything a crash or power cut left behind, off the UI thread.
   ++finishing_;
   std::thread([this, dir = paths::recordings(cfg_)] {
-    recover_sessions(dir);
+    guarded("recovering sessions", [&] { recover_sessions(dir); });
     --finishing_;
     PostMessageW(hwnd_, WM_FINISHED, 0, 0);
   }).detach();
@@ -192,7 +193,8 @@ LRESULT CALLBACK App::proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
     SetWindowLongPtrW(h, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(self));
   }
   auto* self = reinterpret_cast<App*>(GetWindowLongPtrW(h, GWLP_USERDATA));
-  if (self && self->hwnd_ == h) return self->handle(m, wp, lp);
+  if (self && self->hwnd_ == h)
+    return guarded("main window", [&] { return self->handle(m, wp, lp); }, LRESULT{0});
   return DefWindowProcW(h, m, wp, lp);
 }
 
@@ -396,7 +398,7 @@ void App::stop_recording(const char* why) {
   ++finishing_;
   // Stopping converts to MP4, which takes a while on long sessions: do it off the UI thread.
   std::thread([this, r = std::shared_ptr<Recorder>(std::move(rec_))] {
-    auto* s = new Session(r->stop());
+    Session* s = guarded("finishing the recording", [&] { return new Session(r->stop()); }, (Session*)nullptr);
     --finishing_;
     PostMessageW(hwnd_, WM_FINISHED, 0, reinterpret_cast<LPARAM>(s));
   }).detach();
@@ -528,7 +530,7 @@ void App::check_server() {
   if (server_checking_.exchange(true)) return;
   std::thread([this] {
     auto* st = new ServerState(load_server_state());
-    refresh_server_state(*st);
+    guarded("checking the friend server", [&] { refresh_server_state(*st); });
     server_checking_ = false;
     PostMessageW(hwnd_, WM_SERVER, 0, reinterpret_cast<LPARAM>(st));
   }).detach();

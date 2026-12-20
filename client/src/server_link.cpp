@@ -5,6 +5,7 @@
 #include <format>
 #include <optional>
 #include <nlohmann/json.hpp>
+#include "gl/json_safe.h"
 #include "gl/log.h"
 #include "gl/util.h"
 #include "gl/version.h"
@@ -94,8 +95,7 @@ ServerState load_server_state() {
   ServerState s;
   auto txt = read_file(state_file());
   if (!txt) return s;
-  auto j = json::parse(*txt, nullptr, false);
-  if (j.is_discarded()) return s;
+  auto j = parse_object(*txt);
   s.url = j.value("server_url", "");
   s.username = j.value("username", "");
   s.setup_build = j.value("setup_build", 0);
@@ -105,7 +105,7 @@ ServerState load_server_state() {
 
 bool import_setup_file(const std::wstring& path, std::string* err) {
   auto txt = read_file(path);
-  auto j = txt ? json::parse(*txt, nullptr, false) : json();
+  auto j = parse_object(txt ? *txt : "");
   if (!txt || j.is_discarded() || j.value("type", "") != "gamelayers-setup") {
     *err = "That isn't a Game Layers setup file.";
     return false;
@@ -132,7 +132,7 @@ void refresh_server_state(ServerState& s) {
   s.mismatch = false;
   if (!s.configured) return;
   auto txt = read_file(state_file());
-  auto j = txt ? json::parse(*txt, nullptr, false) : json();
+  auto j = parse_object(txt ? *txt : "");
   auto p12 = read_file(paths::app_data() / L"server" / L"device.p12");
   auto ca = read_file(paths::app_data() / L"server" / L"ca.pem");
   auto url = parse_url(s.url);
@@ -197,10 +197,10 @@ ServerApi::~ServerApi() {
 
 bool ServerApi::open(std::string* err) {
   auto txt = read_file(state_file());
-  auto j = txt ? json::parse(*txt, nullptr, false) : json();
+  auto j = parse_object(txt ? *txt : "");
   auto p12 = read_file(paths::app_data() / L"server" / L"device.p12");
   auto ca = read_file(paths::app_data() / L"server" / L"ca.pem");
-  auto url = j.is_discarded() ? std::nullopt : parse_url(j.value("server_url", ""));
+  auto url = parse_url(j.value("server_url", ""));
   if (!txt || !p12 || !ca || !url) { if (err) *err = "not set up"; return false; }
   std::wstring pw = widen(unprotect(j.value("p12_password", "")));
   CRYPT_DATA_BLOB blob{(DWORD)p12->size(), (BYTE*)p12->data()};
@@ -253,16 +253,15 @@ bool ServerApi::login(const std::string& user, const std::string& password, bool
   json b = {{"username", user}, {"password", password}, {"machine_id", machine_id_}, {"client_build", this_build().build}};
   auto r = raw("POST", "/api/login", b.dump(), "application/json", 15000);
   if (r.status != 200) { if (err) *err = reply_error(r); return false; }
-  auto j = json::parse(r.body, nullptr, false);
-  if (j.is_discarded()) { if (err) *err = "unexpected reply"; return false; }
+  auto j = parse_object(r.body);
+  if (!j.contains("token")) { if (err) *err = "unexpected reply"; return false; }
   token_ = j.value("token", "");
   if (must_change) *must_change = j.value("must_change_password", false);
   user_ = user;
   password_ = password;
   // Save the sign-in (encrypted) so it renews by itself.
   auto txt = read_file(state_file());
-  auto st = txt ? json::parse(*txt, nullptr, false) : json::object();
-  if (st.is_discarded()) st = json::object();
+  auto st = parse_object(txt ? *txt : "");
   st["username"] = user;
   st["password"] = protect(password);
   atomic_write(state_file(), st.dump(2));
@@ -281,8 +280,8 @@ void ServerApi::forget_credentials() {
   password_.clear();
   token_.clear();
   auto txt = read_file(state_file());
-  auto st = txt ? json::parse(*txt, nullptr, false) : json();
-  if (!st.is_discarded() && st.is_object()) {
+  auto st = parse_object(txt ? *txt : "");
+  if (!st.empty()) {
     st.erase("password");
     atomic_write(state_file(), st.dump(2));
   }

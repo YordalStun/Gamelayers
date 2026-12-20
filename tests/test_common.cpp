@@ -2,6 +2,7 @@
 #include <filesystem>
 #include "gl/config.h"
 #include "gl/highlights.h"
+#include "gl/json_safe.h"
 #include "gl/schedule.h"
 #include "gl/session.h"
 #include "gl/storage_policy.h"
@@ -51,6 +52,17 @@ TEST("util: atomic write and read") {
   CHECK_EQ(*read_file(f), std::string("world"));
   CHECK(!fs::exists(f.string() + ".tmp"));
   fs::remove_all(dir);
+}
+
+TEST("json: a missing or broken file reads as an empty object, never null") {
+  // Build 46 closed at start-up: no friend-server file gave null, and
+  // null.value() throws. parse_object must always give an object.
+  for (const char* t : {"", "null", "[1,2]", "{bad", "42"}) {
+    auto j = parse_object(t);
+    CHECK(j.is_object());
+    CHECK(j.value("server_url", "") == "");
+  }
+  CHECK(parse_object(R"({"a":"b"})").value("a", "") == "b");
 }
 
 TEST("config: defaults include League and decided badge settings") {

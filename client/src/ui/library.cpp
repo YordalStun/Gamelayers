@@ -7,6 +7,7 @@
 #include <format>
 #include "gl/util.h"
 #include "ui/gfx.h"
+#include "../guard.h"
 
 namespace gl::ui {
 namespace {
@@ -71,7 +72,8 @@ LRESULT CALLBACK LibraryWindow::proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
     SetWindowLongPtrW(h, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(self));
   }
   auto* self = reinterpret_cast<LibraryWindow*>(GetWindowLongPtrW(h, GWLP_USERDATA));
-  return self ? self->handle(m, wp, lp) : DefWindowProcW(h, m, wp, lp);
+  if (!self) return DefWindowProcW(h, m, wp, lp);
+  return guarded("library window", [&] { return self->handle(m, wp, lp); }, LRESULT{0});
 }
 
 LRESULT LibraryWindow::handle(UINT m, WPARAM wp, LPARAM lp) {
