@@ -1,0 +1,133 @@
+name: Build
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+# Every binary is stamped "0.1.0 build N (commit)". N is the commit count, so the
+# client and server from the same run always share it. Artifacts carry it in their names.
+
+jobs:
+  windows:
+    name: Windows client + server (cross-compiled)
+    runs-on: ubuntu-24.04
+    outputs:
+      label: ${{ steps.pkg.outputs.label }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # full history: the build number is the commit count
+
+      - name: Install MinGW-w64
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends g++-mingw-w64-x86-64-posix mingw-w64-tools ninja-build zip
+
+      - name: Cache FFmpeg and OpenSSL for Windows
+        uses: actions/cache@v4
+        with:
+          path: |
+            third_party/ffmpeg-win64
+            third_party/openssl-win64
+          key: win64-deps-${{ hashFiles('tools/build-ffmpeg-win64.sh', 'tools/build-openssl-win64.sh') }}
+
+      - name: Build FFmpeg (trimmed, LGPL) and OpenSSL
+        run: |
+          tools/build-openssl-win64.sh
+          tools/build-ffmpeg-win64.sh
+
+      - name: Build
+        run: |
+          cmake -S . -B build/win -G Ninja -DCMAKE_TOOLCHAIN_FILE=cmake/mingw-w64-x86_64.cmake
+          cmake --build build/win
+
+      - name: Package
+        id: pkg
+        run: |
+          tools/package.sh build/win out win64
+          cat out/label.env >> "$GITHUB_OUTPUT"
+          cat out/BUILD.txt
+
+      - name: Upload Windows app
+        uses: actions/upload-artifact@v4
+        with:
+          name: GameLayers-${{ steps.pkg.outputs.label }}-win64
+          path: out/GameLayers-${{ steps.pkg.outputs.label }}-win64/
+          if-no-files-found: warn
+
+      - name: Upload Windows server
+        uses: actions/upload-artifact@v4
+        with:
+          name: GameLayersServer-${{ steps.pkg.outputs.label }}-win64
+          path: out/GameLayersServer-${{ steps.pkg.outputs.label }}-win64/
+
+      - name: Upload tests
+        uses: actions/upload-artifact@v4
+        with:
+          name: tests-${{ steps.pkg.outputs.label }}-win64
+          path: out/tests/
+          retention-days: 7
+
+  windows-test:
+    name: Run tests on real Windows
+    needs: windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: tests-${{ needs.windows.outputs.label }}-win64
+          path: tests
+      - uses: actions/download-artifact@v4
+        with:
+          name: GameLayersServer-${{ needs.windows.outputs.label }}-win64
+          path: server
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: GameLayers-${{ needs.windows.outputs.label }}-win64
+          path: client
+      - name: Unit and server tests
+        shell: pwsh
+        run: ./tests/gl_tests.exe
+      - name: Server starts and reports its build
+        shell: pwsh
+        run: |
+          ./server/gl_server.exe --version
+          ./server/gl_server.exe --data "$env:RUNNER_TEMP\gls" --init --host localhost --port 8443
+          ./server/gl_server.exe --data "$env:RUNNER_TEMP\gls" --create-group Crew
+          ./server/gl_server.exe --data "$env:RUNNER_TEMP\gls" --add-user sam --group Crew --role owner
+          ./server/gl_server.exe --data "$env:RUNNER_TEMP\gls" --status
+      - name: Client self-test (no GPU on CI)
+        shell: pwsh
+        run: |
+          if (Test-Path ./client/GameLayers.exe) {
+            $p = Start-Process ./client/GameLayers.exe -ArgumentList "--selftest" -Wait -PassThru -NoNewWindow
+            Get-Content "$env:LOCALAPPDATA\GameLayers\logs\selftest.log" -ErrorAction SilentlyContinue
+            if ($p.ExitCode -ne 0) { throw "self-test failed with exit code $($p.ExitCode)" }
+          } else { Write-Host "Client not built yet" }
+
+  linux-server:
+    name: Linux server
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Install
+        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends libssl-dev ninja-build
+      - name: Build and test
+        run: |
+          cmake -S . -B build/linux -G Ninja -DGL_CLIENT=OFF
+          cmake --build build/linux
+          ./build/linux/tests/gl_tests
+      - name: Package
+        id: pkg
+        run: |
+          tools/package.sh build/linux out linux-x64
+          cat out/label.env >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GameLayersServer-${{ steps.pkg.outputs.label }}-linux-x64
+          path: out/GameLayersServer-${{ steps.pkg.outputs.label }}-linux-x64/

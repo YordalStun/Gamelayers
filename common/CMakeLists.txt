@@ -1,0 +1,18 @@
+add_library(gl_common STATIC
+  src/version.cpp
+  src/log.cpp
+  src/config.cpp
+  src/session.cpp
+  src/highlights.cpp
+  src/storage_policy.cpp
+  src/schedule.cpp
+  src/league.cpp
+  src/util.cpp
+)
+add_dependencies(gl_common gl_version)
+target_include_directories(gl_common PUBLIC include ${GL_GEN_DIR})
+target_link_libraries(gl_common PUBLIC nlohmann_json)
+if(NOT WIN32)
+  find_package(Threads REQUIRED)
+  target_link_libraries(gl_common PUBLIC Threads::Threads)
+endif()
