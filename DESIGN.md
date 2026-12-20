@@ -240,6 +240,11 @@ It pauses immediately if a game starts, and resumes when the conditions are met 
 
 ## 7. UI design
 
+### 7.0 Mockups and UI decisions
+
+- Clickable mockups live in `docs/mockups/index.html` (main window, timeline, multi-cam, settings).
+- Defaults: storage cap 100 GB, originals kept 14 days, app opens to the Library window (not tray-only).
+
 ### 7.1 Style
 
 - **Minimal dark:** dark grey background, one accent colour, compact controls, flat panels.
