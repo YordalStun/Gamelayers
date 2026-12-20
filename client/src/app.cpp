@@ -7,6 +7,7 @@
 #include <tlhelp32.h>
 #include <atomic>
 #include <cstdio>
+#include <format>
 #include <memory>
 #include <thread>
 #include "gl/config.h"
@@ -540,8 +541,31 @@ void attach_console() {
 }  // namespace
 }  // namespace gl
 
+// Writes crash.log (exception, offset in GameLayers.exe, and the log so far)
+// so a crash on someone's PC can be traced: addr2line -e GameLayers.dbg <address>.
+static LONG WINAPI on_crash(EXCEPTION_POINTERS* e) {
+  using namespace gl;
+  auto base = reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
+  auto at = reinterpret_cast<uintptr_t>(e->ExceptionRecord->ExceptionAddress);
+  HMODULE mod = nullptr;
+  wchar_t modname[MAX_PATH] = L"?";
+  if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                         reinterpret_cast<LPCWSTR>(at), &mod))
+    GetModuleFileNameW(mod, modname, MAX_PATH);
+  const uintptr_t mbase = reinterpret_cast<uintptr_t>(mod);
+  std::string msg = std::format(
+      "Game Layers {} crashed\nexception 0x{:08X} in {} at +0x{:x}\naddr2line address (GameLayers.exe only): 0x{:x}\n",
+      version_full(), (unsigned)e->ExceptionRecord->ExceptionCode, narrow(fs::path(modname).filename().wstring()),
+      at - (mod ? mbase : base), 0x140000000ull + (at - base));
+  log_error("{}", msg);
+  atomic_write(paths::logs() / L"crash.log", msg);
+  Log::shutdown();
+  return EXCEPTION_EXECUTE_HANDLER;
+}
+
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
   using namespace gl;
+  SetUnhandledExceptionFilter(on_crash);
   int argc = 0;
   wchar_t** argv = CommandLineToArgvW(GetCommandLineW(), &argc);
   bool selftest = false, tray = false;

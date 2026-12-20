@@ -49,4 +49,10 @@ add_custom_command(TARGET GameLayers POST_BUILD
           ${GL_FFMPEG_DIR}/bin/avutil-60.dll ${GL_FFMPEG_DIR}/bin/swresample-6.dll ${GL_FFMPEG_DIR}/bin/swscale-9.dll
           $<TARGET_FILE_DIR:GameLayers>)
 
-gl_strip(GameLayers)
+# Ship a stripped exe, keep the symbols next to it (GameLayers.dbg, not shipped)
+# so offsets in a user's crash.log map to source lines.
+if(GL_STRIP)
+  add_custom_command(TARGET GameLayers POST_BUILD
+    COMMAND ${CMAKE_OBJCOPY} --only-keep-debug $<TARGET_FILE:GameLayers> $<TARGET_FILE_DIR:GameLayers>/GameLayers.dbg
+    COMMAND ${CMAKE_OBJCOPY} --strip-all $<TARGET_FILE:GameLayers>)
+endif()

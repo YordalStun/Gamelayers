@@ -63,6 +63,13 @@ jobs:
           name: GameLayersServer-${{ steps.pkg.outputs.label }}-win64
           path: out/GameLayersServer-${{ steps.pkg.outputs.label }}-win64/
 
+      - name: Upload client symbols (to read crash.log offsets)
+        uses: actions/upload-artifact@v4
+        with:
+          name: symbols-${{ steps.pkg.outputs.label }}-win64
+          path: build/win/client/GameLayers.dbg
+          retention-days: 30
+
       - name: Upload tests
         uses: actions/upload-artifact@v4
         with:
@@ -113,6 +120,22 @@ jobs:
             Get-Content "$env:LOCALAPPDATA\GameLayers\logs\selftest.log" -ErrorAction SilentlyContinue
             if ($p.ExitCode -ne 0) { throw "self-test failed with exit code $($p.ExitCode)" }
           } else { Write-Host "Client not built yet" }
+
+      - name: Client starts normally and keeps running
+        if: success() || failure()
+        shell: pwsh
+        run: |
+          if (-not (Test-Path ./client/GameLayers.exe)) { Write-Host "Client not built yet"; exit 0 }
+          $env:PATH = "$env:SystemRoot\system32;$env:SystemRoot;$env:SystemRoot\System32\Wbem"
+          Remove-Item "$env:LOCALAPPDATA\GameLayers\logs\crash.log" -ErrorAction SilentlyContinue
+          $p = Start-Process ./client/GameLayers.exe -PassThru
+          Start-Sleep -Seconds 12
+          $alive = -not $p.HasExited
+          Write-Host "--- gamelayers.log"
+          Get-Content "$env:LOCALAPPDATA\GameLayers\logs\gamelayers.log" -ErrorAction SilentlyContinue
+          Write-Host "--- crash.log"
+          Get-Content "$env:LOCALAPPDATA\GameLayers\logs\crash.log" -ErrorAction SilentlyContinue
+          if ($alive) { Stop-Process -Id $p.Id -Force } else { throw "GameLayers.exe exited after start (exit code $($p.ExitCode), 0x{0:X8})" -f $p.ExitCode }
 
       - name: Client signs in and uploads to a real server (WinHTTP + device certificate)
         if: success() || failure()
