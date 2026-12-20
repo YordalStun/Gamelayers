@@ -252,12 +252,33 @@ It pauses immediately if a game starts, and resumes when the conditions are met 
 - **Shared media retention:** the server keeps shared tracks for **7 days**, then deletes them.
 - **Downloads:** group members can download a shared track only if the owner consents for that file.
 
-### 6.3a Media path (decided)
+### 6.3a Media path (decided: server-stored, not peer-to-peer)
 
-- Peer-to-peer first, using **ICE** (STUN for address discovery, UDP hole punching). No manual port forwarding for most users.
-- If a direct connection fails (strict NAT, symmetric NAT), the server relays the traffic through **TURN**.
-- The server is used for signalling, presence, and relay only when needed.
-- Relay bandwidth is the main cost; the relay is a fallback, not the default.
+Peer-to-peer video was dropped: friends are often mid-game, and sending a 20 GB file from their PC during play is not acceptable. The server stores and serves the multi-cam video.
+
+**Upload**
+- After a game ends, the client uploads a **low-quality multi-cam copy** (default 720p, 30 fps) in the background, when the PC is idle.
+- **No background encoding while a game is running.** The live recording encoder is the only encoder active during play. The multi-cam copy is encoded after the game closes.
+- Upload is resumable, in chunks, so a dropped connection does not restart it.
+
+**Full-quality clips on request**
+- When a friend exports a clip from the timeline, or switches on multi-cam for a part of a session, the client can request the **full-quality version of just that time range**.
+- Only that range is uploaded in full quality. The rest of the session stays as the low-quality multi-cam copy.
+- Requests are queued and uploaded when the PC is idle, unless the friend is exporting now.
+
+**Storage and retention**
+- The server keeps uploaded multi-cam copies and any requested full-quality ranges for **7 days**, then deletes them.
+- Full-quality originals stay on the owner's PC under the normal retention rules (see section 5.2).
+
+**Playback**
+- Multi-cam views stream from the server, so every friend in the group sees the same synced copy.
+- The server does not transcode on demand; the uploaded copies are used as they are.
+
+**Infrastructure**
+- The server runs on the project owner's own VPS. Written in C++.
+- Media is stored on disk with a size cap, and the cap is part of the server's cost planning (see section 11, open items).
+
+**Interpretation to confirm:** "no encoding when the client detects in game" is read as: no background or archive encoding while a game is running. Live recording still encodes, because it has to.
 
 ### 6.4 Multi-cam alignment
 
@@ -373,14 +394,20 @@ It pauses immediately if a game starts, and resumes when the conditions are met 
 
 ### Decided
 - **Auth:** username and password.
-- **Media path:** peer-to-peer with TURN relay fallback.
+- **Media path:** server-stored. Low-quality multi-cam copy uploaded after each game; full-quality clips uploaded only on request, for the requested time range.
+- **Server:** own VPS, written in C++, storing minimum user data (username, password hash, group membership).
+- **No background encoding while a game is running.**
 - **Shared media:** kept 7 days; downloads only with owner consent.
 - **Marker detection:** template matching for icons, plus game APIs where available. No OCR in v1.
 - **Game support:** game packs, updated separately from the app.
 - **Test GPU:** NVIDIA (NVENC) first.
 
 ### Open
-1. **Pack authoring and signing:** only you can publish packs, or can users submit them? How are packs signed?
+0. **Server cost:** VPS disk size for uploaded multi-cam copies (about 7 days of 720p per group), and bandwidth limits for full-quality requests.
+0a. **Account recovery:** without email, how does a user reset a forgotten password?
+0b. **Upload limits per user:** a cap on how much each friend can upload per week, to protect the server disk.
+0c. **Group deletion:** what happens to a friend's uploaded footage if they leave the group?
+1. **Pack authoring:** packs are published by you only (decided). Signing was declined; checksums only.
 2. **Discord browser version:** should Discord in a browser also be captured, or only the desktop app?
 3. **Template matching accuracy:** how many reference images and test clips per game are needed before a pack ships?
 4. **Multi-game overlap:** if two supported games run at once, which one is recorded?
