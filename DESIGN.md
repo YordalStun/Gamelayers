@@ -78,9 +78,30 @@ The app is one process with separate subsystems, each on its own thread(s), talk
 6. Game exits: capture stops, streams flush, the final segment is closed, the session is marked complete.
 7. Highlight keeper runs and the session is ready for timeline review.
 
-### 3.2 Capture details
+### 3.2 Capture and encoding (decided)
 
-- Use **Windows Graphics Capture** for the game window (works with windowed, borderless and fullscreen).
+**Capture: game window only, never the monitor.**
+- API: **Windows Graphics Capture (WGC)**. The capture item is created from the game's window handle (`CreateForWindow`), not from a monitor (`CreateForMonitor`). Only that window's pixels are captured.
+- Works for windowed, borderless and fullscreen games. Windows 11 can hide the capture border (`IsBorderRequired = false`); we use that on the Windows 11 test PC.
+- Not used: DXGI Desktop Duplication, because it captures whole monitors.
+- If the game window is closed or moved to another monitor, the session continues on the new window. If the window disappears, the segment is closed and recording waits for it to return.
+- Anti-cheat or protected games that block WGC: the session records audio, shows a clear notice, and the failure is logged (see section 9).
+
+**Hardware encoding: NVIDIA NVENC (first target).**
+- Captured frames stay on the GPU as D3D11 textures and are passed straight to the hardware encoder. No CPU copy in the normal path.
+- Encoder access: Media Foundation hardware transform (the NVIDIA hardware MFT) via D3D11 device sharing. The NVIDIA Video Codec SDK is the fallback if the MFT path can't reach a needed setting.
+- Live recording codec: **H.264** (default, most compatible), with **HEVC** as an option. **AV1** live encoding is offered on RTX 40-series and newer cards, which have AV1 hardware encode.
+- Rate control: constant-quality (VBR with a target and cap) at the game's resolution, default 60 fps. Target bitrate set by the user (default chosen from resolution).
+- Software fallback (x264 or x265) only when no hardware encoder is available. It is CPU-heavy and shows a warning in the UI.
+
+**Archive encoding (compress later).**
+- On the test PC (RTX), archive jobs use NVENC for **AV1** or **HEVC** when idle. This is fast and uses little CPU.
+- The "best compression" option (**H.266 / VVC**) has no hardware encoder on consumer GPUs. It runs in software only, is very slow, and runs only in the schedule window. It is shown with a warning in settings.
+- Archive quality is set as a CRF-style value for software codecs, and as a constant-quality target for NVENC.
+
+**Capture details**
+
+- The game window is captured with WGC (see above).
 - If the game window changes size, the encoder reinitialises at the new resolution in a new segment. The default is "match the game's resolution".
 - Frame pacing: the capture callback writes into a fixed ring buffer of 4 frames. If the encoder falls behind, the oldest frame is dropped and the drop count is logged. This prevents stalls in the game.
 
