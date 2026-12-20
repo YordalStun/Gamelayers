@@ -1,0 +1,505 @@
+// Game Layers client: tray app that records games automatically.
+#include <windows.h>
+#include <commctrl.h>
+#include <commdlg.h>
+#include <objbase.h>
+#include <shellapi.h>
+#include <tlhelp32.h>
+#include <atomic>
+#include <cstdio>
+#include <memory>
+#include <thread>
+#include "gl/config.h"
+#include "gl/log.h"
+#include "ffmpeg.h"
+#include "gl/version.h"
+#include "hotkeys.h"
+#include "league_adapter.h"
+#include "paths.h"
+#include "recorder.h"
+#include "selftest.h"
+#include "server_link.h"
+#include "ui/gfx.h"
+#include "ui/library.h"
+#include "ui/overlay.h"
+
+namespace gl {
+namespace {
+
+constexpr UINT WM_TRAY = WM_APP + 1;
+constexpr UINT WM_MARKER = WM_APP + 2;     // lParam: Marker* (owned by receiver)
+constexpr UINT WM_FINISHED = WM_APP + 3;   // lParam: Session* (owned by receiver)
+constexpr UINT WM_SHOW_LIBRARY = WM_APP + 4;
+constexpr UINT WM_SERVER = WM_APP + 5;     // lParam: ServerState* (owned by receiver)
+enum { HK_MARKER = 1, HK_TOGGLE, HK_LIBRARY };
+enum { MENU_LIBRARY = 100, MENU_MARK, MENU_PAUSE, MENU_RECORDINGS, MENU_ABOUT, MENU_IMPORT, MENU_QUIT };
+constexpr UINT_PTR TIMER_DETECT = 1, TIMER_STATUS = 2, TIMER_SERVER = 3;
+
+struct Found {
+  const GameEntry* game = nullptr;
+  DWORD pid = 0;
+  HWND hwnd = nullptr;
+};
+
+struct WindowSearch {
+  DWORD pid;
+  HWND best = nullptr;
+  long area = 0;
+};
+
+HWND main_window_of(DWORD pid) {
+  WindowSearch ws{pid};
+  EnumWindows(
+      [](HWND h, LPARAM lp) -> BOOL {
+        auto* s = reinterpret_cast<WindowSearch*>(lp);
+        DWORD p = 0;
+        GetWindowThreadProcessId(h, &p);
+        if (p != s->pid || !IsWindowVisible(h) || GetWindow(h, GW_OWNER)) return TRUE;
+        if (GetWindowLongW(h, GWL_EXSTYLE) & WS_EX_TOOLWINDOW) return TRUE;
+        RECT r;
+        GetClientRect(h, &r);
+        long area = (long)(r.right - r.left) * (r.bottom - r.top);
+        if (area > s->area) { s->area = area; s->best = h; }
+        return TRUE;
+      },
+      reinterpret_cast<LPARAM>(&ws));
+  return ws.best;
+}
+
+DWORD find_pid(const std::string& exe) {
+  const std::wstring w = widen(exe);
+  HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+  if (snap == INVALID_HANDLE_VALUE) return 0;
+  PROCESSENTRY32W pe{sizeof(pe)};
+  DWORD pid = 0;
+  for (BOOL ok = Process32FirstW(snap, &pe); ok; ok = Process32NextW(snap, &pe))
+    if (_wcsicmp(pe.szExeFile, w.c_str()) == 0) { pid = pe.th32ProcessID; break; }
+  CloseHandle(snap);
+  return pid;
+}
+
+class App {
+ public:
+  int run(HINSTANCE inst);
+
+ private:
+  static LRESULT CALLBACK proc(HWND, UINT, WPARAM, LPARAM);
+  LRESULT handle(UINT, WPARAM, LPARAM);
+  void tray_add();
+  void tray_update();
+  void tray_menu();
+  void notify(const std::wstring& title, const std::wstring& text);
+  void detect();
+  void start_recording(const Found& f);
+  void stop_recording(const char* why);
+  void add_manual_marker();
+  void on_marker(Marker* m);
+  void update_status();
+  void about();
+  void import_setup();
+  void check_server();
+
+  HINSTANCE inst_ = nullptr;
+  HWND hwnd_ = nullptr;
+  Config cfg_;
+  std::wstring build_text_;
+  NOTIFYICONDATAW nid_{};
+  ui::TrayState tray_state_ = ui::TrayState::Idle;
+  HICON tray_icon_ = nullptr;
+  ui::Badge badge_;
+  ui::LibraryWindow library_;
+
+  std::unique_ptr<Recorder> rec_;
+  std::unique_ptr<LeagueAdapter> league_;
+  Found current_;
+  HANDLE game_proc_ = nullptr;
+  std::atomic<int> finishing_{0};
+  bool paused_ = false;
+  DWORD ignore_pid_ = 0;  // a game the user stopped by hand: don't restart until it exits
+  ServerState server_;
+  std::atomic<bool> server_checking_{false};
+};
+
+int App::run(HINSTANCE inst) {
+  inst_ = inst;
+  const fs::path cfg_path = paths::config_file();
+  cfg_ = load_config(cfg_path);
+  if (!fs::exists(cfg_path)) save_config(cfg_path, cfg_);
+  build_text_ = widen(this_build().version) + L" \u00b7 " + widen(build_label());
+
+  INITCOMMONCONTROLSEX icc{sizeof(icc), ICC_LISTVIEW_CLASSES | ICC_STANDARD_CLASSES};
+  InitCommonControlsEx(&icc);
+
+  WNDCLASSW wc{};
+  wc.lpfnWndProc = proc;
+  wc.hInstance = inst;
+  wc.lpszClassName = L"GameLayersMain";
+  RegisterClassW(&wc);
+  // Hidden top-level window (not message-only: it must receive TaskbarCreated).
+  hwnd_ = CreateWindowExW(WS_EX_TOOLWINDOW, L"GameLayersMain", L"Game Layers", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, inst, this);
+
+  ui::show_splash(inst, L"Version " + build_text_);
+  badge_.init(inst);
+  library_.create(inst, paths::recordings(cfg_).wstring(), widen(version_full()));
+  tray_add();
+
+  register_hotkey(hwnd_, HK_MARKER, cfg_.hotkey_marker);
+  register_hotkey(hwnd_, HK_TOGGLE, cfg_.hotkey_toggle);
+  register_hotkey(hwnd_, HK_LIBRARY, cfg_.hotkey_library);
+  SetTimer(hwnd_, TIMER_DETECT, 1000, nullptr);
+  SetTimer(hwnd_, TIMER_STATUS, 1000, nullptr);
+  SetTimer(hwnd_, TIMER_SERVER, 5 * 60 * 1000, nullptr);
+
+  // Finish anything a crash or power cut left behind, off the UI thread.
+  ++finishing_;
+  std::thread([this, dir = paths::recordings(cfg_)] {
+    recover_sessions(dir);
+    --finishing_;
+    PostMessageW(hwnd_, WM_FINISHED, 0, 0);
+  }).detach();
+  server_ = load_server_state();
+  check_server();
+
+  MSG msg;
+  while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
+    TranslateMessage(&msg);
+    DispatchMessageW(&msg);
+  }
+  if (rec_ && rec_->recording()) stop_recording("app closing");
+  while (finishing_ > 0) Sleep(100);  // let MP4 conversion finish
+  Shell_NotifyIconW(NIM_DELETE, &nid_);
+  return 0;
+}
+
+LRESULT CALLBACK App::proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
+  if (m == WM_NCCREATE) {
+    auto* self = static_cast<App*>(reinterpret_cast<CREATESTRUCTW*>(lp)->lpCreateParams);
+    SetWindowLongPtrW(h, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(self));
+  }
+  auto* self = reinterpret_cast<App*>(GetWindowLongPtrW(h, GWLP_USERDATA));
+  if (self && self->hwnd_ == h) return self->handle(m, wp, lp);
+  return DefWindowProcW(h, m, wp, lp);
+}
+
+LRESULT App::handle(UINT m, WPARAM wp, LPARAM lp) {
+  static const UINT taskbar_created = RegisterWindowMessageW(L"TaskbarCreated");
+  if (m == taskbar_created) { tray_add(); return 0; }  // Explorer restarted
+  switch (m) {
+    case WM_TIMER:
+      if (wp == TIMER_DETECT) detect();
+      if (wp == TIMER_STATUS) update_status();
+      if (wp == TIMER_SERVER) check_server();
+      return 0;
+    case WM_HOTKEY:
+      if (wp == HK_MARKER) add_manual_marker();
+      if (wp == HK_TOGGLE) {
+        if (rec_ && rec_->recording()) { ignore_pid_ = current_.pid; stop_recording("hotkey"); }
+        else { paused_ = !paused_; ignore_pid_ = 0; notify(L"Game Layers", paused_ ? L"Auto-recording paused" : L"Auto-recording on"); }
+        tray_update();
+      }
+      if (wp == HK_LIBRARY) library_.show();
+      return 0;
+    case WM_TRAY:
+      if (LOWORD(lp) == WM_LBUTTONDBLCLK || LOWORD(lp) == NIN_SELECT) library_.show();
+      if (LOWORD(lp) == WM_RBUTTONUP || LOWORD(lp) == WM_CONTEXTMENU) tray_menu();
+      return 0;
+    case WM_MARKER: on_marker(reinterpret_cast<Marker*>(lp)); return 0;
+    case WM_FINISHED: {
+      std::unique_ptr<Session> s(reinterpret_cast<Session*>(lp));
+      if (s) {
+        int hl = (int)s->highlights.size();
+        notify(L"Saved " + widen(s->game_name),
+               widen(format_duration(s->duration_ms())) + L" \u00b7 " + std::to_wstring(s->markers.size()) + L" markers \u00b7 " +
+                   std::to_wstring(hl) + L" highlights");
+      }
+      library_.refresh();
+      tray_update();
+      return 0;
+    }
+    case WM_SERVER: {
+      std::unique_ptr<ServerState> st(reinterpret_cast<ServerState*>(lp));
+      if (st) server_ = *st;
+      update_status();
+      return 0;
+    }
+    case WM_SHOW_LIBRARY: library_.show(); return 0;
+    case WM_COMMAND:
+      switch (LOWORD(wp)) {
+        case MENU_LIBRARY: library_.show(); break;
+        case MENU_MARK: add_manual_marker(); break;
+        case MENU_PAUSE:
+          if (rec_ && rec_->recording()) { ignore_pid_ = current_.pid; stop_recording("menu"); }
+          else { paused_ = !paused_; ignore_pid_ = 0; }
+          tray_update();
+          break;
+        case MENU_RECORDINGS:
+          ShellExecuteW(nullptr, L"open", paths::recordings(cfg_).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+          break;
+        case MENU_ABOUT: about(); break;
+        case MENU_IMPORT: import_setup(); break;
+        case MENU_QUIT: DestroyWindow(hwnd_); break;
+      }
+      return 0;
+    case WM_DESTROY: PostQuitMessage(0); return 0;
+  }
+  return DefWindowProcW(hwnd_, m, wp, lp);
+}
+
+void App::tray_add() {
+  nid_ = {};
+  nid_.cbSize = sizeof(nid_);
+  nid_.hWnd = hwnd_;
+  nid_.uID = 1;
+  nid_.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP | NIF_SHOWTIP;
+  nid_.uCallbackMessage = WM_TRAY;
+  nid_.hIcon = tray_icon_ = ui::make_tray_icon(tray_state_, GetSystemMetrics(SM_CXSMICON));
+  wcsncpy(nid_.szTip, (L"Game Layers " + build_text_).c_str(), std::size(nid_.szTip) - 1);
+  Shell_NotifyIconW(NIM_ADD, &nid_);
+  nid_.uVersion = NOTIFYICON_VERSION_4;
+  Shell_NotifyIconW(NIM_SETVERSION, &nid_);
+}
+
+void App::tray_update() {
+  ui::TrayState st = ui::TrayState::Idle;
+  std::wstring tip = L"Game Layers " + build_text_ + L"\n";
+  if (rec_ && rec_->recording()) { st = ui::TrayState::Recording; tip += L"Recording " + widen(current_.game ? current_.game->name : ""); }
+  else if (finishing_ > 0) { st = ui::TrayState::Working; tip += L"Saving recording\u2026"; }
+  else if (server_.mismatch) { st = ui::TrayState::Attention; tip += L"Server is on a different build"; }
+  else if (paused_) { st = ui::TrayState::Paused; tip += L"Auto-recording paused"; }
+  else tip += L"Watching for games";
+  if (st != tray_state_) {
+    tray_state_ = st;
+    HICON old = tray_icon_;
+    nid_.hIcon = tray_icon_ = ui::make_tray_icon(st, GetSystemMetrics(SM_CXSMICON));
+    if (old) DestroyIcon(old);
+  }
+  nid_.uFlags = NIF_ICON | NIF_TIP | NIF_SHOWTIP;
+  wcsncpy(nid_.szTip, tip.c_str(), std::size(nid_.szTip) - 1);
+  Shell_NotifyIconW(NIM_MODIFY, &nid_);
+}
+
+void App::tray_menu() {
+  HMENU m = CreatePopupMenu();
+  const bool recording = rec_ && rec_->recording();
+  AppendMenuW(m, MF_STRING | MF_DISABLED, 0, (L"Game Layers " + build_text_).c_str());
+  AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
+  AppendMenuW(m, MF_STRING, MENU_LIBRARY, L"Open Library");
+  AppendMenuW(m, MF_STRING | (recording ? 0 : MF_GRAYED), MENU_MARK, (L"Add marker\t" + widen(cfg_.hotkey_marker)).c_str());
+  AppendMenuW(m, MF_STRING, MENU_PAUSE,
+              recording ? L"Stop this recording" : paused_ ? L"Resume auto-recording" : L"Pause auto-recording");
+  AppendMenuW(m, MF_STRING, MENU_RECORDINGS, L"Open recordings folder");
+  AppendMenuW(m, MF_STRING, MENU_IMPORT, L"Connect to a friend server\u2026");
+  AppendMenuW(m, MF_STRING, MENU_ABOUT, L"About");
+  AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
+  AppendMenuW(m, MF_STRING, MENU_QUIT, L"Quit");
+  POINT pt;
+  GetCursorPos(&pt);
+  SetForegroundWindow(hwnd_);
+  TrackPopupMenu(m, TPM_RIGHTBUTTON, pt.x, pt.y, 0, hwnd_, nullptr);
+  DestroyMenu(m);
+}
+
+void App::notify(const std::wstring& title, const std::wstring& text) {
+  NOTIFYICONDATAW n = nid_;
+  n.uFlags = NIF_INFO;
+  n.dwInfoFlags = NIIF_USER | NIIF_LARGE_ICON | NIIF_NOSOUND;
+  n.hBalloonIcon = ui::make_app_icon(GetSystemMetrics(SM_CXICON));
+  wcsncpy(n.szInfoTitle, title.c_str(), std::size(n.szInfoTitle) - 1);
+  wcsncpy(n.szInfo, text.c_str(), std::size(n.szInfo) - 1);
+  Shell_NotifyIconW(NIM_MODIFY, &n);
+  DestroyIcon(n.hBalloonIcon);
+}
+
+void App::detect() {
+  if (rec_ && rec_->recording()) {
+    // Stop when the game exits (or its window goes away for good).
+    if (game_proc_ && WaitForSingleObject(game_proc_, 0) == WAIT_OBJECT_0) stop_recording("game closed");
+    else if (!IsWindow(current_.hwnd)) stop_recording("game window closed");
+    return;
+  }
+  if (paused_) return;
+  for (const auto& g : cfg_.games) {
+    if (!g.enabled || g.process.empty()) continue;
+    DWORD pid = find_pid(g.process);
+    if (!pid) { ignore_pid_ = 0; continue; }  // game closed: the next launch records again
+    if (pid == ignore_pid_) continue;
+    HWND h = main_window_of(pid);
+    if (!h || IsIconic(h)) continue;
+    RECT r;
+    GetClientRect(h, &r);
+    if (r.right < 640 || r.bottom < 360) continue;  // splash or loading stub
+    start_recording({&g, pid, h});
+    return;
+  }
+}
+
+void App::start_recording(const Found& f) {
+  rec_ = std::make_unique<Recorder>();
+  std::string err;
+  if (!rec_->start({*f.game, f.hwnd, f.pid}, cfg_, &err)) {
+    log_error("could not start recording {}: {}", f.game->name, err);
+    notify(L"Couldn't record " + widen(f.game->name), widen(err));
+    rec_.reset();
+    ignore_pid_ = f.pid;  // don't retry every second
+    return;
+  }
+  current_ = f;
+  game_proc_ = OpenProcess(SYNCHRONIZE, FALSE, f.pid);
+  if (f.game->id == "lol") {
+    league_ = std::make_unique<LeagueAdapter>();
+    Recorder* r = rec_.get();
+    HWND w = hwnd_;
+    league_->start([r] { return r->elapsed_ms(); },
+                   [r, w](const Marker& m) {
+                     r->add_marker(m);
+                     PostMessageW(w, WM_MARKER, 0, reinterpret_cast<LPARAM>(new Marker(m)));
+                   });
+  }
+  notify(L"Recording " + widen(f.game->name), L"Press " + widen(cfg_.hotkey_marker) + L" to mark a moment.");
+  tray_update();
+  update_status();
+}
+
+void App::stop_recording(const char* why) {
+  if (!rec_) return;
+  log_info("stopping recording: {}", why);
+  if (league_) league_->stop();
+  league_.reset();
+  if (game_proc_) CloseHandle(game_proc_);
+  game_proc_ = nullptr;
+  ++finishing_;
+  // Stopping converts to MP4, which takes a while on long sessions: do it off the UI thread.
+  std::thread([this, r = std::shared_ptr<Recorder>(std::move(rec_))] {
+    auto* s = new Session(r->stop());
+    --finishing_;
+    PostMessageW(hwnd_, WM_FINISHED, 0, reinterpret_cast<LPARAM>(s));
+  }).detach();
+  tray_update();
+  update_status();
+}
+
+void App::add_manual_marker() {
+  if (!rec_ || !rec_->recording()) return;
+  Marker m;
+  m.time_ms = rec_->elapsed_ms();
+  m.source = MarkerSource::Manual;
+  m.label = "Marked";
+  m.weight = "high";  // you asked for it: always make a highlight
+  rec_->add_marker(m);
+  on_marker(new Marker(m));
+}
+
+void App::on_marker(Marker* raw) {
+  std::unique_ptr<Marker> m(raw);
+  if (!m) return;
+  log_info("marker {} at {}", m->label, format_duration(m->time_ms));
+  // Badge for markers that make a highlight; deaths and assists are saved quietly.
+  if (m->weight != "high" || !cfg_.badge_enabled) {
+    if (m->weight == "high" && cfg_.badge_sound) badge_.play_chime(true);
+    return;
+  }
+  const bool manual = m->source == MarkerSource::Manual;
+  badge_.show(current_.hwnd, manual ? L"Marked" : widen(m->label),
+              (manual ? L"Saved as a highlight \u00b7 " : L"Highlight \u00b7 ") + widen(format_duration(m->time_ms)),
+              cfg_.badge_sound, !manual);
+}
+
+void App::update_status() {
+  ui::LibraryStatus st;
+  if (rec_ && rec_->recording()) {
+    st.recording = L"\u25cf " + widen(rec_->status_line());
+    if (league_) st.recording += league_->connected() ? L" \u00b7 League events on" : L" \u00b7 waiting for League events";
+  } else if (finishing_ > 0) st.recording = L"Saving recording\u2026";
+  else if (paused_) st.recording = L"Auto-recording paused";
+  else st.recording = L"Watching for games";
+  st.server = widen(server_.summary());
+  st.server_mismatch = server_.mismatch;
+  library_.set_status(st);
+  tray_update();
+}
+
+void App::about() {
+  std::wstring msg = L"Game Layers\n" + widen(version_full()) + L"\n\nFFmpeg " + widen(av_version_info()) +
+                     L"\nRecordings: " + paths::recordings(cfg_).wstring() + L"\nLogs: " + paths::logs().wstring() +
+                     L"\n\n" + widen(server_.summary());
+  MessageBoxW(nullptr, msg.c_str(), L"About Game Layers", MB_OK | MB_ICONINFORMATION);
+}
+
+void App::import_setup() {
+  wchar_t file[MAX_PATH] = {};
+  OPENFILENAMEW of{sizeof(of)};
+  of.hwndOwner = hwnd_;
+  of.lpstrFilter = L"Game Layers setup file (*.gl-cert)\0*.gl-cert\0All files\0*.*\0";
+  of.lpstrFile = file;
+  of.nMaxFile = MAX_PATH;
+  of.Flags = OFN_FILEMUSTEXIST;
+  if (!GetOpenFileNameW(&of)) return;
+  std::string err;
+  if (!import_setup_file(file, &err)) {
+    MessageBoxW(nullptr, widen(err).c_str(), L"Game Layers", MB_OK | MB_ICONWARNING);
+    return;
+  }
+  server_ = load_server_state();
+  check_server();
+}
+
+void App::check_server() {
+  if (server_checking_.exchange(true)) return;
+  std::thread([this] {
+    auto* st = new ServerState(load_server_state());
+    refresh_server_state(*st);
+    server_checking_ = false;
+    PostMessageW(hwnd_, WM_SERVER, 0, reinterpret_cast<LPARAM>(st));
+  }).detach();
+}
+
+void attach_console() {
+  if (AttachConsole(ATTACH_PARENT_PROCESS)) {
+    freopen("CONOUT$", "w", stdout);
+    freopen("CONOUT$", "w", stderr);
+  }
+}
+
+}  // namespace
+}  // namespace gl
+
+int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
+  using namespace gl;
+  int argc = 0;
+  wchar_t** argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+  bool selftest = false;
+  for (int i = 1; i < argc; ++i) {
+    std::wstring a = argv[i];
+    if (a == L"--version" || a == L"-v") {
+      attach_console();
+      std::printf("Game Layers %s\n", version_full().c_str());
+      return 0;
+    }
+    if (a == L"--selftest") selftest = true;
+  }
+  SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+  CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+  Log::init(paths::logs(), selftest ? "selftest-run" : "gamelayers");
+  log_info("Game Layers {} starting", version_full());
+
+  if (selftest) {
+    attach_console();
+    int rc = run_selftest();
+    std::printf("self-test %s\n", rc == 0 ? "passed" : "FAILED");
+    Log::shutdown();
+    return rc;
+  }
+
+  // One copy at a time: a second launch just opens the Library of the first.
+  HANDLE mutex = CreateMutexW(nullptr, TRUE, L"Local\\GameLayersClient");
+  if (GetLastError() == ERROR_ALREADY_EXISTS) {
+    if (HWND w = FindWindowW(L"GameLayersMain", nullptr)) PostMessageW(w, WM_APP + 4, 0, 0);
+    return 0;
+  }
+  static App app;  // static: worker threads may outlive run() briefly
+  int rc = app.run(inst);
+  log_info("Game Layers exiting");
+  Log::shutdown();
+  if (mutex) CloseHandle(mutex);
+  return rc;
+}

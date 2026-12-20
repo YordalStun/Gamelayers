@@ -1,0 +1,48 @@
+#pragma once
+#include <mutex>
+#include <optional>
+#include <string>
+#include <vector>
+#include "ffmpeg.h"
+#include "gl/util.h"
+
+namespace gl {
+
+struct MuxStream {
+  AVCodecContext* codec = nullptr;
+  std::string title;       // shown as the track name in players and editors
+  std::string language = "und";
+};
+
+// Thread-safe MKV writer. Clusters close every 2 s and the file is flushed,
+// so a crash loses at most a couple of seconds.
+class Muxer {
+ public:
+  ~Muxer() { close(); }
+  bool open(const fs::path& path, const std::vector<MuxStream>& streams, std::string* err = nullptr);
+  // pts/dts in `tb`; `offset` (in tb) is subtracted first, packets before it are dropped.
+  void write(int stream, const AVPacket* pkt, AVRational tb, int64_t offset = 0);
+  void close();
+  bool is_open() const { return fmt_ != nullptr; }
+  int64_t bytes() const;
+
+ private:
+  mutable std::mutex mu_;
+  AVFormatContext* fmt_ = nullptr;
+  int64_t last_flush_ = 0;
+  bool failed_ = false;
+};
+
+struct MediaInfo {
+  int64_t duration_ms = 0;
+  int streams = 0;
+  int width = 0, height = 0;
+  std::string video_codec;
+};
+std::optional<MediaInfo> probe(const fs::path& path);
+
+// MKV -> MP4 without re-encoding, then check the MP4 opens with the same
+// streams and length. The MKV is only deleted by the caller after this passes.
+bool remux_to_mp4(const fs::path& mkv, const fs::path& mp4, std::string* err = nullptr);
+
+}  // namespace gl
