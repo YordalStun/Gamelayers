@@ -396,7 +396,7 @@ Peer-to-peer video was dropped: friends are often mid-game, and sending a 20 GB 
 | Disk | 100 GB total. Windows IoT takes about 25 GB, and a 10% headroom is kept free. About 60 GB is usable for media. | Global media cap of **55 GB**. Oldest footage is removed first when the cap is reached. |
 | RAM | Windows idle uses about 0.8 to 1 GB, leaving about 1 GB. | Server process target under **400 MB**. Media is read from disk in streams, never loaded whole. |
 | CPU | 2 vCPU. The server never encodes or transcodes video. | Only auth, presence, metadata and file I/O. |
-| Bandwidth | **Unlimited** (confirmed by owner). Estimated 150 to 200 GB a month per group, which is no problem on this plan. | No bandwidth limit needed. Keep a monthly traffic counter in the admin view for information only. |
+| Bandwidth | **100 Mbps** upload and download (confirmed by owner). Estimated 150 to 200 GB a month per group, an average of under 1 Mbps. | Full-quality range of 1 hour at 10 Mbps (about 4.5 GB) transfers in about 6 minutes at full speed. Fine for this plan. Keep a monthly traffic counter in the admin panel. |
 
 **What fits**
 - One group of 4 at 720p with 7-day retention needs about 30 to 35 GB. That fits well.
@@ -410,7 +410,19 @@ Peer-to-peer video was dropped: friends are often mid-game, and sending a 20 GB 
 - Keep Windows Update reboots out of the group's play hours. Schedule them at night.
 - Alert the owner when disk free space drops below 10 GB.
 
-**Confirmed by owner:** bandwidth is unlimited, and the Windows IoT Enterprise licence is already owned. No licence or bandwidth cost is in the plan.
+**Confirmed by owner:** bandwidth is 100 Mbps up and down, and the Windows IoT Enterprise licence is already owned. No licence cost is in the plan.
+
+### 8.2 Admin panel (requested, not yet designed)
+
+A small program that connects to the server and lets the owner:
+- see usage: disk used against the 55 GB cap, per group and per friend, monthly traffic, active uploads and requests;
+- change settings: retention, media cap, per-friend weekly upload cap, copy quality, and quiet hours;
+- approve or remove requests and footage;
+- trigger or schedule **re-encoding** of stored copies into lower settings or better codecs, during quiet hours.
+
+**Conflict to resolve:** section 8.1 and the encoding rules say the server never encodes. Server-side re-encoding is now requested for quiet hours. The VPS has **2 CPU cores and no GPU**, so software encoding will be slow. Quiet-hours re-encoding may only be able to handle a few hours of footage a night. This needs a test on the VPS before it is promised.
+
+**Open:** see section 11.
 
 ## 9. Error handling
 
