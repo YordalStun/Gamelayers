@@ -52,7 +52,7 @@ Function CloseRunning
     ExecWait '"$INSTDIR\${EXE}" --quit'
   FindWindow $0 "GameLayersMain"
   IntCmp $0 0 done
-    MessageBox MB_OKCANCEL|MB_ICONINFORMATION /SD IDCANCEL "${APP} is still running. Quit it from the tray icon (next to the clock), then press OK." IDOK +2
+    MessageBox MB_OKCANCEL|MB_ICONINFORMATION "${APP} is still running. Quit it from the tray icon (next to the clock), then press OK." /SD IDCANCEL IDOK +2
     Abort
   done:
 FunctionEnd
