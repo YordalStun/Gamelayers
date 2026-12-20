@@ -169,6 +169,7 @@ The user picks the archive codec in settings:
 - **Recording file:** one MKV per session (crash-safe), converted to MP4 when the game closes. No 60 s segment files.
 - **Server OS:** probably Windows, but kept open. The server must build and run on both Windows and Linux.
 - **Server budget:** under $10/month (the 2 vCPU, 2 GB RAM, 100 GB VPS in `DESIGN.md` 8.1).
+- **Group size:** one group of 5 on 100 GB. Weekly upload cap 9 GB per friend (about 6 hours of play), plus a 10 GB reserve for full-quality requests.
 - **Admin login:** certificate plus a one-time code from an authenticator app.
 - **Pack release bar:** at least 5 test clips per game, 95% of expected markers found, at most 1 false marker per clip.
 

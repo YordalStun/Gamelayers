@@ -321,6 +321,7 @@ Peer-to-peer video was dropped: friends are often mid-game, and sending a 20 GB 
 ### 7.0 Mockups and UI decisions
 
 - Clickable mockups live in `docs/mockups/index.html` (main window, timeline, multi-cam, settings).
+- Client brand and startup: `docs/mockups/client.html` (logo kit, logo animation, app and tray icons, splash screen and variants, first run, Library, tray and toasts, in-game badge, About). Friend screens: `docs/mockups/friend.html`. Admin: `docs/mockups/admin.html`.
 - Defaults: storage cap 100 GB, originals kept 14 days, app opens to the Library window (not tray-only).
 
 ### 7.1 Style
@@ -410,9 +411,23 @@ Peer-to-peer video was dropped: friends are often mid-game, and sending a 20 GB 
 | CPU | 2 vCPU. The server never encodes or transcodes video. | Only auth, presence, metadata and file I/O. |
 | Bandwidth | **100 Mbps** upload and download (confirmed by owner). Estimated 150 to 200 GB a month per group, an average of under 1 Mbps. | Full-quality range of 1 hour at 10 Mbps (about 4.5 GB) transfers in about 6 minutes at full speed. Fine for this plan. Keep a monthly traffic counter in the admin panel. |
 
-**What fits**
-- One group of 4 at 720p with 7-day retention needs about 30 to 35 GB. That fits well.
-- Two groups fit if the cap holds. Three or more groups need shorter retention (for example 5 days) or a lower copy quality (for example 540p), so the media cap is not hit often.
+**Target (decided): one group of 5 friends on the 100 GB disk**
+
+| Item | Size |
+|---|---|
+| Windows IoT, server, SQLite, logs | about 25 GB |
+| Free-space headroom (10%) | 10 GB |
+| Buffer for uploads in progress | about 10 GB |
+| **Media cap** | **55 GB** |
+| Multi-cam copies: 5 friends × **9 GB weekly cap** | 45 GB |
+| Reserve for full-quality requests | 10 GB (about 2 hours at 10 Mbps) |
+
+- **Multi-cam copy format:** 720p, 30 fps, H.264 at about 2.5 Mbps, plus the shared audio tracks copied bit for bit (AAC, 160 kb/s each). With all five tracks shared that is about 3.3 Mbps, or **about 1.5 GB per hour** of play.
+- **What 9 GB buys:** about **6 hours of play per friend per week** with every track shared, or about 7 hours if only mic and game audio are shared.
+- The weekly cap and the 7-day retention line up, so the cap is also the most a friend can have on the server at once. 5 × 9 GB can never pass the 45 GB share.
+- The admin can move cap between friends (for example 11 GB for the owner, 8.5 GB for the others), but the panel refuses a total above 45 GB.
+- Full-quality uploads use the 10 GB reserve, oldest removed first, and are not counted against the weekly cap.
+- **If 6 hours a week is too little:** drop the copy to 2 Mbps (about 7 hours, 8 with fewer tracks) or 540p. Lowering audio quality is not an option: the audio integrity rule forbids it.
 
 **Design rules for this profile**
 - Use **SQLite** for accounts, groups and requests. Do not run SQL Server Express, which needs more memory than this box can spare.
@@ -508,14 +523,14 @@ Passwords alone are not enough for an admin panel on the open internet. Every co
 - **Test GPU:** NVIDIA (NVENC) first.
 - **Recording file:** one MKV per session, flushed about every 2 s, remuxed to MP4 at session end (section 3.1). No 60 s segments.
 - **Server platform:** probably Windows, kept open; the server builds for Windows and Linux.
-- **Server budget:** under $10/month.
+- **Server budget:** under $10/month. Sized for **one group of 5** on 100 GB: 9 GB weekly upload cap per friend, 10 GB full-quality reserve (section 8.1).
 - **Admin second factor:** TOTP one-time code (section 8.3).
 - **Pack release bar:** at least 5 test clips per game, 95% of expected markers found, at most 1 false marker per clip.
 - **Discord:** desktop app only (see `GAME_PACKS.md`).
 - **Multi-game overlap:** the focused game is recorded (see `GAME_PACKS.md`).
 
 ### Open
-0. **Server sizing:** with a budget under $10/month (about 100 GB disk), how big a group and what weekly upload cap per friend fit? Bandwidth limits for full-quality requests still need setting.
+0. **Full-quality bandwidth:** the disk plan is decided (one group of 5, 9 GB weekly cap each, section 8.1). Speed limits for full-quality requests still need setting.
 
 **Decided (server account and storage):**
 - **Password recovery:** the group owner (admin) resets a member's password. No email is stored.

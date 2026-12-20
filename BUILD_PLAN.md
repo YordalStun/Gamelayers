@@ -211,5 +211,5 @@ M8 (settings UI) can run in parallel with M5 once M4 exists. M9 (server) can sta
 - Test hardware: the Windows PC's GPU and OS version need to be confirmed before M1.
 - Which games are first for M5 besides Valorant, League and CS2.
 - Installer tool choice (M11).
-- VPS sizing: with a budget under $10/month (about 100 GB disk), set group size and weekly upload caps, and bandwidth for full-quality requests (DESIGN.md section 11, item 0).
+- Full-quality request speed limits. Disk sizing is decided: one group of 5, 9 GB weekly cap each, 10 GB full-quality reserve (DESIGN.md section 8.1).
 - Server host OS: Windows or Linux for the live server (both supported).
