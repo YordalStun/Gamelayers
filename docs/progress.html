@@ -54,7 +54,7 @@ code{background:var(--p2);padding:1px 6px;border-radius:6px;font-size:14px;overf
   <div>
     <h1>Recording works; now building the Library, timeline and settings</h1>
     <p class="lead">The Windows app and the friend server both build on GitHub from the same commit, so they always share a build number. On a Windows test machine with no GPU, the self-test records and converts video, and the client signs in and uploads to a real server. Capture and NVENC still need your RTX PC and a League match: use the checklist in <code>docs/TESTING.md</code>.</p>
-    <span class="badge" id="build">Last fully tested on CI: 0.1.0 · Build 60 (Crew, installer, welcome)</span>
+    <span class="badge" id="build">Last fully tested on CI: 0.1.0 · Build 63 (audio fixes)</span>
   </div>
 </header>
 
@@ -92,6 +92,8 @@ const todo=[
  ["Crew screens","d","Crew page: friends online, weekly upload meter, friends' videos, full-quality requests (Send / Decline). Match page: switch to a friend's view in sync, ask for a minute in full quality.","57"],
  ["Record any game","d","Games without a game pack are recorded too, named from the exe or window title. Marker hotkey works; automatic markers wait for a game pack.","54"],
  ["Installer + first-run setup","d","Setup exe installs for you only (no admin), Start menu, Apps & features entry, updates close the app safely. First run: a 3-step welcome with start with Windows, folder, badge and friend server. CI installs, updates and uninstalls it on real Windows.","60"],
+ ["Audio: your mic in the Full mix","d","Full mix used to be speakers only. Now your voice is mixed in after each game, and the player always plays the track you pick (new ♪ menu under the video).","63"],
+ ["Clip audio choices + mono mic","d","Save a clip with tracks mixed together (pick which) or every track separate. Settings › Audio: Treat my mic as mono.","63"],
 ];
 const nd=todo.filter(t=>t[1]=='d').length, nw=todo.filter(t=>t[1]=='w').length;
 document.getElementById('count').textContent=`${nd} of ${todo.length} done · ${nw} in progress`;
