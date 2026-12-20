@@ -26,6 +26,7 @@ add_executable(GameLayers WIN32
   src/selftest.cpp
   src/server_link.cpp
   src/sync.cpp
+  src/thumbs.cpp
   src/video_encoder.cpp
   src/ui/gfx.cpp
   src/ui/library.cpp

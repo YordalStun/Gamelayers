@@ -381,7 +381,8 @@ void App::start_recording(const Found& f) {
                    [r, w](const Marker& m) {
                      r->add_marker(m);
                      PostMessageW(w, WM_MARKER, 0, reinterpret_cast<LPARAM>(new Marker(m)));
-                   });
+                   },
+                   [r](const nlohmann::json& st) { r->set_extra("stats", st); });
   }
   notify(L"Recording " + widen(f.game->name), L"Press " + widen(cfg_.hotkey_marker) + L" to mark a moment.");
   tray_update();

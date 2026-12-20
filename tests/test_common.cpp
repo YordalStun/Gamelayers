@@ -181,3 +181,22 @@ TEST("schedule: windows and archive gate") {
   CHECK(!archive_may_run(g, 30, 10, 120, false));
   CHECK(!archive_may_run(g, 10, 10, 600, false));
 }
+
+TEST("thumbs: big plays first, spread to fill, in order, inside the video") {
+  std::vector<Marker> ms;
+  Marker a; a.id = "a"; a.time_ms = 600'000; a.weight = "high"; a.label = "Pentakill"; ms.push_back(a);
+  Marker b; b.id = "b"; b.time_ms = 601'000; b.weight = "high"; b.label = "Kill"; ms.push_back(b);  // too close to a
+  Marker c; c.id = "c"; c.time_ms = 900'000; c.weight = "normal"; ms.push_back(c);
+  auto t = pick_thumb_times(ms, 1'800'000, 8);
+  CHECK(t.size() == 8);
+  bool penta = false;
+  for (size_t i = 0; i < t.size(); ++i) {
+    CHECK(t[i].time_ms > 0 && t[i].time_ms < 1'800'000);
+    if (i) CHECK(t[i].time_ms > t[i - 1].time_ms);
+    if (t[i].label == "Pentakill") penta = true;
+    CHECK(t[i].label != "Kill");
+  }
+  CHECK(penta);
+  CHECK(pick_thumb_times({}, 1000, 8).empty());
+  CHECK(pick_thumb_times({}, 20'000, 4).size() == 4);
+}

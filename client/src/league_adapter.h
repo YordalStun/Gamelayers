@@ -15,8 +15,9 @@ class LeagueAdapter {
  public:
   using ElapsedFn = std::function<int64_t()>;
   using MarkerFn = std::function<void(const Marker&)>;
+  using StatsFn = std::function<void(const nlohmann::json&)>;  // match_stats + "result"
   ~LeagueAdapter() { stop(); }
-  void start(ElapsedFn elapsed, MarkerFn on_marker);
+  void start(ElapsedFn elapsed, MarkerFn on_marker, StatsFn on_stats = {});
   void stop();
   bool connected() const { return connected_; }
   std::string player() const;
@@ -30,6 +31,7 @@ class LeagueAdapter {
   std::atomic<bool> connected_{false};
   ElapsedFn elapsed_;
   MarkerFn on_marker_;
+  StatsFn on_stats_;
   mutable std::mutex mu_;
   std::string player_;
   std::string match_key_;

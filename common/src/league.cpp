@@ -128,4 +128,47 @@ std::optional<Marker> to_marker(const Event& e, const std::string& me, const Clo
   return std::nullopt;
 }
 
+namespace {
+std::string str_of(const json& o, const char* k) {
+  return o.is_object() && o.contains(k) && o[k].is_string() ? o[k].get<std::string>() : std::string();
+}
+int64_t int_of(const json& o, const char* k) {
+  return o.is_object() && o.contains(k) && o[k].is_number() ? (int64_t)std::llround(o[k].get<double>()) : 0;
+}
+}  // namespace
+
+json match_stats(const json& players, const json& gamestats, const std::string& me) {
+  if (!players.is_array() || me.empty()) return json::object();
+  const json* mine = nullptr;
+  for (const auto& p : players) {
+    if (!p.is_object()) continue;
+    if (same_player(str_of(p, "riotId"), me) || same_player(str_of(p, "summonerName"), me)) { mine = &p; break; }
+  }
+  if (!mine) return json::object();
+  const json& p = *mine;
+  const json sc = p.contains("scores") && p["scores"].is_object() ? p["scores"] : json::object();
+  const std::string team = str_of(p, "team");
+  int64_t team_kills = 0;
+  for (const auto& o : players)
+    if (o.is_object() && str_of(o, "team") == team && o.contains("scores")) team_kills += int_of(o["scores"], "kills");
+  json out = {{"champion", str_of(p, "championName")},
+              {"kills", int_of(sc, "kills")},
+              {"deaths", int_of(sc, "deaths")},
+              {"assists", int_of(sc, "assists")},
+              {"cs", int_of(sc, "creepScore")},
+              {"wards", std::llround(sc.is_object() && sc.contains("wardScore") && sc["wardScore"].is_number() ? sc["wardScore"].get<double>() : 0.0)},
+              {"level", int_of(p, "level")},
+              {"team", team},
+              {"team_kills", team_kills}};
+  if (auto m = str_of(gamestats, "gameMode"); !m.empty()) out["mode"] = m;
+  if (auto t = parse_game_time(gamestats)) out["game_time_s"] = std::llround(*t);
+  return out;
+}
+
+std::string game_result(const Event& e) {
+  if (e.name != "GameEnd") return {};
+  std::string r = str_of(e.raw, "Result");
+  return r == "Win" || r == "Lose" ? r : std::string();
+}
+
 }  // namespace gl::league

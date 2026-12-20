@@ -40,4 +40,12 @@ struct Clock {
 // Turns one event into a marker for this player, or nothing if it isn't worth one.
 std::optional<Marker> to_marker(const Event& e, const std::string& active_player, const Clock& clock);
 
+// Your line in the match, for the Library: champion, K/D/A, CS, level, team,
+// team kills and mode, from /liveclientdata/playerlist and /gamestats.
+// Empty object if you aren't in the list. Safe on any input.
+nlohmann::json match_stats(const nlohmann::json& playerlist, const nlohmann::json& gamestats,
+                           const std::string& active_player);
+// "Win" / "Lose" from a GameEnd event, else empty.
+std::string game_result(const Event& e);
+
 }  // namespace gl::league

@@ -142,6 +142,11 @@ int run_selftest() {
     rep.check(back && !back->files.empty() && back->files[0].name == "recording.mp4" && fs::exists(sdir / L"recording.mp4"),
               "recovered session has an MP4");
     rep.check(back && back->highlights.size() == 1, "recovered session has its highlight");
+    if (v)
+      rep.check(back && fs::exists(sdir / L"thumb.jpg") && back->extra.contains("thumbs") &&
+                    back->extra["thumbs"].size() >= 2,
+                "Library pictures made from the video (" +
+                    std::to_string(back && back->extra.contains("thumbs") ? back->extra["thumbs"].size() : 0) + " frames)");
   }
 
   rep.check(parse_hotkey("Ctrl+Alt+M").has_value() && !parse_hotkey("Ctrl+Banana").has_value(), "hotkey parsing");

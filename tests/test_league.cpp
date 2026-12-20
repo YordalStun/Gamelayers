@@ -71,3 +71,28 @@ TEST("league: events become the right markers for this player") {
   CHECK(find("lol_10") && find("lol_10")->label == "Victory");
   for (auto& m : got) CHECK(m.source == MarkerSource::Api);
 }
+
+TEST("league: match stats for the active player, safe on junk") {
+  auto pl = json::parse(R"([
+    {"riotId":"Sam#EUW","championName":"Ahri","team":"ORDER","level":14,
+     "scores":{"kills":7,"deaths":2,"assists":9,"creepScore":180,"wardScore":12.6}},
+    {"riotId":"Ann#EUW","championName":"Lux","team":"ORDER","scores":{"kills":5}},
+    {"riotId":"Bob#NA1","championName":"Zed","team":"CHAOS","scores":{"kills":11}},
+    null, 5
+  ])");
+  auto st = league::match_stats(pl, json::parse(R"({"gameMode":"CLASSIC","gameTime":1234.6})"), "Sam#EUW");
+  CHECK(st.value("champion", "") == "Ahri");
+  CHECK(st.value("kills", 0) == 7);
+  CHECK(st.value("deaths", 0) == 2);
+  CHECK(st.value("assists", 0) == 9);
+  CHECK(st.value("cs", 0) == 180);
+  CHECK(st.value("wards", 0) == 13);
+  CHECK(st.value("team_kills", 0) == 12);
+  CHECK(st.value("mode", "") == "CLASSIC");
+  CHECK(league::match_stats(pl, json(), "Nobody").empty());
+  CHECK(league::match_stats(json("x"), json(), "Sam").empty());
+  league::Event e; e.name = "GameEnd"; e.raw = json::parse(R"({"Result":"Win"})");
+  CHECK(league::game_result(e) == "Win");
+  e.raw = json::parse(R"({"Result":3})");
+  CHECK(league::game_result(e).empty());
+}

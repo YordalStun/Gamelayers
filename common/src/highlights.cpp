@@ -26,4 +26,28 @@ std::vector<Highlight> build_highlights(const std::vector<Marker>& markers, int6
   }
   return out;
 }
+
+std::vector<ThumbShot> pick_thumb_times(const std::vector<Marker>& markers, int64_t duration_ms, int max) {
+  std::vector<ThumbShot> out;
+  if (duration_ms <= 2000 || max <= 0) return out;
+  const int64_t lo = std::min<int64_t>(5000, duration_ms / 10), hi = duration_ms - 1000;
+  auto near_taken = [&](int64_t t) {
+    for (auto& o : out) if (std::llabs(o.time_ms - t) < duration_ms / (max * 3)) return true;
+    return false;
+  };
+  for (const auto& m : markers) {
+    if ((int)out.size() >= max / 2 + 1) break;
+    if (m.weight != "high") continue;
+    int64_t t = std::clamp<int64_t>(m.time_ms + 1500, lo, hi);  // just after: the kill on screen
+    if (!near_taken(t)) out.push_back({t, m.label});
+  }
+  for (int i = 0; (int)out.size() < max && i < max * 2; ++i) {
+    int64_t t = lo + (hi - lo) * (2 * i + 1) / (max * 4);  // spread, then fill gaps
+    if (i >= max) t = lo + (hi - lo) * (2 * (i - max)) / (max * 2);
+    t = std::clamp(t, lo, hi);
+    if (!near_taken(t)) out.push_back({t, ""});
+  }
+  std::sort(out.begin(), out.end(), [](auto& a, auto& b) { return a.time_ms < b.time_ms; });
+  return out;
+}
 }  // namespace gl

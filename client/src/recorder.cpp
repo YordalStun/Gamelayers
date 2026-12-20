@@ -1,4 +1,5 @@
 #include "recorder.h"
+#include "thumbs.h"
 #include <roapi.h>
 #include <timeapi.h>
 #include <algorithm>
@@ -47,6 +48,7 @@ void finalize_files(const fs::path& dir, Session& s, const Config* cfg) {
   }
   const int pre = cfg ? cfg->highlight_pre_s : 30, post = cfg ? cfg->highlight_post_s : 10;
   s.highlights = build_highlights(s.markers, s.duration_ms(), pre * 1000LL, post * 1000LL);
+  make_thumbnails(dir, s);  // the Library's pictures; harmless if it can't
 }
 
 }  // namespace

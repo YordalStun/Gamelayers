@@ -30,10 +30,11 @@ std::optional<nlohmann::json> get_json(const char* path) {
 }
 }  // namespace
 
-void LeagueAdapter::start(ElapsedFn elapsed, MarkerFn on_marker) {
+void LeagueAdapter::start(ElapsedFn elapsed, MarkerFn on_marker, StatsFn on_stats) {
   stop();
   elapsed_ = std::move(elapsed);
   on_marker_ = std::move(on_marker);
+  on_stats_ = std::move(on_stats);
   stop_ = false;
   th_ = std::thread([this] { guarded("League events", [this] { run(); }); });
 }
@@ -76,6 +77,8 @@ void LeagueAdapter::run() {
   std::set<int> seen;
   int64_t last_sync = 0;
   bool first_batch = true;
+  int64_t last_stats = 0;
+  nlohmann::json stats = nlohmann::json::object();
   while (!stop_) {
     for (int i = 0; i < 10 && !stop_; ++i) Sleep(100);
     if (stop_) break;
@@ -112,8 +115,28 @@ void LeagueAdapter::run() {
     auto j = get_json("eventdata");
     if (!j) { connected_ = false; continue; }
     connected_ = true;
+    // Your champion, K/D/A and CS for the Library, every 10 s (the last
+    // reading before the game closes is what's kept).
+    if (on_stats_ && steady_ms() - last_stats > 10'000) {
+      last_stats = steady_ms();
+      auto pl = get_json("playerlist");
+      auto gs = get_json("gamestats");
+      if (pl) {
+        auto st = league::match_stats(*pl, gs ? *gs : nlohmann::json::object(), me);
+        if (!st.empty()) {
+          if (stats.contains("result")) st["result"] = stats["result"];
+          stats = st;
+          on_stats_(stats);
+        }
+      }
+    }
     for (const auto& e : league::parse_events(*j)) {
       if (!seen.insert(e.id).second) continue;
+      if (auto res = league::game_result(e); !res.empty() && on_stats_) {
+        stats["result"] = res;
+        log_info("league: game over, {}", res);
+        on_stats_(stats);
+      }
       // Events from before we started recording (app opened mid-game) are skipped.
       if (std::llround(e.time_s * 1000.0) + clock.offset_ms < 0) continue;
       auto m = league::to_marker(e, me, clock);
