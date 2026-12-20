@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Game Layers: Settings (simple + advanced)</title>
+<style>
+  :root { --bg:#121316; --panel:#1b1d22; --panel-2:#23262d; --line:#2e323b; --text:#e8eaee; --muted:#8b919c; --accent:#5b8cff; --warn:#f5a524; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:#07080a; color:var(--text); font:13px/1.45 "Segoe UI Variable","Segoe UI",system-ui,sans-serif; padding:24px; }
+  .note { color:var(--muted); margin-bottom:14px; }
+  .window { width:760px; margin:0 auto; background:var(--bg); border:1px solid var(--line); border-radius:10px; overflow:hidden; }
+  .titlebar { display:flex; justify-content:space-between; align-items:center; padding:8px 12px; background:var(--panel); border-bottom:1px solid var(--line); }
+  .body { display:grid; grid-template-columns:170px 1fr; }
+  nav { background:var(--panel); border-right:1px solid var(--line); padding:12px; }
+  nav .i { padding:7px 8px; border-radius:6px; color:var(--muted); }
+  nav .i.on { background:var(--panel-2); color:var(--text); }
+  main { padding:16px; }
+  h2 { font-size:15px; margin:0 0 4px; }
+  .sub { color:var(--muted); margin-bottom:14px; font-size:12px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:14px; margin-bottom:12px; }
+  .label { font-size:12px; color:var(--muted); margin-bottom:6px; }
+  .templates { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
+  .tpl { border:1px solid var(--line); border-radius:8px; padding:10px; background:var(--panel-2); cursor:pointer; }
+  .tpl.on { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent) inset; }
+  .tpl b { display:block; margin-bottom:2px; }
+  .tpl span { color:var(--muted); font-size:12px; }
+  .tpl .tag { display:inline-block; margin-top:6px; font-size:11px; color:var(--muted); background:#2a2e37; padding:1px 6px; border-radius:4px; }
+  .row { display:grid; grid-template-columns:170px 1fr; gap:10px; align-items:center; padding:8px 0; border-bottom:1px solid var(--line); }
+  .row:last-child { border-bottom:none; }
+  .row .k { color:var(--muted); }
+  select, input { background:var(--panel-2); color:var(--text); border:1px solid var(--line); border-radius:6px; padding:6px 8px; font:inherit; width:100%; }
+  .hint { color:var(--muted); font-size:11px; margin-top:4px; }
+  .toggle { display:flex; align-items:center; gap:8px; }
+  .sw { width:34px; height:18px; border-radius:9px; background:#3a3e48; position:relative; }
+  .sw::after { content:""; position:absolute; top:2px; left:2px; width:14px; height:14px; border-radius:50%; background:#fff; }
+  .sw.on { background:var(--accent); }
+  .sw.on::after { left:18px; }
+  .meter { height:8px; background:var(--panel-2); border-radius:4px; overflow:hidden; }
+  .meter i { display:block; height:100%; width:46%; background:linear-gradient(90deg,#30a46c,#f5a524); }
+  .adv { border:1px solid var(--line); border-radius:8px; background:var(--panel); }
+  .adv summary { list-style:none; cursor:pointer; padding:12px 14px; display:flex; justify-content:space-between; align-items:center; font-weight:600; }
+  .adv summary::-webkit-details-marker { display:none; }
+  .adv summary .chev { color:var(--muted); transition:transform .15s; }
+  .adv[open] summary .chev { transform:rotate(180deg); }
+  .adv .inner { padding:0 14px 12px; border-top:1px solid var(--line); }
+  .warn { color:var(--warn); font-size:12px; margin-top:6px; }
+  .footer { display:flex; justify-content:space-between; align-items:center; padding:12px 16px; background:var(--panel); border-top:1px solid var(--line); }
+  .btn { background:var(--panel-2); border:1px solid var(--line); color:var(--text); border-radius:6px; padding:6px 14px; font:inherit; }
+  .btn.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  .est { color:var(--muted); font-size:12px; }
+</style>
+</head>
+<body>
+
+<div class="note">Mockup: simple view first. Templates set the quality for you. Advanced opens a dropdown with every detailed option.</div>
+
+<div class="window">
+  <div class="titlebar"><strong>Settings</strong><span class="est">Game Layers</span></div>
+  <div class="body">
+    <nav>
+      <div class="i on">Recording</div>
+      <div class="i">Audio</div>
+      <div class="i">Games</div>
+      <div class="i">Storage</div>
+      <div class="i">Archive</div>
+      <div class="i">Hotkeys</div>
+      <div class="i">Friends</div>
+      <div class="i">General</div>
+    </nav>
+
+    <main>
+      <h2>Recording</h2>
+      <div class="sub">Pick a template. You can change any value under Advanced.</div>
+
+      <div class="card">
+        <div class="label">Quality template</div>
+        <div class="templates">
+          <div class="tpl"><b>Light</b><span>1080p · 30 fps<br>Small files, low load</span><br><span class="tag">~6 GB / hour</span></div>
+          <div class="tpl on"><b>Balanced</b><span>Match game · 60 fps<br>Best for most people</span><br><span class="tag">Default · ~10 GB / hour</span></div>
+          <div class="tpl"><b>High</b><span>Match game · 60 fps<br>Highest clarity</span><br><span class="tag">~16 GB / hour</span></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="row"><div class="k">Audio devices</div><div></div></div>
+        <div class="row">
+          <div class="k">Default microphone</div>
+          <div>
+            <select><option>Razer Seiren (USB) · default</option><option>Headset Microphone</option><option>Realtek Mic</option></select>
+            <div class="meter" style="margin-top:6px"><i></i></div>
+          </div>
+        </div>
+        <div class="row">
+          <div class="k">Output device</div>
+          <div><select><option>Speakers (Realtek) · default</option><option>Headphones (USB)</option></select></div>
+        </div>
+        <div class="row">
+          <div class="k">Discord audio</div>
+          <div class="toggle"><div class="sw on"></div><span>Record Discord as its own track</span></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="row">
+          <div class="k">Record</div>
+          <div class="toggle"><div class="sw on"></div><span>Game window only (never the whole monitor)</span></div>
+        </div>
+        <div class="row">
+          <div class="k">Start with Windows</div>
+          <div class="toggle"><div class="sw on"></div><span>Start in the Library</span></div>
+        </div>
+        <div class="row">
+          <div class="k">Storage cap</div>
+          <div><select><option>100 GB · default</option><option>50 GB</option><option>250 GB</option><option>Custom…</option></select></div>
+        </div>
+      </div>
+
+      <details class="adv">
+        <summary>Advanced <span class="chev">▾</span></summary>
+        <div class="inner">
+          <div class="row">
+            <div class="k">Resolution</div>
+            <div><select><option>Match the game · default</option><option>1080p</option><option>1440p</option><option>4K</option></select></div>
+          </div>
+          <div class="row">
+            <div class="k">Frame rate</div>
+            <div><select><option>60 fps · default</option><option>30 fps</option><option>120 fps</option></select></div>
+          </div>
+          <div class="row">
+            <div class="k">Live codec</div>
+            <div>
+              <select>
+                <option>H.264 · default (any GPU)</option>
+                <option>HEVC (H.265)</option>
+                <option>AV1 (RTX 40-series and newer)</option>
+              </select>
+              <div class="hint">AV1 is shown as unavailable on older cards.</div>
+            </div>
+          </div>
+          <div class="row">
+            <div class="k">Encoder</div>
+            <div><select><option>NVIDIA NVENC · detected</option><option>Software (CPU, heavy)</option></select></div>
+          </div>
+          <div class="row">
+            <div class="k">Bitrate</div>
+            <div><select><option>Automatic (from template)</option><option>Custom…</option></select></div>
+          </div>
+          <div class="row">
+            <div class="k">Segment length</div>
+            <div><select><option>60 seconds · default</option><option>30 seconds</option><option>5 minutes</option></select></div>
+          </div>
+          <div class="row">
+            <div class="k">Archive codec</div>
+            <div>
+              <select>
+                <option>AV1 · default</option>
+                <option>HEVC (H.265)</option>
+                <option>H.264</option>
+                <option>H.266 / VVC · slowest, smallest</option>
+              </select>
+              <div class="warn">H.266 / VVC runs in software only, very slowly, and only in the schedule window.</div>
+            </div>
+          </div>
+          <div class="row">
+            <div class="k">Archive when</div>
+            <div><select><option>PC idle AND in schedule window · default</option><option>PC idle only</option><option>Schedule window only</option></select></div>
+          </div>
+          <div class="row">
+            <div class="k">Schedule window</div>
+            <div><input value="01:00 – 07:00"></div>
+          </div>
+          <div class="row">
+            <div class="k">Idle limits</div>
+            <div><input value="CPU under 25%, GPU under 25%"></div>
+          </div>
+          <div class="row">
+            <div class="k">Keep originals for</div>
+            <div><select><option>14 days · default</option><option>7 days</option><option>30 days</option><option>Custom…</option></select></div>
+          </div>
+          <div class="row">
+            <div class="k">Manual marker hotkey</div>
+            <div><input value="Ctrl + Alt + M"></div>
+          </div>
+        </div>
+      </details>
+    </main>
+  </div>
+  <div class="footer">
+    <span class="est">Estimated: ~10 GB per hour at Balanced</span>
+    <div><button class="btn">Cancel</button> <button class="btn primary">Save</button></div>
+  </div>
+</div>
+
+</body>
+</html>

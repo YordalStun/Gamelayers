@@ -90,7 +90,20 @@ The app is one process with separate subsystems, each on its own thread(s), talk
 **Hardware encoding: NVIDIA NVENC (first target).**
 - Captured frames stay on the GPU as D3D11 textures and are passed straight to the hardware encoder. No CPU copy in the normal path.
 - Encoder access: Media Foundation hardware transform (the NVIDIA hardware MFT) via D3D11 device sharing. The NVIDIA Video Codec SDK is the fallback if the MFT path can't reach a needed setting.
-- Live recording codec: **H.264** (default, most compatible), with **HEVC** as an option. **AV1** live encoding is offered on RTX 40-series and newer cards, which have AV1 hardware encode.
+- Live recording codec: **H.264** by default (most compatible). **AV1** is offered on RTX 40-series and newer cards, which have AV1 hardware encode. **HEVC** is also available under Advanced.
+
+### 3.2a Settings window (decided)
+
+- Simple view first: quality **templates** (Light, Balanced, High) set resolution, frame rate and bitrate. Balanced is the default.
+- Audio devices are on the simple view: default microphone (with a level meter), output device, and Discord track toggle.
+- **Advanced** is a collapsed dropdown with every detailed option (resolution, frame rate, live codec, encoder, bitrate, segment length, archive codec, archive timing, idle limits, retention, hotkeys).
+- Unsupported options (e.g. AV1 on an older card) are shown but disabled with a reason.
+- Mockup: `docs/mockups/settings-simple.html`.
+
+### 3.2b Brand (decided)
+
+- Logo: **A4, play button built from layers**. Source mockup: `docs/mockups/brand.html`.
+- App opens with a **short splash** (about 1 s), then the Library window.
 - Rate control: constant-quality (VBR with a target and cap) at the game's resolution, default 60 fps. Target bitrate set by the user (default chosen from resolution).
 - Software fallback (x264 or x265) only when no hardware encoder is available. It is CPU-heavy and shows a warning in the UI.
 
