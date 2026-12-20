@@ -15,7 +15,7 @@ JOBS="${JOBS:-$(nproc)}"
 CROSS="${CROSS:-x86_64-w64-mingw32}"
 
 # Bump when the configure flags change, so cached builds are redone.
-RECIPE=3  # 3: Windows threads, winpthread linked in: no libwinpthread-1.dll needed
+RECIPE=4  # 3: Windows threads, winpthread linked in. 4: D3D11 hardware decoding (overnight compression)
 STAMP="$OUT/.stamp-$FFMPEG_VERSION-r$RECIPE"
 if [ -f "$STAMP" ]; then
   echo "FFmpeg $FFMPEG_VERSION already built in $OUT"; exit 0
@@ -46,6 +46,7 @@ PKG_CONFIG_PATH="$NVPREFIX/lib/pkgconfig" ./configure \
   --enable-d3d11va --enable-mediafoundation \
   --enable-encoder=h264_nvenc,hevc_nvenc,av1_nvenc,h264_mf,hevc_mf,aac \
   --enable-decoder=h264,hevc,aac \
+  --enable-hwaccel=h264_d3d11va,hevc_d3d11va,h264_d3d11va2,hevc_d3d11va2 \
   --enable-muxer=matroska,mp4,mov \
   --enable-demuxer=matroska,mov \
   --enable-parser=h264,hevc,av1,aac \

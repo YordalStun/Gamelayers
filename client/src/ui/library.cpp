@@ -22,7 +22,7 @@ constexpr UINT WM_CLIP_DONE = WM_APP + 50;  // wParam ok, lParam std::wstring* m
 enum Hit {
   H_NONE, H_BACK, H_GAME, H_MATCH, H_SETTINGS, H_CREW, H_ROOT, H_PLAY, H_TIMELINE, H_FRAME, H_MARKER,
   H_FOLDER, H_EXTERNAL, H_DELETE, H_REFRESH, H_CLIP_MODE, H_CLIP_IN, H_CLIP_OUT, H_CLIP_SAVE, H_CLIP_CANCEL,
-  H_CLIP_PREVIEW, H_TAB, H_HL_SAVE, H_CLIP_PLAY, H_CLIP_SHOW
+  H_CLIP_PREVIEW, H_TAB, H_HL_SAVE, H_CLIP_PLAY, H_CLIP_SHOW, H_KEEP
 };
 
 std::wstring w(const std::string& s) { return widen(s); }
@@ -434,6 +434,18 @@ void LibraryWindow::click(float x, float y) {
       break;
     case H_DELETE: delete_match(); break;
     case H_CLIP_MODE: start_clip_mode(); break;
+    case H_KEEP:
+      if (auto* e = match()) {
+        auto s = load_session(fs::path(e->folder) / L"session.json");
+        if (s) {
+          s->kept = !s->kept;
+          save_session(fs::path(e->folder) / L"session.json", *s);
+          toast(s->kept ? L"Kept: this match is never removed or compressed automatically"
+                        : L"No longer kept: the storage cap and compression can include it");
+          refresh();
+        }
+      }
+      break;
     case H_CLIP_CANCEL: clip_mode_ = false; break;
     case H_CLIP_PREVIEW: play_from(clip_in_); break;
     case H_CLIP_SAVE:
@@ -908,8 +920,23 @@ void LibraryWindow::paint_match() {
   auto res = js(st, "result");
   if (res == "Win") title += L" \u2014 Victory";
   if (res == "Lose") title += L" \u2014 Defeat";
-  cv_.text(title, {kPad, y, W - 420, y + 40}, 28, kText, 1, DWRITE_FONT_WEIGHT_BOLD);
-  cv_.text(when(e->s) + L" \u00b7 " + w(format_duration(e->s.duration_ms())), {kPad, y + 40, W - 420, y + 62}, 14, kMuted);
+  {
+    // Keep: protects the match from the storage cap and from compression.
+    const float right = W - kPad - 340 - 24;
+    const std::wstring kt = e->s.kept ? L"\u2605  Kept" : L"\u2606  Keep";
+    const float kw = cv_.text_width(kt, 13.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 30;
+    D2D1_RECT_F kb{right - kw, y + 6, right, y + 38};
+    const bool hov = hover_id_ == H_KEEP;
+    cv_.fill(kb, hov ? kPanel2 : kPanel, 1, 16);
+    cv_.stroke(kb, e->s.kept ? kGold : 0xFFFFFF, e->s.kept ? 0.8f : (hov ? 0.25f : 0.1f), 16);
+    cv_.text(kt, kb, 13.5f, e->s.kept ? kGold : kText, 1, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_CENTER);
+    cv_.hit(kb, H_KEEP);
+    cv_.text(title, {kPad, y, kb.left - 12, y + 40}, 28, kText, 1, DWRITE_FONT_WEIGHT_BOLD);
+  }
+  std::wstring sub = when(e->s) + L" \u00b7 " + w(format_duration(e->s.duration_ms()));
+  if (e->s.extra.contains("archive") && e->s.extra["archive"].contains("codec"))
+    sub += L" \u00b7 compressed to " + w(js(e->s.extra["archive"], "codec"));
+  cv_.text(sub, {kPad, y + 40, W - 420, y + 62}, 14, kMuted);
   y += 76;
 
   // Left column: video, controls + timeline, frames. Right column: stats, markers, actions.

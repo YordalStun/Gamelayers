@@ -29,6 +29,7 @@
 #include "ui/settings.h"
 #include "screenshots.h"
 #include "game_detect.h"
+#include "archive.h"
 #include "gl/games.h"
 #include "ui/overlay.h"
 #include "guard.h"
@@ -148,6 +149,7 @@ class App {
   ServerState server_;
   std::atomic<bool> server_checking_{false};
   SyncWorker sync_;
+  ArchiveWorker archive_;
   bool signing_in_ = false;
 };
 
@@ -203,6 +205,7 @@ int App::run(HINSTANCE inst, bool start_in_tray) {
   server_ = load_server_state();
   check_server();
   sync_.start(hwnd_, paths::recordings(cfg_));
+  archive_.start(hwnd_, cfg_);
 
   MSG msg;
   while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
@@ -211,6 +214,7 @@ int App::run(HINSTANCE inst, bool start_in_tray) {
   }
   if (rec_ && rec_->recording()) stop_recording("app closing");
   sync_.stop();
+  archive_.stop();
   while (finishing_ > 0) Sleep(100);  // let MP4 conversion finish
   Shell_NotifyIconW(NIM_DELETE, &nid_);
   return 0;
@@ -256,6 +260,12 @@ LRESULT App::handle(UINT m, WPARAM wp, LPARAM lp) {
       if (LOWORD(lp) == WM_RBUTTONUP || LOWORD(lp) == WM_CONTEXTMENU) tray_menu();
       return 0;
     case WM_MARKER: on_marker(reinterpret_cast<Marker*>(lp)); return 0;
+    case WM_ARCHIVE_NOTE: {
+      std::unique_ptr<std::wstring> t(reinterpret_cast<std::wstring*>(lp));
+      if (t) notify(L"Game Layers storage", *t);
+      library_.refresh();
+      return 0;
+    }
     case WM_FINISHED: {
       std::unique_ptr<Session> s(reinterpret_cast<Session*>(lp));
       if (s) {
@@ -267,6 +277,7 @@ LRESULT App::handle(UINT m, WPARAM wp, LPARAM lp) {
       library_.refresh();
       tray_update();
       sync_.wake();  // make and send the multi-cam copy
+      archive_.wake();  // over the storage cap now?
       return 0;
     }
     case WM_SERVER: {
@@ -437,6 +448,8 @@ void App::start_recording(const Found& f) {
   }
   current_ = f;
   game_proc_ = OpenProcess(SYNCHRONIZE, FALSE, f.pid);
+  archive_.set_in_game(true);  // never compress while you play
+  library_.stop_playback();
   if (f.game->id == "lol") {
     league_ = std::make_unique<LeagueAdapter>();
     Recorder* r = rec_.get();
@@ -456,6 +469,7 @@ void App::start_recording(const Found& f) {
 void App::stop_recording(const char* why) {
   if (!rec_) return;
   log_info("stopping recording: {}", why);
+  archive_.set_in_game(false);
   if (league_) league_->stop();
   league_.reset();
   if (game_proc_) CloseHandle(game_proc_);
@@ -558,6 +572,8 @@ void App::update_status() {
   } else if (finishing_ > 0) st.recording = L"Saving recording\u2026";
   else if (paused_) st.recording = L"Auto-recording paused";
   else st.recording = L"Watching for games";
+  if (!(rec_ && rec_->recording()))
+    if (auto a = archive_.status(); !a.empty()) st.recording += L" \u00b7 " + widen(a);
   st.server = widen(server_.summary());
   if (auto sy = sync_.status(); !sy.empty() && server_.configured) st.server += L" \u00b7 " + widen(sy);
   st.server_mismatch = server_.mismatch;
@@ -592,6 +608,7 @@ void App::apply_settings(const Config& c) {
     library_.set_recordings_dir(paths::recordings(cfg_).wstring());
     sync_.set_root(paths::recordings(cfg_));
   }
+  archive_.set_config(cfg_);
   log_info("settings saved");
 }
 

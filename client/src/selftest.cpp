@@ -13,6 +13,7 @@
 #include "gl/session.h"
 #include "gl/version.h"
 #include "hotkeys.h"
+#include "archive.h"
 #include "muxer.h"
 #include "paths.h"
 #include "recorder.h"
@@ -125,6 +126,12 @@ int run_selftest() {
       bool cut = cut_clip(dir / L"recording.mp4", dir / L"clip.mp4", 1000, 2500, false, &cerr);
       auto ci = cut ? probe(dir / L"clip.mp4") : std::nullopt;
       rep.check(cut && ci && ci->streams == 2, "clip cuts from the MP4 (video + full mix)" + (cerr.empty() ? "" : ": " + cerr));
+      // Overnight compression needs NVENC: a warning, not a failure, on PCs without it.
+      std::string aerr;
+      bool comp = compress_video(dir / L"recording.mp4", dir / L"compressed.mp4", "hevc", 30, {}, {}, &aerr);
+      auto cm = comp ? probe(dir / L"compressed.mp4") : std::nullopt;
+      rep.check(comp && cm && cm->streams == mp->streams && std::abs(cm->duration_ms - mp->duration_ms) < 500,
+                "overnight compression (HEVC NVENC)" + (aerr.empty() ? "" : ": " + aerr), false);
     }
   }
 
