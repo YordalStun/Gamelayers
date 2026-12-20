@@ -107,7 +107,9 @@ The app is one process with separate subsystems, each on its own thread(s), talk
 
 ### 3.2b Brand (decided)
 
-- Logo: **A4, play button built from layers**. Source mockup: `docs/mockups/brand.html`.
+- Logo: **A4, play button built from layers**. Shape from `docs/mockups/brand.html`; final colours, logo kit and animation in `docs/mockups/client.html`.
+- **Logo colours (decided):** outer layer cyan #22D3EE to violet #A855F7, inner layer pink #F472B6 to gold #F59E0B, on night #0D0B1C. The original blue and amber versions in `brand.html` are retired.
+- **Logo animation (decided):** full intro (2.3 s, then an idle glow), splash (0.6 s), recording (inner layer red, pulsing) and highlight (inner layer gold burst). Turned off when Windows animations are off.
 - App opens with a **short splash** (about 1 s), then the Library window.
 - Rate control: constant-quality (VBR with a target and cap) at the game's resolution, default 60 fps. Target bitrate set by the user (default chosen from resolution).
 - Software fallback (x264 or x265) only when no hardware encoder is available. It is CPU-heavy and shows a warning in the UI.
@@ -326,7 +328,7 @@ Peer-to-peer video was dropped: friends are often mid-game, and sending a 20 GB 
 
 ### 7.1 Style
 
-- **Minimal dark:** dark grey background, one accent colour, compact controls, flat panels.
+- **Dark with a brand gradient:** deep navy-violet background, cyan-to-violet gradient for primary buttons, the selected item and progress bars, pink and gold as secondary accents. Compact controls, flat panels. Status colours: green ok, gold warning, red error and recording. Matches `client.html`, `friend.html` and `admin.html`.
 - Win32/WinUI controls with a custom dark theme. Font: Segoe UI Variable.
 - Light theme is out of scope for v1.
 
