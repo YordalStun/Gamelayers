@@ -1,0 +1,299 @@
+# Game Layers: Design
+
+This document turns the features in `TODO.md` into a technical design. It is written so an AI or developer can start building from it. Items marked **Open** still need an answer.
+
+---
+
+## 1. Goals and constraints
+
+- **Lightweight:** under 30 MB installed, idle CPU under 1%, idle RAM under 80 MB, fast startup (under 1 s to tray).
+- **Native:** C++20, Win32 / WinUI, no bundled browser or heavy runtime.
+- **Non-blocking capture:** the recorder must never stall the game. All encoding and disk writes happen off the render path.
+- **Crash-safe:** recordings are written in segments, so a crash loses at most the last segment.
+
+---
+
+## 2. Architecture
+
+The app is one process with separate subsystems, each on its own thread(s), talking through typed message queues.
+
+```
+                  +-----------------------+
+                  |        UI (Win32)     |  settings, timeline, friends
+                  +----------+------------+
+                             | commands / state events
++-----------+   +-----------v------------+   +------------------+
+| Game      |-->|     Core controller    |<--| Friend sync      |
+| detector  |   | (state machine, queues)|   | client (network) |
++-----------+   +--+-----+-----+-----+---+   +------------------+
+                   |     |     |     |
+          +--------v-+ +-v---+ | +---v-----------+
+          | Capture  | |Audio| | | Marker engine |
+          | + encode | |5 trk| | | API / OCR /   |
+          +----+-----+ +--+--+ | | manual        |
+               |          |    | +-------+-------+
+               +----+-----+    |         |
+                    v          |         v
+              +-----+----------v--+  +---+-----------+
+              | Segment writer     |  | Sidecar index |
+              | (MP4/MKV segments) |  | (markers JSON)|
+              +---------+----------+  +---+-----------+
+                        |                 |
+              +---------v-----------------v---+
+              | Storage: recordings + archive |
+              +---------+---------------------+
+                        |
+              +---------v---------+
+              | Archive compressor|  (idle + schedule gated)
+              +-------------------+
+```
+
+### 2.1 Subsystems
+
+| Subsystem | Responsibility | Threads |
+|---|---|---|
+| **Core controller** | Owns the app state machine (Idle, Recording, Compressing, Syncing). Routes messages. | Main UI thread + one controller thread |
+| **Game detector** | Watches processes and windows, reports game start and stop, matches configured game list. | 1 low-priority poll thread (every 1 s) |
+| **Capture** | Captures the game window using WGC; falls back to DXGI duplication for window-less cases. Passes frames to the encoder. | 1 capture thread |
+| **Encoder** | Hardware encode (NVENC, AMF, QuickSync) via Media Foundation; software x264 fallback. | 1 encode thread |
+| **Audio** | Five WASAPI streams: mic (capture), Discord and game (per-process loopback), system (loopback minus those two), and the full mix. | 1 audio thread per stream |
+| **Segment writer** | Writes encoded video and audio tracks to rolling segment files, with a checkpoint every segment. | 1 I/O thread |
+| **Marker engine** | Receives markers from API adapters, OCR and manual input. Writes them to the sidecar index with a source tag. | 1 marker thread; OCR runs on a worker pool |
+| **Highlight keeper** | After a session, cuts clips around markers (default -30 s to +10 s) and records them as highlight entries. | Runs on the controller thread, after stop |
+| **Archive compressor** | Re-encodes old recordings into the chosen archive codec when idle and in the schedule window. Verifies output before deleting originals. | 1 background worker, paused on game start |
+| **Friend sync client** | Connects to the hosted server. Handles groups, presence and sync metadata. Streams shared tracks. | 1 network thread (async I/O) |
+
+---
+
+## 3. Recording pipeline
+
+### 3.1 Flow
+
+1. Detector sees a configured game process start.
+2. Controller moves to **Recording** and opens a new session folder.
+3. Capture attaches to the game window. Window-to-process matching uses the process ID.
+4. Encoder and audio streams start. Frames and samples are queued.
+5. Segment writer rolls to a new segment every **60 s** (default, configurable). Each segment is a complete, playable file.
+6. Game exits: capture stops, streams flush, the final segment is closed, the session is marked complete.
+7. Highlight keeper runs and the session is ready for timeline review.
+
+### 3.2 Capture details
+
+- Use **Windows Graphics Capture** for the game window (works with windowed, borderless and fullscreen).
+- If the game window changes size, the encoder reinitialises at the new resolution in a new segment. The default is "match the game's resolution".
+- Frame pacing: the capture callback writes into a fixed ring buffer of 4 frames. If the encoder falls behind, the oldest frame is dropped and the drop count is logged. This prevents stalls in the game.
+
+### 3.3 Audio layers
+
+Each session file contains these tracks, in this order:
+
+| Track | Source | How captured |
+|---|---|---|
+| 0 | Full mix | Loopback of the default render device |
+| 1 | Mic | Default capture device |
+| 2 | Discord | Per-process loopback (Discord PID tree) |
+| 3 | Game | Per-process loopback (game PID tree) |
+| 4 | Rest of system | Full mix minus tracks 2 and 3 (computed in software) |
+
+- Tracks are encoded separately as AAC (default 160 kb/s), and Opus is an option later.
+- Track 4 is derived, so the sum of tracks 1 to 4 approximates track 0 within a small tolerance. The tolerance is tested.
+
+---
+
+## 4. Markers and timeline
+
+### 4.1 Marker model
+
+```json
+{
+  "id": "m_0001",
+  "time_ms": 734210,
+  "source": "api | ocr | manual",
+  "label": "Kill",
+  "detail": { "game": "lol", "event": "ChampionKill" },
+  "color": "#E5484D"
+}
+```
+
+- Colours by source (default, user-changeable): API = blue, OCR = amber, manual = green.
+- Manual markers can be added from the app or by a global hotkey while in game.
+
+### 4.2 Sidecar file
+
+Each session has a `session.json` sidecar next to its segments. It contains:
+- session metadata (game, start time, end time, resolution, track layout),
+- the segment list (file name, start time, duration),
+- markers,
+- highlight entries (start and end times, source markers, kept or not).
+
+The sidecar is the only source of truth for markers. The UI reads and writes it through the controller, so concurrent writes are serialised.
+
+### 4.3 Timeline UI behaviour
+
+- Top: thumbnail strip with a scrub bar.
+- Below: a marker list, colour-coded by source, with filters.
+- Keys: left/right to step 5 s, `[` and `]` to jump marker to marker.
+- Scrubbing seeks by keyframe, then decodes to exact time.
+
+---
+
+## 5. Compress later (archive)
+
+### 5.1 Scheduling
+
+The compressor runs only when **all** of these are true:
+- the controller is not recording,
+- CPU load < 25% and GPU load < 25% (averaged over 10 s),
+- current local time is inside the user's schedule window.
+
+It pauses immediately if a game starts, and resumes when the conditions are met again. Progress is stored per file, so pausing never loses work.
+
+### 5.2 Process
+
+1. Pick the oldest recording that is past the retention period and not yet archived.
+2. Re-encode in the chosen codec (AV1, H.265, H.264, or H.266/VVC) at the user's quality setting, with the same track layout. All five audio tracks are copied, not re-encoded.
+3. Verify the archive: duration matches within 1 s, all tracks present, a decode of the first and last 10 s succeeds.
+4. Only if verification passes **and** the original is older than the retention period, delete the original. The sidecar is updated to point at the archive file.
+
+### 5.3 Storage cap
+
+- A total size cap is set by the user.
+- When the cap is reached, the system first compresses eligible old footage, then removes archived footage that is past retention, oldest first.
+- Highlights and sessions marked "keep" are never removed automatically.
+
+---
+
+## 6. Friend sync and multi-cam
+
+### 6.1 Groups
+
+- A group is created on the server and shared with an **invite code**.
+- The server stores membership, group settings, and presence (which game each member is in).
+- Accounts are required so the server can verify membership. **Open:** the auth method (email link, Discord login, or username and password).
+
+### 6.2 Same-game detection
+
+- Each client reports its current game (or none) to the server every 5 s.
+- The server emits a "same game" event when two or more members are in the same game.
+- Default behaviour: auto-share a session when the group is in the same game.
+
+### 6.3 Sharing
+
+- Each user picks which tracks are shared with the group (mic, game, Discord, system, and video).
+- Shared tracks are uploaded or streamed during the session.
+- **Open:** whether video and audio are relayed through the server or sent peer-to-peer, and how long shared media is kept on the server.
+
+### 6.4 Multi-cam alignment
+
+- Each client stamps its recording with a shared wall-clock reference, synced to the server (NTP-style, round-trip correction).
+- Alignment target: within 100 ms across members.
+- The multi-cam timeline has one main scrub bar. Each member's video is a panel, and switching panels keeps the same playhead time.
+
+### 6.5 Friend mic control
+
+- Each shared mic track is a separate channel in the local mixer.
+- Volume changes apply only to local playback, and never to the recording on another member's machine.
+
+---
+
+## 7. UI design
+
+### 7.1 Style
+
+- **Minimal dark:** dark grey background, one accent colour, compact controls, flat panels.
+- Win32/WinUI controls with a custom dark theme. Font: Segoe UI Variable.
+- Light theme is out of scope for v1.
+
+### 7.2 Main window (sketch)
+
+```
++--------------------------------------------------------------+
+| Game Layers                                    [ _ ] [ X ]   |
++------------+-------------------------------------------------+
+| Library    |  Session: League of Legends  12 Dec 21:14       |
+|  * Today   |  +-------------------------------------------+  |
+|  * Games   |  |            video preview                  |  |
+|  * Archive |  +-------------------------------------------+  |
+| Groups     |  [thumbnail scrub bar ----------o----------]    |
+|  * Crew    |  [ Layers: 0 Mix  1 Mic  2 Discord  3 Game 4 ]  |
+|            |  Markers:  [blue] 3:12 Kill  [amber] 7:40 Ace   |
+|  Settings  |            [green] 9:02 Manual                  |
++------------+-------------------------------------------------+
+| Recording: idle   Storage: 42 GB / 100 GB   Archive: 2 jobs  |
++--------------------------------------------------------------+
+```
+
+### 7.3 Multi-cam view (sketch)
+
+```
++--------------------------------------------------------------+
+| Multi-cam: LoL, Crew (3 members)                    [ Sync ] |
++----------------------------+---------------------------------+
+|  Main: Alex (POV)          |  Sam                            |
+|                            |                                 |
++----------------------------+----------------------+----------+
+|  Jamie                     |  Mic mix             |          |
+|                            |  Alex  [=====]       |          |
++----------------------------+  Sam   [===]         +          |
+| [thumb scrub bar, synced] o|  Jamie [=======]     |          |
++--------------------------------------------------------------+
+```
+
+### 7.4 Settings
+
+- General: start with Windows, hotkeys, theme.
+- Recording: quality (match game by default), segment length (60 s), game list.
+- Storage: recording folder, archive folder, size cap, retention period.
+- Archive: schedule window, idle thresholds, codec (AV1, H.265, H.264, H.266/VVC), quality.
+- Friends: groups, shared tracks, mic defaults.
+
+---
+
+## 8. Data layout on disk
+
+```
+%USERPROFILE%\Videos\GameLayers\
+  recordings\
+    2026-12-20_2114_lol\
+      seg_0001.mp4
+      seg_0002.mp4
+      session.json
+  archive\
+    2026-12-20_2114_lol.<codec>.mkv
+  highlights\
+    2026-12-20_2114_lol_ace_0730.mp4
+  config.json
+```
+
+- Segments are MP4 with multiple audio tracks; archive files use MKV for more codec options.
+- `config.json` stores user settings (per-game list, hotkeys, paths, caps, schedule).
+
+---
+
+## 9. Error handling
+
+- **Capture fails** (game blocks capture): show a notice, keep recording audio, and log the reason.
+- **Encoder fails:** fall back to software encoding for the next segment, and mark the session with the switch.
+- **Disk full:** pause recording with a warning, never silently drop data.
+- **Network drop (sync):** local recording continues. The client queues sync metadata and resends it on reconnect.
+- **Archive verification fails:** keep the original and mark the archive as failed.
+
+---
+
+## 10. Testing approach
+
+- **Linux here:** cross-compile with MinGW-w64 and run unit tests under Wine. Covers the state machine, marker model, sidecar read and write, schedule logic, storage cap maths, and sync message format.
+- **Windows PC:** capture, encoder, WASAPI per-process loopback, OCR, and game-API adapters. Each game adapter needs a recorded test fixture.
+- **Measured budgets:** idle CPU, recording CPU and RAM, and frame drops per minute, logged to a benchmark file.
+
+---
+
+## 11. Open questions
+
+1. **Auth method** for accounts: email link, Discord login, or username and password?
+2. **Server media path:** relay video and audio through the server, or peer-to-peer?
+3. **Shared media retention:** how long the server keeps shared tracks, and whether members can download them.
+4. **Valorant:** confirm OCR-only, since no public event API is available.
+5. **Test hardware:** which GPU vendors are available for encoder testing?
+6. **OCR language and region:** English only, and should the user define the screen region to read?
+7. **Discord process:** Discord's own audio must be captured per process. Is the desktop app the only target, or should the browser version also work?

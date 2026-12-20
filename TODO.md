@@ -134,12 +134,25 @@ The user picks the archive codec in settings:
 - Hotkeys: manual marker, start/stop recording, open timeline.
 - Storage: choose a recording folder and an archive folder; show free space.
 - Low-resource mode: lower frame rate or resolution when the PC is busy.
-- Dark and light theme.
+- Minimal dark UI theme (light theme later).
 
 ---
 
+## Decisions (from Q&A)
+
+- **Default quality:** match the game's output resolution.
+- **Capture target:** the game window/process, not whole monitors. Supports windowed, borderless and fullscreen.
+- **Recording while idle in game:** record everything (no pausing for menus).
+- **Storage:** user sets a total size cap; when full, oldest footage is compressed or removed.
+- **Originals after compression:** deleted only after the archive is verified **and** older than the user's retention period.
+- **Retention period:** user-configurable.
+- **Timeline default:** marker list plus a scrub bar with thumbnails.
+- **Game APIs (first wave):** League of Legends (live client data), Valorant (no public API, so OCR/manual), Counter-Strike 2 (Game State Integration).
+- **Friend groups:** auto-share a session when group members are in the same game.
+
 ## Open questions
 
-- **4.5:** how long shared media is kept, and whether downloads are allowed.
+- **4.5:** how long shared media is kept on the server, and whether downloads are allowed.
 - **4.6:** whether video and audio go through the server or peer-to-peer.
-- **Testing:** which Windows hardware (GPU vendor) will be used for encoder testing.
+- **Testing:** which GPU vendor to test encoders on.
+- **Valorant:** confirm OCR-only is acceptable, since it has no public event API.
