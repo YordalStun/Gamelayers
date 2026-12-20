@@ -396,7 +396,7 @@ Peer-to-peer video was dropped: friends are often mid-game, and sending a 20 GB 
 | Disk | 100 GB total. Windows IoT takes about 25 GB, and a 10% headroom is kept free. About 60 GB is usable for media. | Global media cap of **55 GB**. Oldest footage is removed first when the cap is reached. |
 | RAM | Windows idle uses about 0.8 to 1 GB, leaving about 1 GB. | Server process target under **400 MB**. Media is read from disk in streams, never loaded whole. |
 | CPU | 2 vCPU. The server never encodes or transcodes video. | Only auth, presence, metadata and file I/O. |
-| Bandwidth | Depends on the VPS plan. Estimated 150 to 200 GB a month per group. | Show a bandwidth meter in the admin view. Limit uploads when near the plan limit. |
+| Bandwidth | **Unlimited** (confirmed by owner). Estimated 150 to 200 GB a month per group, which is no problem on this plan. | No bandwidth limit needed. Keep a monthly traffic counter in the admin view for information only. |
 
 **What fits**
 - One group of 4 at 720p with 7-day retention needs about 30 to 35 GB. That fits well.
@@ -408,9 +408,9 @@ Peer-to-peer video was dropped: friends are often mid-game, and sending a 20 GB 
 - Use **HTTPS** with a Let's Encrypt certificate. Store the certificate on disk, not in code.
 - Cap concurrent connections (for example 50), and reject new uploads when the disk is nearly full.
 - Keep Windows Update reboots out of the group's play hours. Schedule them at night.
-- Alert the owner when disk free space drops below 10 GB, or when bandwidth nears the plan limit.
+- Alert the owner when disk free space drops below 10 GB.
 
-**Open:** confirm the VPS bandwidth allowance and whether the Windows IoT Enterprise licence is already included with the VPS.
+**Confirmed by owner:** bandwidth is unlimited, and the Windows IoT Enterprise licence is already owned. No licence or bandwidth cost is in the plan.
 
 ## 9. Error handling
 
