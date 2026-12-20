@@ -444,11 +444,13 @@ Passwords alone are not enough for an admin panel on the open internet. Every co
 - Both the admin panel and the friend API require a valid certificate. A password is needed as well for user accounts.
 - Connections without a certificate are refused and logged.
 - After 5 failed attempts, the source is locked out for 15 minutes.
-- Optional: the admin panel accepts connections only from the owner's home IP.
+- **No home-IP lock** (most home connections have no static IP). The admin panel uses certificate only.
+- **Friend certificates** are stored in the **Windows certificate store**, protected by the friend's Windows login.
+- **Extra security (owner is open to it, not yet decided):** a second factor on the admin panel, such as a one-time code from a phone app, or a VPN into the VPS.
 - Certificate lifetime: **2 years** for the admin, **1 year** for friends. Renewal is done from the panel.
 - Lost or stolen devices are revoked from the panel.
 
-**Open:** where the friend's certificate file is kept on their PC, and whether it is protected by a PIN or by Windows.
+**Open:** whether to add a second factor for the admin panel (one-time code or VPN). Owner is open to it.
 
 **Mockup:** `docs/mockups/admin.html` (Security tab, and Users &amp; groups for issuing certificates).
 
