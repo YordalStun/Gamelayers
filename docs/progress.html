@@ -42,9 +42,9 @@ code{background:var(--p2);padding:1px 6px;border-radius:6px;font-size:14px;overf
     <path d="M35.4 37.8 L53.1 48 L35.4 58.2 Z" fill="url(#i)" stroke="url(#i)" stroke-width="3" stroke-linejoin="round"/>
   </svg>
   <div>
-    <h1>League recording is built; it now needs a real game test</h1>
-    <p class="lead">The Windows app and the friend server both build on GitHub from the same commit, so they always share a build number. Nothing has run on a PC with a GPU yet: that is the next step, using the checklist in <code>docs/TESTING.md</code>.</p>
-    <span class="badge" id="build">Latest: 0.1.0 · Build 34</span>
+    <h1>League recording and the friend server are built; next is a real game test</h1>
+    <p class="lead">The Windows app and the friend server both build on GitHub from the same commit, so they always share a build number. On a Windows test machine with no GPU, the self-test records and converts video, and the client signs in and uploads to a real server. Capture and NVENC still need your RTX PC and a League match: use the checklist in <code>docs/TESTING.md</code>.</p>
+    <span class="badge" id="build">Latest: 0.1.0 · Build 40</span>
   </div>
 </header>
 
@@ -71,7 +71,8 @@ const parts=[
  ["League markers","done","Kills, multikills, first blood, aces, objectives, steals, deaths and the result, from the local Live Client Data API."],
  ["Marker hotkey + badge","done","Ctrl+Alt+M marks a moment. A pill at the top of the screen and a chime confirm it. Highlights are 30 s before to 10 s after."],
  ["Tray, splash, Library","done","Tray icon states, the logo splash and a Library listing past sessions with their markers."],
- ["Client ↔ server","part","Setup-file import and the build check work. Login, presence and uploads are next."],
+ ["Client ↔ server","ok","Setup-file import, sign-in with a forced password change, presence, the build check and resumable chunked upload. Checked end to end on a Windows runner against a real server."],
+ ["720p multi-cam copy","done","Made after each game (never during one) with the full-mix audio, then uploaded in the background. Pauses as soon as a new match starts."],
  ["Clip editor, settings window, archive","todo","Later milestones."]
 ];
 document.getElementById('parts').innerHTML=parts.map(([t,s,d])=>`<div class="card"><h3>${t}<span class="st ${s=='ok'?'done':s}">${s==='ok'?'Built and tested':s==='done'?'Built, not yet tested on a GPU':s==='part'?'In progress':'Not started'}</span></h3><p>${d}</p></div>`).join('');
