@@ -35,7 +35,7 @@ constexpr UINT WM_SHOW_LIBRARY = WM_APP + 4;
 constexpr UINT WM_SERVER = WM_APP + 5;     // lParam: ServerState* (owned by receiver)
 enum { HK_MARKER = 1, HK_TOGGLE, HK_LIBRARY };
 enum { MENU_LIBRARY = 100, MENU_MARK, MENU_PAUSE, MENU_RECORDINGS, MENU_ABOUT, MENU_IMPORT, MENU_SIGNIN, MENU_QUIT };
-constexpr UINT_PTR TIMER_DETECT = 1, TIMER_STATUS = 2, TIMER_SERVER = 3;
+constexpr UINT_PTR TIMER_DETECT = 1, TIMER_STATUS = 2, TIMER_SERVER = 3, TIMER_AFTER_SPLASH = 4;
 
 struct Found {
   const GameEntry* game = nullptr;
@@ -82,7 +82,7 @@ DWORD find_pid(const std::string& exe) {
 
 class App {
  public:
-  int run(HINSTANCE inst);
+  int run(HINSTANCE inst, bool start_in_tray);
 
  private:
   static LRESULT CALLBACK proc(HWND, UINT, WPARAM, LPARAM);
@@ -126,7 +126,7 @@ class App {
   bool signing_in_ = false;
 };
 
-int App::run(HINSTANCE inst) {
+int App::run(HINSTANCE inst, bool start_in_tray) {
   inst_ = inst;
   const fs::path cfg_path = paths::config_file();
   cfg_ = load_config(cfg_path);
@@ -145,6 +145,9 @@ int App::run(HINSTANCE inst) {
   hwnd_ = CreateWindowExW(WS_EX_TOOLWINDOW, L"GameLayersMain", L"Game Layers", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, inst, this);
 
   ui::show_splash(inst, L"Version " + build_text_);
+  // Started by hand: open the Library once the splash is done. Started with
+  // Windows (--tray): stay quietly in the tray.
+  if (!start_in_tray) SetTimer(hwnd_, TIMER_AFTER_SPLASH, 1900, nullptr);
   badge_.init(inst);
   library_.create(inst, paths::recordings(cfg_).wstring(), widen(version_full()));
   tray_add();
@@ -197,6 +200,12 @@ LRESULT App::handle(UINT m, WPARAM wp, LPARAM lp) {
       if (wp == TIMER_DETECT) detect();
       if (wp == TIMER_STATUS) update_status();
       if (wp == TIMER_SERVER) check_server();
+      if (wp == TIMER_AFTER_SPLASH) {
+        KillTimer(hwnd_, TIMER_AFTER_SPLASH);
+        library_.show();
+        notify(L"Game Layers is running",
+               L"It records League automatically and stays in the tray (next to the clock) when you close this window.");
+      }
       return 0;
     case WM_HOTKEY:
       if (wp == HK_MARKER) add_manual_marker();
@@ -535,7 +544,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
   using namespace gl;
   int argc = 0;
   wchar_t** argv = CommandLineToArgvW(GetCommandLineW(), &argc);
-  bool selftest = false;
+  bool selftest = false, tray = false;
   for (int i = 1; i < argc; ++i) {
     std::wstring a = argv[i];
     if (a == L"--version" || a == L"-v") {
@@ -544,6 +553,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
       return 0;
     }
     if (a == L"--selftest") selftest = true;
+    if (a == L"--tray") tray = true;
     if (a == L"--server-test" && i + 2 < argc) {
       attach_console();
       CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
@@ -574,7 +584,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     return 0;
   }
   static App app;  // static: worker threads may outlive run() briefly
-  int rc = app.run(inst);
+  int rc = app.run(inst, tray);
   log_info("Game Layers exiting");
   Log::shutdown();
   if (mutex) CloseHandle(mutex);

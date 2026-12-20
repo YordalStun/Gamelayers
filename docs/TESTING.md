@@ -37,7 +37,9 @@ On your RTX PC every line should say `PASS`. The two lines worth checking:
 Double-click `GameLayers.exe`.
 
 - [ ] The splash screen shows the logo animation and `Version 0.1.0 · Build N`
-- [ ] A tray icon appears (the logo tile). Hover over it: the tooltip shows the build
+- [ ] After the splash, the Library window opens with a "Game Layers is running" notification
+- [ ] A tray icon appears (the logo tile). On Windows 11 it may be hidden under the **^** arrow next to the clock. Hover over it: the tooltip shows the build
+- [ ] Closing the Library keeps the app running in the tray. Quit it from the tray menu
 - [ ] Right-click the tray icon: the menu opens, and **About** shows the build and FFmpeg
 - [ ] Double-click the tray icon: the Library opens with the build in its title
 
