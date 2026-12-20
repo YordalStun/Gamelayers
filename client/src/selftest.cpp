@@ -3,6 +3,7 @@
 #include "selftest.h"
 #include <windows.h>
 #include <cmath>
+#include <format>
 #include <fstream>
 #include <vector>
 #include "audio_capture.h"
@@ -22,6 +23,7 @@
 #include <nlohmann/json.hpp>
 #include "ui/gfx.h"
 #include "video_encoder.h"
+#include "ui/player.h"
 
 namespace gl {
 namespace {
@@ -89,6 +91,50 @@ bool write_test_mkv(const fs::path& mkv, Report& rep, bool* had_video) {
   if (*had_video) venc.flush([&](AVPacket* p) { mux.write(0, p, venc.ctx()->time_base); });
   a.flush();
   b.flush();
+  mux.close();
+  return true;
+}
+
+// One track per frequency (0 = silence), plus video when an encoder works: the
+// tracks are told apart by their tone, the way the player has to tell them apart.
+bool write_tone_mkv(const fs::path& mkv, const std::vector<float>& freqs) {
+  GpuDevice gpu;
+  VideoEncoder venc;
+  bool video = false;
+  if (gpu.create()) {
+    VideoSettings vs;
+    vs.width = 320;
+    vs.height = 180;
+    vs.fps = 30;
+    vs.kbps = 1000;
+    vs.encoder = "auto";
+    std::string err;
+    video = venc.open(&gpu, vs, &err);
+  }
+  Muxer mux;
+  std::vector<std::unique_ptr<AudioTrackEncoder>> enc;
+  std::vector<MuxStream> streams;
+  if (video) streams.push_back({venc.ctx(), "Video"});
+  const int base = video ? 1 : 0;
+  for (size_t t = 0; t < freqs.size(); ++t) {
+    enc.push_back(std::make_unique<AudioTrackEncoder>());
+    const int si = base + (int)t;
+    if (!enc.back()->open(160, [&mux, si](AVPacket* p) { mux.write(si, p, {1, kAudioRate}); })) return false;
+    streams.push_back({enc.back()->ctx(), "Track " + std::to_string(t + 1)});
+  }
+  std::string err;
+  if (!mux.open(mkv, streams, &err)) return false;
+  std::vector<float> chunk(480 * 2);
+  for (int i = 0; i < 200; ++i) {  // 2 s in 10 ms chunks
+    for (size_t t = 0; t < freqs.size(); ++t) {
+      for (int k = 0; k < 480; ++k)
+        chunk[k * 2] = chunk[k * 2 + 1] = freqs[t] > 0 ? 0.3f * std::sin(6.2831853f * freqs[t] * (i * 480 + k) / kAudioRate) : 0.f;
+      enc[t]->write(chunk.data(), 480, (int64_t)i * 480);
+    }
+    if (video && i % 3 == 0) venc.encode(i / 3, [&](AVPacket* p) { mux.write(0, p, venc.ctx()->time_base); });
+  }
+  if (video) venc.flush([&](AVPacket* p) { mux.write(0, p, venc.ctx()->time_base); });
+  for (auto& e : enc) e->flush();
   mux.close();
   return true;
 }
@@ -193,6 +239,35 @@ int run_selftest() {
   // Machine capabilities: informative only (CI has no GPU, sound card or display session).
   rep.check(WindowCapture::supported(), "Windows.Graphics.Capture available", false);
   rep.check(process_loopback_supported(), "per-app audio capture available (Windows 10 2004+)", false);
+
+  // The built-in player picks audio tracks by their place in the file: a silent
+  // Full mix and swapped Mic / Game tracks came from trusting Windows' numbering.
+  if (ui::media_foundation_ready()) {
+    const std::vector<float> tones = {0, 300, 1200, 600, 2400};
+    const fs::path tdir = fs::temp_directory_path() / L"GameLayersTones";
+    fs::create_directories(tdir, ec);
+    std::string terr;
+    if (write_tone_mkv(tdir / L"tones.mkv", tones) && remux_to_mp4(tdir / L"tones.mkv", tdir / L"tones.mp4", &terr)) {
+      bool all = true, read_any = false;
+      std::string order, got;
+      for (int k = 0; k < (int)tones.size(); ++k) {
+        double rms = 0, hz = 0;
+        if (!ui::windows_hears(tdir / L"tones.mp4", k, &rms, &hz, &order)) { all = false; got += " ?"; continue; }
+        read_any = true;
+        const bool right = tones[k] == 0 ? rms < 0.01 : (rms > 0.05 && std::abs(hz - tones[k]) < tones[k] * 0.1);
+        all &= right;
+        got += std::format(" {}={}", k + 1, tones[k] == 0 ? std::string(rms < 0.01 ? "silent" : "NOT silent") : std::to_string((int)hz) + "Hz");
+      }
+      rep.line("Windows stream order for the audio tracks: " + order);
+      if (read_any) rep.check(all, "player plays each audio track by its place in the file:" + got);
+      else rep.check(false, "Media Foundation reads the test file", false);
+    } else {
+      rep.check(false, "audio track test file" + (terr.empty() ? "" : ": " + terr), false);
+    }
+    fs::remove_all(tdir, ec);
+  } else {
+    rep.check(false, "Media Foundation available", false);
+  }
 
   fs::remove_all(dir, ec);
   rep.line(rep.failed ? std::to_string(rep.failed) + " check(s) failed" : "All required checks passed");

@@ -2,10 +2,23 @@
 #include <windows.h>
 #include <cstdint>
 #include <filesystem>
+#include <string>
+#include <vector>
 
 struct IMFPMediaPlayer;
+struct IMFMediaSource;
 
 namespace gl::ui {
+
+// The audio streams of a media source, as stream indices, in the order the
+// tracks are stored in the file (Full mix, Mic, ...). Windows numbers streams
+// its own way, so a track must be found by its track ID, not its position.
+std::vector<unsigned long> audio_stream_order(IMFMediaSource* src);
+IMFMediaSource* open_media_source(const std::wstring& file);  // nullptr if Windows can't open it
+bool media_foundation_ready();
+// Self-test: what Windows plays for audio track k (counted the player's way):
+// loudness and pitch of the first second. `order` gets Windows' stream numbers.
+bool windows_hears(const std::filesystem::path& file, int k, double* rms, double* hz, std::string* order);
 
 // Plays a recording inside the Library (Windows Media Foundation, so it uses
 // the GPU's video decoder). Plays the first audio track, the full mix.

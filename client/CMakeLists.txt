@@ -50,7 +50,7 @@ target_link_options(GameLayers PRIVATE -municode)
 target_link_libraries(GameLayers PRIVATE gl_common gl_ffmpeg
   d3d11 dxgi d2d1 dwrite windowscodecs runtimeobject
   mmdevapi ole32 oleaut32 uuid avrt ksuser winmm
-  winhttp version psapi mfplat mfplay mfuuid propsys crypt32 comctl32 comdlg32 uxtheme dwmapi shcore shell32 user32 gdi32 advapi32)
+  winhttp version psapi mfplat mfplay mfreadwrite mfuuid propsys crypt32 comctl32 comdlg32 uxtheme dwmapi shcore shell32 user32 gdi32 advapi32)
 
 # FFmpeg DLLs next to the exe, so it runs straight from the build folder.
 add_custom_command(TARGET GameLayers POST_BUILD
