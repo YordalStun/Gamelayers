@@ -90,8 +90,11 @@ jobs:
           path: client
       - name: Unit and server tests
         shell: pwsh
-        run: ./tests/gl_tests.exe
+        run: |
+          ./tests/gl_tests.exe
+          if ($LASTEXITCODE -ne 0) { throw ("tests failed with exit code {0} (0x{0:X8})" -f $LASTEXITCODE) }
       - name: Server starts and reports its build
+        if: success() || failure()
         shell: pwsh
         run: |
           ./server/gl_server.exe --version
@@ -100,6 +103,7 @@ jobs:
           ./server/gl_server.exe --data "$env:RUNNER_TEMP\gls" --add-user sam --group Crew --role owner
           ./server/gl_server.exe --data "$env:RUNNER_TEMP\gls" --status
       - name: Client self-test (no GPU on CI)
+        if: success() || failure()
         shell: pwsh
         run: |
           if (Test-Path ./client/GameLayers.exe) {

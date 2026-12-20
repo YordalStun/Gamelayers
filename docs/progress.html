@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Game Layers build progress</title>
+<meta name="claude:search" content="Progress report for the Game Layers game recorder: what is built in the Windows client and friend server, the current build number, and what to test next. A dark status page with a logo, a build badge and a checklist of parts with their state.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0d0b1c;--p:#15122b;--p2:#1c1836;--ink:#eceaf6;--mut:#9c97b8;--cy:#22d3ee;--vi:#a855f7;--pk:#f472b6;--au:#f59e0b;--ok:#22c55e}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+main{max-width:1100px;margin:0 auto;padding:28px 18px 60px}
+header{display:grid;grid-template-columns:auto minmax(0,1fr);gap:22px;align-items:center;padding:28px;border-radius:22px;background:linear-gradient(135deg,#1c1836,#0d0b1c);border:1px solid #ffffff14}
+h1{font:700 clamp(30px,5vw,46px)/1.05 Sora,sans-serif;margin:0}
+h2{font:700 22px/1.2 Sora,sans-serif;margin:38px 0 12px}
+.lead{color:var(--mut);margin:8px 0 0;max-width:62ch}
+.badge{display:inline-flex;gap:8px;align-items:center;margin-top:14px;padding:6px 14px;border-radius:99px;background:#22d3ee1a;border:1px solid #22d3ee55;font-weight:600}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:14px}
+.card{background:var(--p);border:1px solid #ffffff12;border-radius:16px;padding:18px}
+.card h3{margin:0 0 6px;font:600 17px/1.3 Inter,sans-serif;display:flex;gap:10px;align-items:center}
+.card p{margin:0;color:var(--mut);font-size:15px}
+.st{font-size:13px;padding:2px 10px;border-radius:99px;margin-left:auto;white-space:nowrap}
+.done{background:#22c55e22;color:#86efac}.part{background:#f59e0b22;color:#fcd34d}.todo{background:#ffffff14;color:var(--mut)}
+ol{padding-left:22px}li{margin:6px 0}
+code{background:var(--p2);padding:1px 6px;border-radius:6px;font-size:14px;overflow-wrap:anywhere}
+.small{color:var(--mut);font-size:14px}
+@media(max-width:560px){header{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <svg width="96" height="96" viewBox="0 0 96 96" aria-label="Game Layers logo">
+    <defs>
+      <linearGradient id="o" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#22d3ee"/><stop offset="1" stop-color="#a855f7"/></linearGradient>
+      <linearGradient id="i" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f472b6"/><stop offset="1" stop-color="#f59e0b"/></linearGradient>
+    </defs>
+    <path d="M24 18 L76 48 L24 78 Z" fill="url(#o)" stroke="url(#o)" stroke-width="6" stroke-linejoin="round"/>
+    <path d="M30.2 28.8 L63.5 48 L30.2 67.2 Z" fill="#0b0a1a" opacity=".45" stroke="#0b0a1a" stroke-opacity=".45" stroke-width="4" stroke-linejoin="round"/>
+    <path d="M35.4 37.8 L53.1 48 L35.4 58.2 Z" fill="url(#i)" stroke="url(#i)" stroke-width="3" stroke-linejoin="round"/>
+  </svg>
+  <div>
+    <h1>League recording is built; it now needs a real game test</h1>
+    <p class="lead">The Windows app and the friend server both build on GitHub from the same commit, so they always share a build number. Nothing has run on a PC with a GPU yet: that is the next step, using the checklist in <code>docs/TESTING.md</code>.</p>
+    <span class="badge" id="build">Latest: 0.1.0 · Build 34</span>
+  </div>
+</header>
+
+<h2>What is built</h2>
+<div class="grid" id="parts"></div>
+
+<h2>Getting the exe</h2>
+<ol>
+  <li>On GitHub, open <b>Actions</b>, then the newest <b>Build</b> run on branch <code>claude/hopeful-galileo-z2ffu9</code>.</li>
+  <li>Download <b>GameLayers-0.1.0-buildN-win64</b> (the app) and <b>GameLayersServer-0.1.0-buildN-win64</b> (the server). The N is the same on both.</li>
+  <li>Unzip the app, run <code>GameLayers.exe --selftest</code>, then start it and play a League match.</li>
+</ol>
+<p class="small">Updated by Claude while you were asleep. Build numbers count commits, so a later build is always a higher number.</p>
+</main>
+<script>
+{
+const parts=[
+ ["Build numbers everywhere","ok","Splash, tray tooltip, Library title, About, exe file properties, server replies (X-GL-Build) and every download name."],
+ ["GitHub builds the exe","ok","Cross-compiles on Linux, then runs the tests, a server start-up and the client self-test on a real Windows runner."],
+ ["Friend server","ok","Windows and Linux. Groups of 5, 9 GB weekly caps, invite codes, device certificates, TOTP admin login, resumable uploads, 7-day retention."],
+ ["Window capture + NVENC","done","Captures the League window on the GPU and encodes with NVENC (H.264, HEVC or AV1). The Windows 11 border is hidden. Falls back to Media Foundation."],
+ ["One MKV, then MP4","done","Flushed every 2 s. A new part is started only on a resolution change. Converted to MP4 and checked before the MKV is deleted. Crashes are recovered at the next start."],
+ ["Five audio tracks","done","Full mix, mic, Discord, game, rest of system. All on one clock and padded with silence so they stay in sync."],
+ ["League markers","done","Kills, multikills, first blood, aces, objectives, steals, deaths and the result, from the local Live Client Data API."],
+ ["Marker hotkey + badge","done","Ctrl+Alt+M marks a moment. A pill at the top of the screen and a chime confirm it. Highlights are 30 s before to 10 s after."],
+ ["Tray, splash, Library","done","Tray icon states, the logo splash and a Library listing past sessions with their markers."],
+ ["Client ↔ server","part","Setup-file import and the build check work. Login, presence and uploads are next."],
+ ["Clip editor, settings window, archive","todo","Later milestones."]
+];
+document.getElementById('parts').innerHTML=parts.map(([t,s,d])=>`<div class="card"><h3>${t}<span class="st ${s=='ok'?'done':s}">${s==='ok'?'Built and tested':s==='done'?'Built, not yet tested on a GPU':s==='part'?'In progress':'Not started'}</span></h3><p>${d}</p></div>`).join('');
+}
+</script>
+</body>
+</html>
