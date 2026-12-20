@@ -7,6 +7,8 @@
 #include <tlhelp32.h>
 #include <atomic>
 #include <cstdio>
+#include <exception>
+#include <typeinfo>
 #include <format>
 #include <memory>
 #include <thread>
@@ -152,6 +154,7 @@ int App::run(HINSTANCE inst, bool start_in_tray) {
   badge_.init(inst);
   library_.create(inst, paths::recordings(cfg_).wstring(), widen(version_full()));
   tray_add();
+  log_info("tray icon added, Library ready");
 
   register_hotkey(hwnd_, HK_MARKER, cfg_.hotkey_marker);
   register_hotkey(hwnd_, HK_TOGGLE, cfg_.hotkey_toggle);
@@ -563,9 +566,29 @@ static LONG WINAPI on_crash(EXCEPTION_POINTERS* e) {
   return EXCEPTION_EXECUTE_HANDLER;
 }
 
+// std::terminate (an exception nobody caught, often in a worker thread):
+// record what it was before the runtime aborts with exit code 3.
+static void on_terminate() {
+  using namespace gl;
+  std::string what = "unknown";
+  if (auto ex = std::current_exception()) {
+    try { std::rethrow_exception(ex); }
+    catch (const std::exception& e) { what = std::string(typeid(e).name()) + ": " + e.what(); }
+    catch (...) { what = "non-standard exception"; }
+  } else {
+    what = "terminate without an exception (a joinable std::thread destroyed?)";
+  }
+  std::string msg = std::format("Game Layers {} stopped: uncaught {}\n", version_full(), what);
+  log_error("{}", msg);
+  atomic_write(paths::logs() / L"crash.log", msg);
+  Log::shutdown();
+  std::_Exit(3);
+}
+
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
   using namespace gl;
   SetUnhandledExceptionFilter(on_crash);
+  std::set_terminate(on_terminate);
   int argc = 0;
   wchar_t** argv = CommandLineToArgvW(GetCommandLineW(), &argc);
   bool selftest = false, tray = false;
