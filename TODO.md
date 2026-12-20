@@ -150,9 +150,13 @@ The user picks the archive codec in settings:
 - **Game APIs (first wave):** League of Legends (live client data), Valorant (no public API, so OCR/manual), Counter-Strike 2 (Game State Integration).
 - **Friend groups:** auto-share a session when group members are in the same game.
 
+- **Accounts:** username and password.
+- **Media path:** peer-to-peer with TURN relay fallback.
+- **Shared media:** kept 7 days; downloads only with owner consent.
+- **Marker detection:** game APIs where available, template matching for icons, manual markers. No OCR in v1.
+- **Game support:** game packs (data), updated without an app update.
+- **Test GPU:** NVIDIA (NVENC) first.
+
 ## Open questions
 
-- **4.5:** how long shared media is kept on the server, and whether downloads are allowed.
-- **4.6:** whether video and audio go through the server or peer-to-peer.
-- **Testing:** which GPU vendor to test encoders on.
-- **Valorant:** confirm OCR-only is acceptable, since it has no public event API.
+See the "Open" section of `DESIGN.md`, section 11.

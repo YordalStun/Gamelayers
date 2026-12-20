@@ -58,7 +58,8 @@ The app is one process with separate subsystems, each on its own thread(s), talk
 | **Encoder** | Hardware encode (NVENC, AMF, QuickSync) via Media Foundation; software x264 fallback. | 1 encode thread |
 | **Audio** | Five WASAPI streams: mic (capture), Discord and game (per-process loopback), system (loopback minus those two), and the full mix. | 1 audio thread per stream |
 | **Segment writer** | Writes encoded video and audio tracks to rolling segment files, with a checkpoint every segment. | 1 I/O thread |
-| **Marker engine** | Receives markers from API adapters, OCR and manual input. Writes them to the sidecar index with a source tag. | 1 marker thread; OCR runs on a worker pool |
+| **Marker engine** | Receives markers from game packs (API, template matching), and manual input. Writes them to the sidecar index with a source tag. | 1 marker thread; template matching runs on a worker pool |
+| **Game pack loader** | Loads per-game packs (data files plus recognition rules). Packs can be updated without a full app update. See 4.4. | Runs on the controller thread at startup and on update |
 | **Highlight keeper** | After a session, cuts clips around markers (default -30 s to +10 s) and records them as highlight entries. | Runs on the controller thread, after stop |
 | **Archive compressor** | Re-encodes old recordings into the chosen archive codec when idle and in the schedule window. Verifies output before deleting originals. | 1 background worker, paused on game start |
 | **Friend sync client** | Connects to the hosted server. Handles groups, presence and sync metadata. Streams shared tracks. | 1 network thread (async I/O) |
@@ -101,6 +102,39 @@ Each session file contains these tracks, in this order:
 ---
 
 ## 4. Markers and timeline
+
+### 4.0 Marker sources (decided)
+
+1. **Game API / events** where the game offers one (League of Legends live client data, Counter-Strike 2 Game State Integration).
+2. **Template matching** for icons and symbols (kill-feed icons, round markers, ace banners). Pixel-matching of cropped reference images, run on a fixed region of the screen.
+3. **Manual markers** (app button or in-game hotkey).
+
+- **No OCR in v1.** Text such as scores is not read. If needed later, it can be added as a separate pack rule type.
+- Valorant has no public API, so it uses template matching (through its game pack) plus manual markers.
+
+### 4.4 Game packs (decided)
+
+Each game is supported by a **game pack**, a versioned folder shipped as data:
+
+```
+packs/
+  valorant/
+    pack.json          // id, name, version, process names, window titles, min app version
+    regions.json       // screen regions as fractions of the frame, per resolution
+    templates/         // PNG icons to match (kill feed, banners)
+    rules.json         // what each template means, colour, threshold, cooldown
+  league-of-legends/
+    pack.json
+    api.json           // API adapter settings (endpoint, poll rate, event mapping)
+```
+
+- Packs are updated by download from the server. A new pack goes live without an app update.
+- A pack declares the minimum app version it needs. Older apps skip packs they cannot run.
+- Adding a game means adding a pack folder. No code change is needed for template-only games.
+- Each pack ships with a test clip and expected markers, used to check a pack before release.
+- The pack contract (file formats) is part of the design and must be versioned.
+
+**Open:** who makes packs (you only, or can users submit them), and how packs are signed to stop tampering.
 
 ### 4.1 Marker model
 
@@ -169,7 +203,7 @@ It pauses immediately if a game starts, and resumes when the conditions are met 
 
 - A group is created on the server and shared with an **invite code**.
 - The server stores membership, group settings, and presence (which game each member is in).
-- Accounts are required so the server can verify membership. **Open:** the auth method (email link, Discord login, or username and password).
+- Accounts use **username and password**. Passwords are stored as salted hashes (Argon2id). Sessions use short-lived tokens with refresh.
 
 ### 6.2 Same-game detection
 
@@ -180,8 +214,16 @@ It pauses immediately if a game starts, and resumes when the conditions are met 
 ### 6.3 Sharing
 
 - Each user picks which tracks are shared with the group (mic, game, Discord, system, and video).
-- Shared tracks are uploaded or streamed during the session.
-- **Open:** whether video and audio are relayed through the server or sent peer-to-peer, and how long shared media is kept on the server.
+- Shared tracks are streamed during the session.
+- **Shared media retention:** the server keeps shared tracks for **7 days**, then deletes them.
+- **Downloads:** group members can download a shared track only if the owner consents for that file.
+
+### 6.3a Media path (decided)
+
+- Peer-to-peer first, using **ICE** (STUN for address discovery, UDP hole punching). No manual port forwarding for most users.
+- If a direct connection fails (strict NAT, symmetric NAT), the server relays the traffic through **TURN**.
+- The server is used for signalling, presence, and relay only when needed.
+- Relay bandwidth is the main cost; the relay is a fallback, not the default.
 
 ### 6.4 Multi-cam alignment
 
@@ -288,12 +330,19 @@ It pauses immediately if a game starts, and resumes when the conditions are met 
 
 ---
 
-## 11. Open questions
+## 11. Decisions and open questions
 
-1. **Auth method** for accounts: email link, Discord login, or username and password?
-2. **Server media path:** relay video and audio through the server, or peer-to-peer?
-3. **Shared media retention:** how long the server keeps shared tracks, and whether members can download them.
-4. **Valorant:** confirm OCR-only, since no public event API is available.
-5. **Test hardware:** which GPU vendors are available for encoder testing?
-6. **OCR language and region:** English only, and should the user define the screen region to read?
-7. **Discord process:** Discord's own audio must be captured per process. Is the desktop app the only target, or should the browser version also work?
+### Decided
+- **Auth:** username and password.
+- **Media path:** peer-to-peer with TURN relay fallback.
+- **Shared media:** kept 7 days; downloads only with owner consent.
+- **Marker detection:** template matching for icons, plus game APIs where available. No OCR in v1.
+- **Game support:** game packs, updated separately from the app.
+- **Test GPU:** NVIDIA (NVENC) first.
+
+### Open
+1. **Pack authoring and signing:** only you can publish packs, or can users submit them? How are packs signed?
+2. **Discord browser version:** should Discord in a browser also be captured, or only the desktop app?
+3. **Template matching accuracy:** how many reference images and test clips per game are needed before a pack ships?
+4. **Multi-game overlap:** if two supported games run at once, which one is recorded?
+5. **Hosting:** where is the server hosted, and what is its budget for relay bandwidth?
