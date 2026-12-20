@@ -850,8 +850,17 @@ bool FriendServer::start(std::string* err) {
   impl_->http = std::make_unique<httplib::SSLServer>(cert.c_str(), key.c_str(), ca.c_str());
   if (!impl_->http->is_valid()) { if (err) *err = "TLS setup failed: check server.pem, server.key and ca.pem"; return false; }
   routes();
-  port_ = opt_.port == 0 ? impl_->http->bind_to_any_port(opt_.bind)
-                         : (impl_->http->bind_to_port(opt_.bind, opt_.port) ? opt_.port : -1);
+  auto try_bind = [&](const std::string& addr) {
+    return opt_.port == 0 ? impl_->http->bind_to_any_port(addr) : (impl_->http->bind_to_port(addr, opt_.port) ? opt_.port : -1);
+  };
+  port_ = try_bind(opt_.bind);
+  // "::" serves IPv6 and IPv4 together (clients that try IPv6 first don't
+  // wait for a timeout). A machine without IPv6 falls back to IPv4.
+  if (port_ <= 0 && opt_.bind == "::") {
+    impl_->http->stop();  // a failed bind leaves httplib's server "decommissioned"; this resets it
+    port_ = try_bind("0.0.0.0");
+    if (port_ > 0) log_info("no IPv6 here: listening on IPv4 only");
+  }
   if (port_ <= 0) { if (err) *err = std::format("cannot listen on {}:{}", opt_.bind, opt_.port); return false; }
   running_ = true;
   thread_ = std::thread([this] { impl_->http->listen_after_bind(); });

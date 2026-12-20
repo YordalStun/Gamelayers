@@ -19,7 +19,7 @@ constexpr int64_t GB = 1024LL * 1024 * 1024;
 // Sized for the decided target: one group of 5 friends on a 100 GB VPS.
 struct Options {
   fs::path data_dir;
-  std::string bind = "0.0.0.0";
+  std::string bind = "::";  // dual stack; "0.0.0.0" for IPv4 only
   int port = 8443;                         // 0 = pick a free port (tests)
   int pbkdf2_iterations = 210000;
   int64_t media_cap_bytes = 55 * GB;

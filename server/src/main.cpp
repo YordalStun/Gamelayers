@@ -24,7 +24,7 @@ static void usage() {
       "  gl_server --init --host friends.example.net [--host 203.0.113.7] [--port 8443]\n"
       "  gl_server --accept-admin            approve the admin panel that just connected\n\n"
       "Run:\n"
-      "  gl_server [--port 8443] [--bind 0.0.0.0]\n\n"
+      "  gl_server [--port 8443] [--bind ::]\n\n"
       "Manage (console):\n"
       "  gl_server --create-group NAME\n"
       "  gl_server --add-user NAME --group NAME [--role member|owner] [--cap-gb 9]\n"
@@ -67,7 +67,7 @@ int main(int argc, char** argv) {
   Options o;
   o.data_dir = val("--data", default_data_dir().string());
   o.port = std::stoi(val("--port", "8443"));
-  o.bind = val("--bind", "0.0.0.0");
+  o.bind = val("--bind", "::");  // IPv6 and IPv4 (falls back to IPv4 only)
   std::string err;
 
   if (has("--init")) {
