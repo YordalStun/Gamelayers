@@ -107,6 +107,8 @@ jobs:
         shell: pwsh
         run: |
           if (Test-Path ./client/GameLayers.exe) {
+            # Like a fresh PC: no MinGW/Git runtimes on PATH (they hid a missing DLL before).
+            $env:PATH = "$env:SystemRoot\system32;$env:SystemRoot;$env:SystemRoot\System32\Wbem"
             $p = Start-Process ./client/GameLayers.exe -ArgumentList "--selftest" -Wait -PassThru -NoNewWindow
             Get-Content "$env:LOCALAPPDATA\GameLayers\logs\selftest.log" -ErrorAction SilentlyContinue
             if ($p.ExitCode -ne 0) { throw "self-test failed with exit code $($p.ExitCode)" }
@@ -125,6 +127,7 @@ jobs:
           $pw = ($add | Select-String 'Temporary password: (\S+)').Matches[0].Groups[1].Value
           $srv = Start-Process ./server/gl_server.exe -ArgumentList "--data",$d,"--port","8443" -PassThru -NoNewWindow
           Start-Sleep -Seconds 3
+          $env:PATH = "$env:SystemRoot\system32;$env:SystemRoot;$env:SystemRoot\System32\Wbem"
           $p = Start-Process ./client/GameLayers.exe -ArgumentList "--server-test","$d\setup\sam.gl-cert",$pw -Wait -PassThru -NoNewWindow
           Get-Content "$env:LOCALAPPDATA\GameLayers\logs\server-test.log" -ErrorAction SilentlyContinue
           Stop-Process -Id $srv.Id -ErrorAction SilentlyContinue

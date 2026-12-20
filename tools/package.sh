@@ -15,6 +15,27 @@ mkdir -p "$OUT"
 echo "$STAMP" > "$OUT/BUILD.txt"
 echo "label=$LABEL" > "$OUT/label.env"
 
+# Every DLL a shipped .exe/.dll needs must be in the package or be part of
+# Windows itself. (CI machines have extra runtimes installed that users don't,
+# e.g. libwinpthread-1.dll from Git for Windows, so testing there can't catch this.)
+SYSTEM_DLLS="kernel32 user32 gdi32 advapi32 shell32 ole32 oleaut32 comctl32 comdlg32 crypt32 bcrypt ws2_32 \
+  msvcrt d2d1 d3d11 dxgi dwrite dwmapi uxtheme shcore winhttp winmm mmdevapi mfplat mf mfreadwrite \
+  secur32 ncrypt userenv version setupapi cfgmgr32 propsys windowscodecs avrt ksuser ntdll"
+check_deps() {
+  local dir="$1" bad=0
+  for f in "$dir"/*.exe "$dir"/*.dll; do
+    [ -f "$f" ] || continue
+    for dep in $(x86_64-w64-mingw32-objdump -p "$f" | awk '/DLL Name:/ {print $3}'); do
+      local low; low="$(echo "$dep" | tr 'A-Z' 'a-z')"
+      [[ "$low" == api-ms-win-* || "$low" == ext-ms-win-* ]] && continue
+      [ -f "$dir/$dep" ] && continue
+      echo " $SYSTEM_DLLS " | grep -q " ${low%.dll} " && continue
+      echo "ERROR: $(basename "$f") needs $dep, which is not in the package or part of Windows"; bad=1
+    done
+  done
+  return $bad
+}
+
 if [ "$PLATFORM" = "win64" ]; then
   if [ -f "$BUILD/client/GameLayers.exe" ]; then
     D="$OUT/GameLayers-$LABEL-win64"; rm -rf "$D"; mkdir -p "$D/licenses"
@@ -22,6 +43,7 @@ if [ "$PLATFORM" = "win64" ]; then
     cp "$ROOT"/third_party/ffmpeg-win64/bin/*.dll "$D/"
     cp "$ROOT/third_party/ffmpeg-win64/LICENSE-FFmpeg.txt" "$D/licenses/"
     echo "$STAMP" > "$D/BUILD.txt"
+    check_deps "$D"
     (cd "$OUT" && zip -qr "GameLayers-$LABEL-win64.zip" "GameLayers-$LABEL-win64")
   fi
   D="$OUT/GameLayersServer-$LABEL-win64"; rm -rf "$D"; mkdir -p "$D/licenses"
@@ -29,6 +51,7 @@ if [ "$PLATFORM" = "win64" ]; then
   cp "$ROOT/third_party/openssl-win64/LICENSE-OpenSSL.txt" "$D/licenses/"
   cp "$ROOT/docs/SERVER.md" "$D/README.md" 2>/dev/null || true
   echo "$STAMP" > "$D/BUILD.txt"
+  check_deps "$D"
   (cd "$OUT" && zip -qr "GameLayersServer-$LABEL-win64.zip" "GameLayersServer-$LABEL-win64")
   mkdir -p "$OUT/tests" && cp "$BUILD/tests/gl_tests.exe" "$OUT/tests/"
 else

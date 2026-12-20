@@ -14,7 +14,10 @@ WORK="${WORK:-$ROOT/build/ffmpeg-src}"
 JOBS="${JOBS:-$(nproc)}"
 CROSS="${CROSS:-x86_64-w64-mingw32}"
 
-if [ -f "$OUT/.stamp-$FFMPEG_VERSION" ]; then
+# Bump when the configure flags change, so cached builds are redone.
+RECIPE=3  # 3: Windows threads, winpthread linked in: no libwinpthread-1.dll needed
+STAMP="$OUT/.stamp-$FFMPEG_VERSION-r$RECIPE"
+if [ -f "$STAMP" ]; then
   echo "FFmpeg $FFMPEG_VERSION already built in $OUT"; exit 0
 fi
 
@@ -38,6 +41,7 @@ PKG_CONFIG_PATH="$NVPREFIX/lib/pkgconfig" ./configure \
   --disable-programs --disable-doc --disable-debug \
   --disable-autodetect --disable-network --disable-avdevice --disable-avfilter \
   --disable-everything --disable-x86asm \
+  --enable-w32threads --disable-pthreads \
   --enable-ffnvcodec --enable-nvenc \
   --enable-d3d11va --enable-mediafoundation \
   --enable-encoder=h264_nvenc,hevc_nvenc,av1_nvenc,h264_mf,hevc_mf,aac \
@@ -48,12 +52,14 @@ PKG_CONFIG_PATH="$NVPREFIX/lib/pkgconfig" ./configure \
   --enable-bsf=h264_mp4toannexb,hevc_mp4toannexb,aac_adtstoasc,extract_extradata,av1_frame_split \
   --enable-protocol=file \
   --enable-swscale --enable-swresample \
-  --extra-cflags="-O2" >"$WORK/configure.log" 2>&1 || { tail -40 "$WORK/configure.log"; exit 1; }
+  --extra-cflags="-O2" --extra-ldflags="-static-libgcc" --extra-libs="-Wl,-Bstatic -lwinpthread -Wl,-Bdynamic" >"$WORK/configure.log" 2>&1 || { tail -40 "$WORK/configure.log"; exit 1; }
 
+rm -rf "$OUT"
 make -j"$JOBS" >"$WORK/make.log" 2>&1 || { tail -40 "$WORK/make.log"; exit 1; }
 make install >/dev/null
 # Import libs land in bin/ for MinGW shared builds; keep them in lib/.
 mv "$OUT"/bin/*.lib "$OUT/lib/" 2>/dev/null || true
 cp COPYING.LGPLv2.1 "$OUT/LICENSE-FFmpeg.txt"
-touch "$OUT/.stamp-$FFMPEG_VERSION"
+rm -f "$OUT"/.stamp-*
+touch "$STAMP"
 echo "FFmpeg $FFMPEG_VERSION built:"; du -sh "$OUT"/bin/*.dll
