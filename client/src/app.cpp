@@ -28,6 +28,8 @@
 #include "ui/library.h"
 #include "ui/settings.h"
 #include "screenshots.h"
+#include "game_detect.h"
+#include "gl/games.h"
 #include "ui/overlay.h"
 #include "guard.h"
 
@@ -40,7 +42,7 @@ constexpr UINT WM_FINISHED = WM_APP + 3;   // lParam: Session* (owned by receive
 constexpr UINT WM_SHOW_LIBRARY = WM_APP + 4;
 constexpr UINT WM_SERVER = WM_APP + 5;     // lParam: ServerState* (owned by receiver)
 enum { HK_MARKER = 1, HK_TOGGLE, HK_LIBRARY };
-enum { MENU_LIBRARY = 100, MENU_MARK, MENU_PAUSE, MENU_RECORDINGS, MENU_ABOUT, MENU_IMPORT, MENU_SIGNIN, MENU_QUIT, MENU_SETTINGS };
+enum { MENU_LIBRARY = 100, MENU_MARK, MENU_PAUSE, MENU_RECORDINGS, MENU_ABOUT, MENU_IMPORT, MENU_SIGNIN, MENU_QUIT, MENU_SETTINGS, MENU_NEVER };
 constexpr UINT_PTR TIMER_DETECT = 1, TIMER_STATUS = 2, TIMER_SERVER = 3, TIMER_AFTER_SPLASH = 4;
 
 struct Found {
@@ -72,6 +74,14 @@ HWND main_window_of(DWORD pid) {
       },
       reinterpret_cast<LPARAM>(&ws));
   return ws.best;
+}
+
+bool find_pid_alive(DWORD pid) {
+  HANDLE p = OpenProcess(SYNCHRONIZE, FALSE, pid);
+  if (!p) return false;
+  const bool alive = WaitForSingleObject(p, 0) == WAIT_TIMEOUT;
+  CloseHandle(p);
+  return alive;
 }
 
 DWORD find_pid(const std::string& exe) {
@@ -111,6 +121,7 @@ class App {
   void apply_settings(const Config& c);
   void open_settings(int page = 0);
   void forget_server();
+  void never_record_current();
   void selftest_from_ui();
 
   HINSTANCE inst_ = nullptr;
@@ -131,6 +142,9 @@ class App {
   std::atomic<int> finishing_{0};
   bool paused_ = false;
   DWORD ignore_pid_ = 0;  // a game the user stopped by hand: don't restart until it exits
+  GameEntry other_;       // the game without a game pack being recorded (Found points here)
+  DWORD other_pid_ = 0;   // candidate seen on the last checks, and for how many
+  int other_seen_ = 0;
   ServerState server_;
   std::atomic<bool> server_checking_{false};
   SyncWorker sync_;
@@ -278,6 +292,7 @@ LRESULT App::handle(UINT m, WPARAM wp, LPARAM lp) {
           break;
         case MENU_ABOUT: about(); break;
         case MENU_SETTINGS: open_settings(); break;
+        case MENU_NEVER: never_record_current(); break;
         case MENU_IMPORT: import_setup(); break;
         case MENU_SIGNIN: sign_in(); break;
         case MENU_QUIT: DestroyWindow(hwnd_); break;
@@ -330,6 +345,8 @@ void App::tray_menu() {
   AppendMenuW(m, MF_STRING | (recording ? 0 : MF_GRAYED), MENU_MARK, (L"Add marker\t" + widen(cfg_.hotkey_marker)).c_str());
   AppendMenuW(m, MF_STRING, MENU_PAUSE,
               recording ? L"Stop this recording" : paused_ ? L"Resume auto-recording" : L"Pause auto-recording");
+  if (recording && current_.game == &other_)
+    AppendMenuW(m, MF_STRING, MENU_NEVER, (L"Never record " + widen(other_.name)).c_str());
   AppendMenuW(m, MF_STRING, MENU_RECORDINGS, L"Open recordings folder");
   AppendMenuW(m, MF_STRING, MENU_SETTINGS, L"Settings…");
   AppendMenuW(m, MF_STRING, MENU_IMPORT, L"Connect to a friend server\u2026");
@@ -363,10 +380,12 @@ void App::detect() {
     return;
   }
   if (paused_) return;
+  // A game the user stopped by hand records again from its next launch.
+  if (ignore_pid_ && !find_pid_alive(ignore_pid_)) ignore_pid_ = 0;
   for (const auto& g : cfg_.games) {
     if (!g.enabled || g.process.empty()) continue;
     DWORD pid = find_pid(g.process);
-    if (!pid) { ignore_pid_ = 0; continue; }  // game closed: the next launch records again
+    if (!pid) continue;
     if (pid == ignore_pid_) continue;
     HWND h = main_window_of(pid);
     if (!h || IsIconic(h)) continue;
@@ -376,6 +395,34 @@ void App::detect() {
     start_recording({&g, pid, h});
     return;
   }
+  // Any other game: full-screen, drawing in 3D, seen on 3 checks in a row
+  // (so alt-tabbing through a video or a loading screen doesn't count).
+  if (!cfg_.record_other_games) return;
+  auto og = foreground_game(cfg_);
+  if (!og || og->pid == ignore_pid_) {
+    other_pid_ = 0;
+    other_seen_ = 0;
+    return;
+  }
+  if (og->pid != other_pid_) {
+    other_pid_ = og->pid;
+    other_seen_ = 0;
+  }
+  if (++other_seen_ < 3) return;
+  other_ = GameEntry{games::slug(og->name), og->name, og->exe, true};
+  log_info("recording a game without a game pack: {} ({})", og->name, og->exe);
+  other_seen_ = 0;
+  start_recording({&other_, og->pid, og->hwnd});
+}
+
+void App::never_record_current() {
+  if (!rec_ || current_.game != &other_) return;
+  cfg_.ignored_processes.push_back(other_.process);
+  save_config(paths::config_file(), cfg_);
+  settings_.set_cfg(cfg_);
+  ignore_pid_ = current_.pid;
+  notify(L"Won't record " + widen(other_.name), L"You can allow it again in Settings \u203a Games.");
+  stop_recording("never record this game");
 }
 
 void App::start_recording(const Found& f) {

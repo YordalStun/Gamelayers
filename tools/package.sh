@@ -19,7 +19,7 @@ echo "label=$LABEL" > "$OUT/label.env"
 # Windows itself. (CI machines have extra runtimes installed that users don't,
 # e.g. libwinpthread-1.dll from Git for Windows, so testing there can't catch this.)
 SYSTEM_DLLS="kernel32 user32 gdi32 advapi32 shell32 ole32 oleaut32 comctl32 comdlg32 crypt32 bcrypt ws2_32 \
-  msvcrt d2d1 d3d11 dxgi dwrite dwmapi uxtheme shcore winhttp winmm mmdevapi mfplat mf mfreadwrite \
+  msvcrt d2d1 d3d11 dxgi dwrite dwmapi uxtheme shcore winhttp winmm mmdevapi mfplat mf mfreadwrite mfplay psapi \
   secur32 ncrypt userenv version setupapi cfgmgr32 propsys windowscodecs avrt ksuser ntdll"
 check_deps() {
   local dir="$1" bad=0

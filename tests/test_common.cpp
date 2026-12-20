@@ -1,6 +1,7 @@
 #include "testing.h"
 #include <filesystem>
 #include "gl/config.h"
+#include "gl/games.h"
 #include "gl/highlights.h"
 #include "gl/json_safe.h"
 #include "gl/schedule.h"
@@ -199,4 +200,19 @@ TEST("thumbs: big plays first, spread to fill, in order, inside the video") {
   CHECK(penta);
   CHECK(pick_thumb_times({}, 1000, 8).empty());
   CHECK(pick_thumb_times({}, 20'000, 4).size() == 4);
+}
+
+TEST("games: names for games without a game pack") {
+  CHECK(games::display_name("Deep Rock Galactic", "", "", "FSD-Win64-Shipping.exe") == "Deep Rock Galactic");
+  CHECK(games::display_name("", "", "", "DeepRock-Win64-Shipping.exe") == "DeepRock");
+  CHECK(games::display_name("BootstrapPackagedGame", "UnrealGame", "Hollow Knight", "x.exe") == "Hollow Knight");
+  CHECK(games::display_name("Unity Player", "", "Hollow Knight", "hollow_knight.exe") == "Hollow Knight");
+  CHECK(games::display_name("Celeste (64-bit)", "", "", "Celeste.exe") == "Celeste");
+  CHECK(games::display_name("", "", "", "") == "Game");
+  CHECK(games::slug("Deep Rock Galactic") == "deeprockgalactic");
+  CHECK(games::slug("!!!") == "game");
+  CHECK(games::is_never_a_game("Chrome.EXE"));
+  CHECK(games::is_never_a_game("LeagueClientUx.exe"));
+  CHECK(!games::is_never_a_game("League of Legends.exe"));
+  CHECK(!games::is_never_a_game("FSD-Win64-Shipping.exe"));
 }
