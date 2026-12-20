@@ -4,3 +4,4 @@
 /third_party/openssl-win64/
 /out/
 *.user
+/downloads/
