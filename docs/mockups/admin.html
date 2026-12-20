@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Game Layers Admin: mockup</title>
+<style>
+  :root { --bg:#0b0a17; --win:#120f24; --card:rgba(255,255,255,.035); --line:rgba(255,255,255,.08);
+          --text:#e9e7f5; --muted:#8f8aa8; --cyan:#22d3ee; --violet:#a855f7; --pink:#f472b6; --gold:#f59e0b; --green:#34d399; --red:#f43f5e; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:#07060f; color:var(--text); font:13px/1.45 "Segoe UI Variable","Segoe UI",system-ui,sans-serif; padding:24px; }
+  .stage { background:radial-gradient(circle at 12% 8%,rgba(168,85,247,.2),transparent 40%),radial-gradient(circle at 92% 92%,rgba(34,211,238,.16),transparent 45%),linear-gradient(120deg,#0b0a1a,#141029,#1a0b22); border-radius:18px; padding:18px; }
+  .win { background:var(--win); border:1px solid var(--line); border-radius:16px; overflow:hidden; max-width:1100px; margin:0 auto; }
+  .top { display:flex; justify-content:space-between; align-items:center; padding:12px 18px; border-bottom:1px solid var(--line); }
+  .brand { font-weight:800; font-size:15px; background:linear-gradient(90deg,var(--cyan),var(--violet),var(--pink)); -webkit-background-clip:text; background-clip:text; color:transparent; }
+  .badge { font-size:11px; padding:3px 10px; border-radius:999px; background:rgba(52,211,153,.15); color:var(--green); border:1px solid rgba(52,211,153,.4); }
+  .body { display:grid; grid-template-columns:190px 1fr; min-height:600px; }
+  nav { padding:14px; border-right:1px solid var(--line); display:flex; flex-direction:column; gap:4px; }
+  nav button { background:none; border:none; color:var(--muted); text-align:left; padding:9px 10px; border-radius:10px; cursor:pointer; font:inherit; transition:background .2s,color .2s; }
+  nav button:hover { background:rgba(255,255,255,.05); color:var(--text); }
+  nav button.on { background:linear-gradient(90deg,rgba(34,211,238,.2),rgba(168,85,247,.15)); color:#fff; }
+  main { padding:18px; display:flex; flex-direction:column; gap:14px; min-width:0; }
+  .screen { display:none; flex-direction:column; gap:14px; animation:fade .35s ease-out; }
+  .screen.on { display:flex; }
+  @keyframes fade { from { opacity:0; transform:translateY(6px) } to { opacity:1; transform:none } }
+  @keyframes fill { from { width:0 } }
+  h2 { margin:0; font-size:18px; }
+  .sub { color:var(--muted); font-size:12px; margin-top:2px; }
+  .label { font-size:11px; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); margin-bottom:8px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px; }
+  .grid4 { display:grid; grid-template-columns:repeat(4,1fr); gap:10px; }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+  .stat .v { font-size:22px; font-weight:800; }
+  .stat .d { color:var(--muted); font-size:11px; }
+  .bar { height:8px; background:rgba(255,255,255,.07); border-radius:8px; overflow:hidden; margin-top:8px; }
+  .bar i { display:block; height:100%; border-radius:8px; animation:fill 1.2s ease-out; }
+  table { width:100%; border-collapse:collapse; }
+  th, td { text-align:left; padding:9px 8px; border-bottom:1px solid var(--line); font-size:12px; }
+  th { color:var(--muted); font-weight:600; }
+  tr:hover td { background:rgba(255,255,255,.02); }
+  .pill { display:inline-block; padding:2px 9px; border-radius:999px; font-size:11px; border:1px solid var(--line); }
+  .ok { color:var(--green); border-color:rgba(52,211,153,.4); background:rgba(52,211,153,.1); }
+  .warn { color:var(--gold); border-color:rgba(245,158,11,.4); background:rgba(245,158,11,.1); }
+  .bad { color:var(--red); border-color:rgba(244,63,94,.4); background:rgba(244,63,94,.1); }
+  .btn { background:rgba(255,255,255,.05); border:1px solid var(--line); color:var(--text); border-radius:999px; padding:7px 14px; cursor:pointer; font:inherit; transition:background .2s,transform .15s; }
+  .btn:hover { background:rgba(255,255,255,.1); transform:translateY(-1px); }
+  .btn.go { background:linear-gradient(90deg,var(--cyan),var(--violet)); border:none; color:#0b0a1a; font-weight:700; }
+  .btn.danger { color:var(--red); border-color:rgba(244,63,94,.4); }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .field { display:flex; flex-direction:column; gap:4px; }
+  .field input, .field select { background:#1c1932; color:var(--text); border:1px solid var(--line); border-radius:10px; padding:8px 10px; font:inherit; }
+  .steps { display:flex; flex-direction:column; gap:10px; }
+  .step { display:flex; gap:12px; align-items:flex-start; padding:10px; border-radius:12px; background:rgba(255,255,255,.03); border:1px solid var(--line); }
+  .num { width:26px; height:26px; border-radius:50%; background:linear-gradient(135deg,var(--cyan),var(--violet)); color:#0b0a1a; font-weight:800; display:flex; align-items:center; justify-content:center; flex:0 0 26px; }
+  .cert { font-family:Consolas,monospace; font-size:11px; color:var(--cyan); }
+  .toggle { width:36px; height:20px; border-radius:10px; background:#3a3e48; position:relative; display:inline-block; cursor:pointer; vertical-align:middle; }
+  .toggle::after { content:""; position:absolute; top:3px; left:3px; width:14px; height:14px; border-radius:50%; background:#fff; transition:left .2s; }
+  .toggle.on { background:linear-gradient(90deg,var(--cyan),var(--violet)); }
+  .toggle.on::after { left:19px; }
+  .qh { display:grid; grid-template-columns:repeat(24,1fr); gap:3px; }
+  .qh div { height:26px; border-radius:4px; background:rgba(255,255,255,.06); }
+  .qh div.q { background:linear-gradient(180deg,var(--violet),var(--cyan)); opacity:.8; }
+  .note { color:var(--muted); font-size:11px; margin-top:8px; }
+</style>
+</head>
+<body>
+<div class="stage">
+<div class="win">
+  <div class="top">
+    <span class="brand">Game Layers Admin</span>
+    <span class="badge">Connected · server certificate valid · 2026-12-20</span>
+  </div>
+  <div class="body">
+    <nav>
+      <button class="on" data-s="dash">Dashboard</button>
+      <button data-s="users">Users &amp; groups</button>
+      <button data-s="storage">Storage</button>
+      <button data-s="limits">Speed caps</button>
+      <button data-s="encode">Quiet hours &amp; re-encode</button>
+      <button data-s="requests">Requests</button>
+      <button data-s="security">Security</button>
+      <button data-s="logs">Logs</button>
+    </nav>
+    <main>
+
+      <!-- DASHBOARD -->
+      <section class="screen on" id="dash">
+        <div>
+          <h2>Dashboard</h2>
+          <div class="sub">VPS: Windows IoT Enterprise · 2 vCPU · 2 GB RAM · 100 Mbps link</div>
+        </div>
+        <div class="grid4">
+          <div class="card stat"><div class="label">Media disk</div><div class="v">38.4 GB</div><div class="d">of 55 GB cap</div><div class="bar"><i style="width:70%;background:linear-gradient(90deg,var(--cyan),var(--violet))"></i></div></div>
+          <div class="card stat"><div class="label">Server RAM</div><div class="v">212 MB</div><div class="d">target under 400 MB</div><div class="bar"><i style="width:53%;background:var(--green)"></i></div></div>
+          <div class="card stat"><div class="label">Link now</div><div class="v">18 Mbps</div><div class="d">up 6 · down 12 · cap 100</div><div class="bar"><i style="width:18%;background:var(--pink)"></i></div></div>
+          <div class="card stat"><div class="label">Traffic this month</div><div class="v">142 GB</div><div class="d">no bandwidth limit on plan</div></div>
+        </div>
+        <div class="grid2">
+          <div class="card">
+            <div class="label">Live activity</div>
+            <div class="row" style="flex-direction:column;align-items:stretch;gap:8px">
+              <div class="row" style="justify-content:space-between"><span>Upload · Alex (multi-cam copy)</span><span class="pill ok">in queue</span></div>
+              <div class="row" style="justify-content:space-between"><span>Upload · Sam (full-quality, 14:20 to 14:45)</span><span class="pill warn">waiting for owner</span></div>
+              <div class="row" style="justify-content:space-between"><span>Re-encode · Crew copy 12 Dec, 720p to 540p</span><span class="pill ok">quiet hours</span></div>
+            </div>
+          </div>
+          <div class="card">
+            <div class="label">Alerts</div>
+            <div class="row" style="flex-direction:column;align-items:stretch;gap:8px">
+              <div class="row" style="justify-content:space-between"><span>Group "Crew": Jamie at 92% of weekly cap</span><span class="pill warn">warn</span></div>
+              <div class="row" style="justify-content:space-between"><span>Media cap reaches 90% in 2 days</span><span class="pill warn">watch</span></div>
+              <div class="row" style="justify-content:space-between"><span>Certificate for Sam's device expires in 30 days</span><span class="pill ok">info</span></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- USERS -->
+      <section class="screen" id="users">
+        <div class="row" style="justify-content:space-between">
+          <div><h2>Users &amp; groups</h2><div class="sub">Every friend has their own account and their own device certificate.</div></div>
+          <button class="btn go" onclick="document.getElementById('newUser').style.display='block'">+ New user</button>
+        </div>
+        <div class="card" id="newUser" style="display:none">
+          <div class="label">Create user</div>
+          <div class="grid4">
+            <div class="field"><label>Username</label><input value="sam_c"></div>
+            <div class="field"><label>Group</label><select><option>Crew</option><option>Raid night</option></select></div>
+            <div class="field"><label>Weekly upload cap</label><select><option>10 GB</option><option>20 GB</option><option>Unlimited</option></select></div>
+            <div class="field"><label>Role</label><select><option>Member</option><option>Group owner</option></select></div>
+          </div>
+          <div class="row" style="margin-top:12px"><button class="btn go">Create and issue device certificate</button><button class="btn" onclick="this.closest('.card').style.display='none'">Cancel</button></div>
+          <div class="note">The friend gets a one-time setup file. It works on one PC only, and is tied to their username.</div>
+        </div>
+        <div class="card" style="padding:0;overflow:hidden">
+          <table>
+            <tr><th>User</th><th>Group</th><th>Role</th><th>Upload cap</th><th>Device cert</th><th>Status</th><th></th></tr>
+            <tr><td>alex</td><td>Crew</td><td>Group owner</td><td>20 GB / week</td><td class="cert">a3f1…9c02</td><td><span class="pill ok">active</span></td><td><button class="btn">Reset password</button></td></tr>
+            <tr><td>sam</td><td>Crew</td><td>Member</td><td>10 GB / week</td><td class="cert">7bd0…e41a</td><td><span class="pill ok">active</span></td><td><button class="btn">Reset password</button></td></tr>
+            <tr><td>jamie</td><td>Crew</td><td>Member</td><td>10 GB / week</td><td class="cert">5e22…0b7f</td><td><span class="pill warn">92% of cap</span></td><td><button class="btn">Reset password</button></td></tr>
+            <tr><td>mo</td><td>Raid night</td><td>Group owner</td><td>20 GB / week</td><td class="cert">c914…aa33</td><td><span class="pill bad">cert revoked</span></td><td><button class="btn">Reissue cert</button></td></tr>
+          </table>
+        </div>
+      </section>
+
+      <!-- STORAGE -->
+      <section class="screen" id="storage">
+        <div><h2>Storage</h2><div class="sub">Media cap 55 GB. Oldest footage is removed first when the cap is reached.</div></div>
+        <div class="card">
+          <div class="label">Usage by group</div>
+          <div class="field" style="gap:10px">
+            <div><div class="row" style="justify-content:space-between"><span>Crew (4 friends)</span><span>24.1 GB</span></div><div class="bar"><i style="width:44%;background:linear-gradient(90deg,var(--cyan),var(--violet))"></i></div></div>
+            <div><div class="row" style="justify-content:space-between"><span>Raid night (3 friends)</span><span>14.3 GB</span></div><div class="bar"><i style="width:26%;background:var(--pink)"></i></div></div>
+            <div><div class="row" style="justify-content:space-between"><span>Free space left in cap</span><span>16.6 GB</span></div><div class="bar"><i style="width:30%;background:var(--green)"></i></div></div>
+          </div>
+        </div>
+        <div class="row">
+          <div class="field" style="flex:1"><label>Media cap</label><select><option>55 GB · default</option><option>45 GB</option><option>60 GB</option></select></div>
+          <div class="field" style="flex:1"><label>Retention</label><select><option>7 days · default</option><option>5 days</option><option>3 days</option></select></div>
+          <div class="field" style="flex:1"><label>Remove oldest when full</label><span><span class="toggle on"></span></span></div>
+        </div>
+        <div class="row"><button class="btn danger">Clear footage past retention now</button><button class="btn">Run cleanup check</button></div>
+      </section>
+
+      <!-- SPEED CAPS -->
+      <section class="screen" id="limits">
+        <div><h2>Speed caps</h2><div class="sub">Set below the 100 Mbps link. Caps protect the link for other use on the VPS.</div></div>
+        <div class="card">
+          <div class="field" style="gap:14px">
+            <div><div class="row" style="justify-content:space-between"><span>Server upload cap</span><span>80 Mbps</span></div><input type="range" min="5" max="100" value="80" style="width:100%;accent-color:#a855f7"></div>
+            <div><div class="row" style="justify-content:space-between"><span>Server download cap</span><span>80 Mbps</span></div><input type="range" min="5" max="100" value="80" style="width:100%;accent-color:#22d3ee"></div>
+          </div>
+          <div class="note">Hard limit is 100 Mbps each way. Caps can also be set per user, below.</div>
+        </div>
+        <div class="card" style="padding:0;overflow:hidden">
+          <table>
+            <tr><th>User</th><th>Upload cap</th><th>Download cap</th></tr>
+            <tr><td>sam</td><td>20 Mbps</td><td>No per-user cap</td></tr>
+            <tr><td>jamie</td><td>10 Mbps</td><td>30 Mbps</td></tr>
+          </table>
+        </div>
+      </section>
+
+      <!-- ENCODE -->
+      <section class="screen" id="encode">
+        <div><h2>Quiet hours &amp; re-encode</h2><div class="sub">Re-encodes only the server's multi-cam copies. Never friends' originals.</div></div>
+        <div class="card">
+          <div class="label">Quiet hours (24 hours)</div>
+          <div class="qh" id="qh"></div>
+          <div class="row" style="margin-top:10px"><span>From</span><select><option>01:00</option></select><span>to</span><select><option>07:00</option></select><span class="pill ok" style="margin-left:auto">Re-encoding allowed now</span></div>
+          <div class="note">Violet bars are quiet hours. Re-encoding pauses the moment a friend starts an upload.</div>
+        </div>
+        <div class="grid2">
+          <div class="card">
+            <div class="label">Re-encode target</div>
+            <div class="row"><select><option>Lower size: 720p to 540p</option><option>Better codec: H.264 to HEVC</option><option>Better codec: H.264 to AV1</option></select></div>
+            <div class="note">AV1 on this VPS (no GPU) will be very slow. The speed test decides which options stay enabled.</div>
+          </div>
+          <div class="card">
+            <div class="label">Speed test on VPS</div>
+            <div class="row" style="justify-content:space-between"><span>720p to 540p</span><span class="pill ok">1.6× realtime</span></div>
+            <div class="row" style="justify-content:space-between;margin-top:6px"><span>H.264 to HEVC</span><span class="pill warn">0.7× realtime</span></div>
+            <div class="row" style="justify-content:space-between;margin-top:6px"><span>H.264 to AV1</span><span class="pill bad">0.2× realtime (too slow)</span></div>
+            <div class="note">Sample numbers for layout only. Real results come from the test on the VPS.</div>
+          </div>
+        </div>
+        <div class="card" style="padding:0;overflow:hidden">
+          <table>
+            <tr><th>Job</th><th>Size</th><th>Progress</th><th>Window</th></tr>
+            <tr><td>Crew, 12 Dec, multi-cam</td><td>1.8 GB → 0.9 GB</td><td>64%</td><td>01:00 to 07:00</td></tr>
+            <tr><td>Raid night, 11 Dec, multi-cam</td><td>1.2 GB</td><td>queued</td><td>01:00 to 07:00</td></tr>
+          </table>
+        </div>
+      </section>
+
+      <!-- REQUESTS -->
+      <section class="screen" id="requests">
+        <div><h2>Full-quality requests</h2><div class="sub">Uploads start automatically. The owner confirms each one; declined ranges are deleted.</div></div>
+        <div class="card" style="padding:0;overflow:hidden">
+          <table>
+            <tr><th>Requested by</th><th>Session</th><th>Range</th><th>Size</th><th>Status</th><th>Decision</th></tr>
+            <tr><td>sam</td><td>LoL, 19 Dec</td><td>14:20 to 14:45</td><td>1.1 GB</td><td><span class="pill warn">uploading 40%</span></td><td><button class="btn">Keep</button> <button class="btn danger">Decline</button></td></tr>
+            <tr><td>jamie</td><td>VALORANT, 18 Dec</td><td>02:10 to 02:30</td><td>0.8 GB</td><td><span class="pill ok">ready</span></td><td><button class="btn">Keep</button> <button class="btn danger">Decline</button></td></tr>
+          </table>
+        </div>
+        <div class="note">The whole group sees these requests in their client, with the same details.</div>
+      </section>
+
+      <!-- SECURITY -->
+      <section class="screen" id="security">
+        <div><h2>Security</h2><div class="sub">Nobody reaches the admin panel or the server API without a certificate. Passwords alone are not enough.</div></div>
+        <div class="card">
+          <div class="label">Setup (on server install)</div>
+          <div class="steps">
+            <div class="step"><div class="num">1</div><div><b>Server creates its own certificate authority (CA).</b><div class="sub">Stored on the VPS in a protected folder. Only the server can sign device certificates.</div></div></div>
+            <div class="step"><div class="num">2</div><div><b>Admin certificate is issued to your PC.</b><div class="sub">Installed in the Windows certificate store, protected by your Windows login. The panel will not connect without it.</div></div></div>
+            <div class="step"><div class="num">3</div><div><b>Admin creates users, and each user gets a device certificate.</b><div class="sub">The certificate names the username. The server checks it on every connection, so a friend cannot act as someone else.</div></div></div>
+            <div class="step"><div class="num">4</div><div><b>Friend connects with their certificate.</b><div class="sub">Works on one PC. Admin can revoke it at any time.</div></div></div>
+          </div>
+        </div>
+        <div class="grid2">
+          <div class="card">
+            <div class="label">Certificates</div>
+            <table>
+              <tr><th>Holder</th><th>Expires</th><th></th></tr>
+              <tr><td>Admin (your PC)</td><td>2028-12-20</td><td><button class="btn">Renew</button></td></tr>
+              <tr><td>alex</td><td>2027-12-20</td><td><button class="btn danger">Revoke</button></td></tr>
+              <tr><td>sam</td><td>2027-12-20</td><td><button class="btn danger">Revoke</button></td></tr>
+            </table>
+          </div>
+          <div class="card">
+            <div class="label">Access rules</div>
+            <div class="field" style="gap:10px">
+              <div class="row" style="justify-content:space-between"><span>Require certificate for the panel</span><span class="toggle on"></span></div>
+              <div class="row" style="justify-content:space-between"><span>Require certificate for the friend API</span><span class="toggle on"></span></div>
+              <div class="row" style="justify-content:space-between"><span>Lock out after 5 failed attempts</span><span class="toggle on"></span></div>
+              <div class="row" style="justify-content:space-between"><span>Allow panel only from my PC's IP</span><span class="toggle"></span></div>
+            </div>
+          </div>
+        </div>
+        <div class="note">Certificate lifetime and renewal are set once in the design: 2 years for the admin, 1 year for friends. Lost or stolen devices are revoked from this panel.</div>
+      </section>
+
+      <!-- LOGS -->
+      <section class="screen" id="logs">
+        <div><h2>Logs</h2><div class="sub">Who connected, what they did, and any refused connections.</div></div>
+        <div class="card" style="padding:0;overflow:hidden">
+          <table>
+            <tr><th>Time</th><th>Who</th><th>Event</th><th>Result</th></tr>
+            <tr><td>03:02</td><td>server</td><td>Re-encode job started (Crew, 12 Dec)</td><td><span class="pill ok">ok</span></td></tr>
+            <tr><td>02:40</td><td>sam</td><td>Full-quality request created (14:20 to 14:45)</td><td><span class="pill ok">ok</span></td></tr>
+            <tr><td>02:11</td><td>unknown</td><td>Connection with no certificate</td><td><span class="pill bad">refused</span></td></tr>
+            <tr><td>01:58</td><td>admin</td><td>Revoked certificate for mo</td><td><span class="pill ok">ok</span></td></tr>
+          </table>
+        </div>
+      </section>
+
+    </main>
+  </div>
+</div>
+</div>
+<script>
+  // nav
+  const btns = document.querySelectorAll('nav button');
+  btns.forEach(b => b.addEventListener('click', () => {
+    btns.forEach(x => x.classList.remove('on'));
+    b.classList.add('on');
+    document.querySelectorAll('.screen').forEach(s => s.classList.toggle('on', s.id === b.dataset.s));
+  }));
+  // quiet hours bar (01:00 to 07:00 highlighted)
+  const qh = document.getElementById('qh');
+  for (let h = 0; h < 24; h++) {
+    const d = document.createElement('div');
+    d.title = h + ':00';
+    if (h >= 1 && h < 7) d.className = 'q';
+    qh.appendChild(d);
+  }
+</script>
+</body>
+</html>

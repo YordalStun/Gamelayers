@@ -430,7 +430,27 @@ A small program that connects to the server and lets the owner:
 - **Re-encode targets:** lower settings (for example 720p to 540p) or better codecs (for example H.264 to HEVC), chosen in the panel.
 - **Speed caps:** separate upload and download caps on the server, set in the panel. They must stay at or below the 100 Mbps link. The default is 100 Mbps each way, so caps are only needed to keep the link free for other use. Caps apply to the whole server, and can also be set per friend.
 
-**Open:** the panel's login method and how it is kept secure on the internet (for example an IP allow-list, or a VPN into the VPS).
+### 8.3 Security model (decided: certificates, not passwords alone)
+
+Passwords alone are not enough for an admin panel on the open internet. Every connection needs a certificate as well (mutual TLS).
+
+**Setup on server install**
+1. The server creates its own **certificate authority (CA)**, stored in a protected folder on the VPS. Only the server can sign device certificates.
+2. The **admin certificate** is issued to the owner's PC. It is stored in the Windows certificate store, protected by the Windows login. The admin panel does not connect without it.
+3. The admin creates each user in the panel. Each user gets a **device certificate** that names their username. The server checks the certificate on every connection, so one friend cannot act as another.
+4. A friend's certificate works on one PC. The admin can revoke it at any time, and the revoked certificate is refused straight away.
+
+**Rules**
+- Both the admin panel and the friend API require a valid certificate. A password is needed as well for user accounts.
+- Connections without a certificate are refused and logged.
+- After 5 failed attempts, the source is locked out for 15 minutes.
+- Optional: the admin panel accepts connections only from the owner's home IP.
+- Certificate lifetime: **2 years** for the admin, **1 year** for friends. Renewal is done from the panel.
+- Lost or stolen devices are revoked from the panel.
+
+**Open:** where the friend's certificate file is kept on their PC, and whether it is protected by a PIN or by Windows.
+
+**Mockup:** `docs/mockups/admin.html` (Security tab, and Users &amp; groups for issuing certificates).
 
 ## 9. Error handling
 
