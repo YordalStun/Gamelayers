@@ -55,6 +55,7 @@ struct Config {
 
   // General
   bool start_with_windows = false;
+  bool welcome_done = false;         // the first-run walkthrough was finished or skipped
   std::string server_url;            // e.g. https://friends.example.net:8443
 
   nlohmann::json unknown;            // keys we don't know, kept on save

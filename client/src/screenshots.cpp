@@ -17,6 +17,7 @@
 #include "ui/gfx.h"
 #include "crew.h"
 #include "ui/library.h"
+#include "ui/welcome.h"
 #include "ui/settings.h"
 
 namespace gl {
@@ -252,8 +253,16 @@ int run_screenshots(HINSTANCE inst, const fs::path& out) {
     saved += shoot(set.hwnd(), out / names[p]);
   }
   ShowWindow(set.hwnd(), SW_HIDE);
+
+  ui::WelcomeWindow wel;
+  wel.create(inst, widen(build_label()));
+  for (int p = 0; p < 3; ++p) {
+    wel.show(cfg, p);
+    saved += shoot(wel.hwnd(), out / std::format(L"0{}-welcome-{}.png", p + 1, p + 1));
+  }
+  ShowWindow(wel.hwnd(), SW_HIDE);  // hidden without finishing: nothing is saved
   fs::remove_all(root, ec);
-  return saved == 12 ? 0 : 1;
+  return saved == 15 ? 0 : 1;
 }
 
 }  // namespace gl

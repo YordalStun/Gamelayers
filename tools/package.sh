@@ -45,6 +45,25 @@ if [ "$PLATFORM" = "win64" ]; then
     echo "$STAMP" > "$D/BUILD.txt"
     check_deps "$D"
     (cd "$OUT" && zip -qr "GameLayers-$LABEL-win64.zip" "GameLayers-$LABEL-win64")
+    # Installer (per-user, no admin) when NSIS is available.
+    if command -v makensis >/dev/null; then
+      L="$OUT/nsis-lists"; rm -rf "$L"; mkdir -p "$L"
+      : > "$L/files.nsh"; : > "$L/unfiles.nsh"
+      (cd "$D" && find . -type f | sed 's|^\./||' | sort) | while read -r f; do
+        win="${f//\//\\}"
+        sub="$(dirname "$f")"
+        if [ "$sub" = "." ]; then echo "SetOutPath \"\$INSTDIR\"" >> "$L/files.nsh"
+        else echo "SetOutPath \"\$INSTDIR\\${sub//\//\\}\"" >> "$L/files.nsh"; fi
+        echo "File \"$(cd "$D" && pwd)/$f\"" >> "$L/files.nsh"
+        echo "Delete \"\$INSTDIR\\$win\"" >> "$L/unfiles.nsh"
+      done
+      echo "SetOutPath \"\$INSTDIR\"" >> "$L/files.nsh"
+      makensis -V2 -DLIST="$L" -DVER="$VER" -DNUM="$NUM" -DOUT="$(cd "$OUT" && pwd)/GameLayers-Setup-$LABEL.exe" \
+        "$ROOT/installer/gamelayers.nsi"
+      echo "Installer: GameLayers-Setup-$LABEL.exe"
+    else
+      echo "makensis not found: no installer this time"
+    fi
   fi
   D="$OUT/GameLayersServer-$LABEL-win64"; rm -rf "$D"; mkdir -p "$D/licenses"
   cp "$BUILD/server/gl_server.exe" "$D/"

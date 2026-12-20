@@ -52,5 +52,7 @@ class SettingsWindow {
 // Start with Windows: the per-user Run key.
 bool set_start_with_windows(bool on, std::string* err = nullptr);
 bool starts_with_windows();
+// The Windows folder picker; empty if cancelled.
+std::wstring choose_folder(HWND owner, const std::wstring& start);
 
 }  // namespace gl::ui

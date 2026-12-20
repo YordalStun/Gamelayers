@@ -119,6 +119,8 @@ std::wstring pick_folder(HWND owner, const std::wstring& start) {
 
 }  // namespace
 
+std::wstring choose_folder(HWND owner, const std::wstring& start) { return pick_folder(owner, start); }
+
 // ---------------------------------------------------------------- start with Windows
 
 static const wchar_t* kRunKey = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";

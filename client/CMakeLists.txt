@@ -39,6 +39,7 @@ add_executable(GameLayers WIN32
   src/ui/player.cpp
   src/ui/prompt.cpp
   src/ui/settings.cpp
+  src/ui/welcome.cpp
   res/app.rc
 )
 add_dependencies(GameLayers gl_version)

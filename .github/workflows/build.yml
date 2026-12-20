@@ -23,7 +23,7 @@ jobs:
       - name: Install MinGW-w64
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q --no-install-recommends g++-mingw-w64-x86-64-posix mingw-w64-tools ninja-build zip
+          sudo apt-get install -y -q --no-install-recommends g++-mingw-w64-x86-64-posix mingw-w64-tools ninja-build zip nsis
 
       - name: Cache FFmpeg and OpenSSL for Windows
         uses: actions/cache@v4
@@ -56,6 +56,13 @@ jobs:
           name: GameLayers-${{ steps.pkg.outputs.label }}-win64
           path: out/GameLayers-${{ steps.pkg.outputs.label }}-win64/
           if-no-files-found: warn
+
+      - name: Upload Windows installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: GameLayers-Setup-${{ steps.pkg.outputs.label }}
+          path: out/GameLayers-Setup-${{ steps.pkg.outputs.label }}.exe
+          if-no-files-found: error
 
       - name: Upload Windows server
         uses: actions/upload-artifact@v4
@@ -95,6 +102,10 @@ jobs:
         with:
           name: GameLayers-${{ needs.windows.outputs.label }}-win64
           path: client
+      - uses: actions/download-artifact@v4
+        with:
+          name: GameLayers-Setup-${{ needs.windows.outputs.label }}
+          path: setup
       - name: Unit and server tests
         shell: pwsh
         run: |
@@ -135,7 +146,39 @@ jobs:
           Get-Content "$env:LOCALAPPDATA\GameLayers\logs\gamelayers.log" -ErrorAction SilentlyContinue
           Write-Host "--- crash.log"
           Get-Content "$env:LOCALAPPDATA\GameLayers\logs\crash.log" -ErrorAction SilentlyContinue
-          if ($alive) { Stop-Process -Id $p.Id -Force } else { throw "GameLayers.exe exited after start (exit code $($p.ExitCode), 0x{0:X8})" -f $p.ExitCode }
+          if (-not $alive) { throw "GameLayers.exe exited after start (exit code $($p.ExitCode), 0x{0:X8})" -f $p.ExitCode }
+          # Quit the way the installer does: --quit asks the running copy to close itself.
+          $q = Start-Process ./client/GameLayers.exe -ArgumentList "--quit" -Wait -PassThru -NoNewWindow
+          if (-not $p.WaitForExit(20000)) { Stop-Process -Id $p.Id -Force; throw "--quit didn't close the running copy" }
+          Write-Host "--quit closed the running copy (exit $($q.ExitCode))"
+
+      - name: Installer installs, starts, updates and uninstalls (per user, no admin)
+        if: success() || failure()
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem setup/*.exe | Select-Object -First 1
+          $dir = "$env:LOCALAPPDATA\Programs\Game Layers"
+          $key = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\GameLayers"
+          $p = Start-Process $setup.FullName -ArgumentList "/S" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "setup exited with $($p.ExitCode)" }
+          if (-not (Test-Path "$dir\GameLayers.exe")) { throw "GameLayers.exe not installed" }
+          if (-not (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Game Layers.lnk")) { throw "no Start menu shortcut" }
+          $reg = Get-ItemProperty $key
+          Write-Host "Installed: $($reg.DisplayName) $($reg.DisplayVersion), $($reg.EstimatedSize) KB"
+          & "$dir\GameLayers.exe" --version | Out-Host
+          # The installed copy starts and keeps running; installing again (an update) closes it first.
+          $app = Start-Process "$dir\GameLayers.exe" -PassThru
+          Start-Sleep -Seconds 8
+          if ($app.HasExited) { throw "installed copy exited after start ($($app.ExitCode))" }
+          $p = Start-Process $setup.FullName -ArgumentList "/S" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "update install exited with $($p.ExitCode)" }
+          if (-not $app.HasExited) { Stop-Process -Id $app.Id -Force; throw "the update didn't close the running copy" }
+          Write-Host "Update install closed the running copy and replaced it"
+          $u = Start-Process "$dir\Uninstall Game Layers.exe" -ArgumentList "/S" -Wait -PassThru
+          Start-Sleep -Seconds 3   # the uninstaller copies itself to TEMP and finishes from there
+          if (Test-Path "$dir\GameLayers.exe") { throw "uninstall left GameLayers.exe behind" }
+          if (Test-Path $key) { throw "uninstall left the Apps & features entry" }
+          Write-Host "Uninstalled cleanly"
 
       - name: Screenshots of the Library and Settings (sample matches)
         if: success() || failure()

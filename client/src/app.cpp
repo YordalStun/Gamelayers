@@ -32,6 +32,7 @@
 #include "archive.h"
 #include "gl/games.h"
 #include "ui/overlay.h"
+#include "ui/welcome.h"
 #include "guard.h"
 
 namespace gl {
@@ -135,6 +136,7 @@ class App {
   ui::Badge badge_;
   ui::LibraryWindow library_;
   ui::SettingsWindow settings_;
+  ui::WelcomeWindow welcome_;
 
   std::unique_ptr<Recorder> rec_;
   std::unique_ptr<LeagueAdapter> league_;
@@ -186,6 +188,13 @@ int App::run(HINSTANCE inst, bool start_in_tray) {
   settings_.on_sign_in = [this] { sign_in(); };
   settings_.on_forget_server = [this] { forget_server(); };
   settings_.on_selftest = [this] { selftest_from_ui(); };
+  welcome_.create(inst, widen(build_label()));
+  welcome_.on_import_setup = [this] { import_setup(); };
+  welcome_.on_finish = [this](const Config& c) {
+    save_config(paths::config_file(), c);
+    apply_settings(c);
+    library_.show();
+  };
   tray_add();
   log_info("tray icon added, Library ready");
 
@@ -242,9 +251,13 @@ LRESULT App::handle(UINT m, WPARAM wp, LPARAM lp) {
       if (wp == TIMER_SERVER) check_server();
       if (wp == TIMER_AFTER_SPLASH) {
         KillTimer(hwnd_, TIMER_AFTER_SPLASH);
-        library_.show();
-        notify(L"Game Layers is running",
-               L"It records League automatically and stays in the tray (next to the clock) when you close this window.");
+        if (!cfg_.welcome_done) {
+          welcome_.show(cfg_);  // first run: the walkthrough opens the Library when it's done
+        } else {
+          library_.show();
+          notify(L"Game Layers is running",
+                 L"It records League automatically and stays in the tray (next to the clock) when you close this window.");
+        }
       }
       return 0;
     case WM_HOTKEY:
@@ -583,6 +596,7 @@ void App::update_status() {
   st.is_recording = rec_ && rec_->recording();
   library_.set_status(st);
   settings_.set_server_text(st.server, server_.configured);
+  welcome_.set_server_text(server_.configured ? st.server : L"", server_.configured);
   tray_update();
 }
 
@@ -731,6 +745,19 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
       attach_console();
       std::printf("Game Layers %s\n", version_full().c_str());
       return 0;
+    }
+    if (a == L"--quit") {
+      // The installer and uninstaller close a running copy the same way the tray's Quit does,
+      // so a recording in progress is finished properly.
+      HWND w = FindWindowW(L"GameLayersMain", nullptr);
+      if (!w) return 0;
+      DWORD pid = 0;
+      GetWindowThreadProcessId(w, &pid);
+      HANDLE p = OpenProcess(SYNCHRONIZE, FALSE, pid);
+      PostMessageW(w, WM_COMMAND, MENU_QUIT, 0);
+      DWORD r = p ? WaitForSingleObject(p, 60'000) : WAIT_FAILED;
+      if (p) CloseHandle(p);
+      return r == WAIT_OBJECT_0 ? 0 : 1;
     }
     if (a == L"--selftest") selftest = true;
     if (a == L"--tray") tray = true;
