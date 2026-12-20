@@ -1,0 +1,145 @@
+# Game Layers: Feature TODO
+
+Game Layers is a lightweight automatic game recorder for Windows. It detects games, records them, marks the big moments, compresses old footage, keeps audio per source, and lets friends sync recordings into multi-cam sessions.
+
+Each feature below is written so that an AI or developer can build it without asking more questions. Items marked **Decision** are settled; items marked **Open** still need an answer before building.
+
+## Tech stack (settled)
+
+- **Language:** C++ (C++20 or later).
+- **UI:** Win32 / WinUI. Native Windows look, lowest overhead.
+- **Target:** Windows 10 and 11, 64-bit.
+- **Build/test from Linux:** cross-compile the Windows binary here and run it under Wine. Native Windows testing on the user's PC is also needed for capture, audio and GPU work, which Wine cannot fully emulate.
+- **Priorities:** lightweight, fast startup, low idle CPU and RAM, no heavy runtime dependencies.
+
+---
+
+## 1. Core recording
+
+### 1.1 Automatic game detection
+- Detect when a game starts and stops (process and window based).
+- Start recording automatically when a game is detected; stop when it exits.
+- Allow the user to add or remove games from a list, and to ignore processes.
+- **Acceptance:** launching a listed game starts a recording within a few seconds, and closing it finalizes the file.
+
+### 1.2 Recording pipeline
+- Capture the game window or screen using Windows graphics capture (WGC or DXGI Desktop Duplication).
+- Hardware-encode with the GPU encoder where available (NVENC, AMF, QuickSync), with a software fallback.
+- Save files in segments so a crash does not lose the whole session.
+- **Acceptance:** a 1-hour session survives an app crash with at most the last segment lost.
+
+### 1.3 Audio capture (per-source layers)
+Each recording stores separate audio tracks:
+
+| Layer | Source | Method |
+|---|---|---|
+| 1 | All tracks | Normal full mix of all sources, one track. |
+| 2 | User mic | Default capture device (WASAPI capture). |
+| 3 | Discord | Discord process audio only (per-process loopback, WASAPI). |
+| 4 | Game | The game's process audio only (per-process loopback). |
+| 5 | Rest of system | Everything not in Layers 2–4 (system loopback minus the above). |
+
+- Each layer is its own audio track in the saved file.
+- **Acceptance:** playing a game with Discord open produces separate tracks for game, Discord, mic and the rest.
+
+---
+
+## 2. Big moments and timeline
+
+### 2.1 Marker sources
+Every marker has a source, and the timeline shows each source in a different colour:
+
+1. **Game API / events** (first choice): if the game exposes events (kills, deaths, round results), use them.
+2. **OCR** (fallback): if the game has no API, read on-screen text (kill feed, score, round banners) from captured frames.
+3. **Manual markers:** the user can always add a marker, either from the app or by pressing a hotkey in-game.
+
+- Colours are set per source and are user-changeable.
+- Markers are stored in a sidecar file next to the recording, so they can be edited later.
+- **Acceptance:** a game with an API and a game without one both produce markers, and each marker shows its source colour on the timeline.
+
+### 2.2 Timeline scrubbing
+- A timeline per recording with all markers.
+- Click or drag to scrub; jump marker-to-marker with keys.
+- Filter the timeline by marker source.
+- **Acceptance:** jumping to any marker lands within one second of its timestamp.
+
+### 2.3 Highlight keeper
+- Automatically keeps the segments around important markers (e.g. 30 s before to 10 s after) as highlight clips.
+- Lets the user keep or delete footage without losing the original.
+- **Acceptance:** highlights are created automatically at the end of a session, and deleting the source footage does not delete a kept highlight.
+
+---
+
+## 3. Compress later (archive)
+
+### 3.1 Background compression
+- When the PC is under light load, compress recordings and move them to the archive.
+- Run only when **both** are true (see 3.2): the PC is idle, and the user's chosen schedule window is active.
+- Pause immediately when the user starts something heavy (e.g. a game launch).
+- **Acceptance:** compression stops within 5 seconds of a game starting.
+
+### 3.2 Trigger rules (both are used)
+- **Idle threshold:** run only when CPU and GPU load are below user-set limits (defaults: CPU < 25%, GPU < 25%).
+- **Schedule window:** run only in a user-chosen time range (e.g. 01:00–07:00).
+- Both must be satisfied for compression to run.
+
+### 3.3 Codec options (user-selectable)
+The user picks the archive codec in settings:
+- **AV1** (strong compression, reasonable encode speed on modern GPUs).
+- **H.265 / HEVC** (good compression, wide hardware support).
+- **H.264** (quality-based settings, fastest, largest files).
+- **H.266 / VVC** (maximum compression, very slow, not widely supported; offered as an option with a warning).
+- Each codec has a quality setting (CRF-style) the user can adjust.
+
+- **Acceptance:** each codec option can be selected, produces a playable archive file, and the original is kept until the archive file is verified.
+
+---
+
+## 4. Friend sync and multi-cam
+
+### 4.1 Friend groups
+- Friends join a group with an **invite code**.
+- Group membership is managed by the hosted server.
+- **Acceptance:** two users with the same invite code appear in the same group.
+
+### 4.2 Game-presence detection
+- The app detects when two or more group members are in the **same game** at the same time.
+- A "multi-cam available" notice appears in the group.
+
+### 4.3 Multi-cam timeline
+- All group members' recordings for the same session are aligned in time.
+- The user can view any member's camera, and switch between views while the timeline stays in sync.
+- Scrubbing moves all views together.
+- **Acceptance:** two synced recordings stay within 100 ms of each other while scrubbing and switching views.
+
+### 4.4 Friend mic control
+- Each friend's mic track can be turned up or down.
+- **Local playback only:** this changes what the user hears, and does not change anyone's recording.
+- Requires the friend's mic track to be shared to the group (see 4.5).
+
+### 4.5 Sharing and privacy
+- Each user chooses which of their tracks (mic, game, Discord, system) are shared with the group.
+- Shared tracks are only seen by group members.
+- **Open:** how long shared media is kept on the server, and whether members can download each other's files.
+
+### 4.6 Networking
+- Friends connect through a **hosted server** (the server handles group membership, presence, and sync metadata).
+- **Open:** whether video and audio streams go through the server or directly between peers.
+
+---
+
+## 5. Settings and general app
+
+- Start with Windows (optional).
+- Hotkeys: manual marker, start/stop recording, open timeline.
+- Storage: choose a recording folder and an archive folder; show free space.
+- Low-resource mode: lower frame rate or resolution when the PC is busy.
+- Dark and light theme.
+
+---
+
+## Open questions
+
+- **4.5:** how long shared media is kept, and whether downloads are allowed.
+- **4.6:** whether video and audio go through the server or peer-to-peer.
+- **Testing:** which Windows hardware (GPU vendor) will be used for encoder testing.
