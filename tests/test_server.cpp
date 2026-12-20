@@ -38,9 +38,9 @@ struct Client {
       auto base = e.dir / ("c_" + random_hex(3));
       atomic_write(base.string() + ".pem", kc->cert_pem);
       atomic_write(base.string() + ".key", kc->key_pem);
-      c = std::make_unique<httplib::SSLClient>("127.0.0.1", e.srv->port(), base.string() + ".pem", base.string() + ".key");
+      c = std::make_unique<httplib::SSLClient>("localhost", e.srv->port(), base.string() + ".pem", base.string() + ".key");
     } else {
-      c = std::make_unique<httplib::SSLClient>("127.0.0.1", e.srv->port());
+      c = std::make_unique<httplib::SSLClient>("localhost", e.srv->port());
     }
     c->set_ca_cert_path(e.srv->ca_path().string());
     c->enable_server_certificate_verification(true);

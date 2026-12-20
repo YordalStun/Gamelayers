@@ -2,7 +2,10 @@
 #include <windows.h>
 #include <cmath>
 #include <optional>
+#include <algorithm>
+#include <format>
 #include <set>
+#include <vector>
 #include "gl/log.h"
 #include "http.h"
 
@@ -40,6 +43,27 @@ void LeagueAdapter::stop() {
   connected_ = false;
 }
 
+std::string LeagueAdapter::match_key() const {
+  std::lock_guard lk(mu_);
+  return match_key_;
+}
+
+static std::string compute_match_key(const nlohmann::json& players, const nlohmann::json& stats) {
+  std::vector<std::string> names;
+  if (players.is_array())
+    for (const auto& p : players) {
+      std::string n = p.value("riotId", p.value("summonerName", ""));
+      if (!n.empty()) names.push_back(to_lower(n));
+    }
+  if (names.size() < 2) return {};
+  std::sort(names.begin(), names.end());
+  std::string all = stats.is_object() ? stats.value("gameMode", "") + "|" + std::to_string(stats.value("mapNumber", 0)) : "";
+  for (auto& n : names) all += "|" + n;
+  uint64_t h = 1469598103934665603ull;  // FNV-1a: stable across builds and PCs
+  for (unsigned char c : all) { h ^= c; h *= 1099511628211ull; }
+  return std::format("lol-{:016x}", h);
+}
+
 std::string LeagueAdapter::player() const {
   std::lock_guard lk(mu_);
   return player_;
@@ -62,6 +86,15 @@ void LeagueAdapter::run() {
       std::lock_guard lk(mu_);
       player_ = me;
       log_info("league: connected, player {}", me);
+    }
+    if (match_key().empty()) {
+      auto pl = get_json("playerlist");
+      auto gs = get_json("gamestats");
+      if (pl && gs) {
+        std::string k = compute_match_key(*pl, *gs);
+        std::lock_guard lk(mu_);
+        match_key_ = k;
+      }
     }
     // Re-sync the game clock to the recording every 30 s (the game can pause).
     if (!clock.synced || steady_ms() - last_sync > 30'000) {

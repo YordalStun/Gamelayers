@@ -176,3 +176,128 @@ void refresh_server_state(ServerState& s) {
 }
 
 }  // namespace gl
+
+namespace gl {
+namespace {
+// A stable id for this PC, so the server can tie a setup file to one machine.
+std::string machine_id() {
+  wchar_t buf[128] = {};
+  DWORD sz = sizeof buf;
+  if (RegGetValueW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Cryptography", L"MachineGuid", RRF_RT_REG_SZ | RRF_SUBKEY_WOW6464KEY,
+                   nullptr, buf, &sz) != ERROR_SUCCESS)
+    return "unknown";
+  return narrow(buf);
+}
+}  // namespace
+
+ServerApi::~ServerApi() {
+  if (cert_) CertFreeCertificateContext(static_cast<PCCERT_CONTEXT>(cert_));
+  if (store_) CertCloseStore(static_cast<HCERTSTORE>(store_), 0);
+}
+
+bool ServerApi::open(std::string* err) {
+  auto txt = read_file(state_file());
+  auto j = txt ? json::parse(*txt, nullptr, false) : json();
+  auto p12 = read_file(paths::app_data() / L"server" / L"device.p12");
+  auto ca = read_file(paths::app_data() / L"server" / L"ca.pem");
+  auto url = j.is_discarded() ? std::nullopt : parse_url(j.value("server_url", ""));
+  if (!txt || !p12 || !ca || !url) { if (err) *err = "not set up"; return false; }
+  std::wstring pw = widen(unprotect(j.value("p12_password", "")));
+  CRYPT_DATA_BLOB blob{(DWORD)p12->size(), (BYTE*)p12->data()};
+  HCERTSTORE store = PFXImportCertStore(&blob, pw.c_str(), CRYPT_USER_KEYSET);
+  if (!store) { if (err) *err = "certificate won't open"; return false; }
+  PCCERT_CONTEXT cert = nullptr;
+  while ((cert = CertEnumCertificatesInStore(store, cert))) {
+    DWORD sz = 0;
+    if (CertGetCertificateContextProperty(cert, CERT_KEY_PROV_INFO_PROP_ID, nullptr, &sz)) break;
+  }
+  if (!cert) { CertCloseStore(store, 0); if (err) *err = "no key in certificate"; return false; }
+  store_ = store;
+  cert_ = cert;
+  host_ = url->host;
+  port_ = url->port;
+  ca_pem_ = *ca;
+  user_ = j.value("username", "");
+  password_ = unprotect(j.value("password", ""));
+  machine_id_ = machine_id();
+  return true;
+}
+
+ServerApi::Reply ServerApi::raw(const std::string& method, const std::string& path, const std::string& body,
+                                const std::string& ct, int timeout_ms) {
+  HttpRequest r;
+  r.method = method;
+  r.host = host_;
+  r.port = port_;
+  r.path = path;
+  r.body = body;
+  r.content_type = ct;
+  r.bearer = token_;
+  r.client_cert = cert_;
+  r.ignore_cert_errors = true;
+  const std::string& ca = ca_pem_;
+  r.verify_server = [&ca](const void* sc) { return signed_by(static_cast<PCCERT_CONTEXT>(sc), ca); };
+  r.timeout_ms = timeout_ms;
+  HttpResult h = http(r);
+  return {h.status, h.body, h.status ? std::string() : h.error};
+}
+
+std::string reply_error(const ServerApi::Reply& r) {
+  if (!r.status) return r.error.empty() ? "can't reach the server" : r.error;
+  auto j = json::parse(r.body, nullptr, false);
+  if (!j.is_discarded() && j.is_object() && j.contains("error") && j["error"].is_string()) return j["error"];
+  return "server said " + std::to_string(r.status);
+}
+
+bool ServerApi::login(const std::string& user, const std::string& password, bool* must_change, std::string* err) {
+  json b = {{"username", user}, {"password", password}, {"machine_id", machine_id_}, {"client_build", this_build().build}};
+  auto r = raw("POST", "/api/login", b.dump(), "application/json", 15000);
+  if (r.status != 200) { if (err) *err = reply_error(r); return false; }
+  auto j = json::parse(r.body, nullptr, false);
+  if (j.is_discarded()) { if (err) *err = "unexpected reply"; return false; }
+  token_ = j.value("token", "");
+  if (must_change) *must_change = j.value("must_change_password", false);
+  user_ = user;
+  password_ = password;
+  // Save the sign-in (encrypted) so it renews by itself.
+  auto txt = read_file(state_file());
+  auto st = txt ? json::parse(*txt, nullptr, false) : json::object();
+  if (st.is_discarded()) st = json::object();
+  st["username"] = user;
+  st["password"] = protect(password);
+  atomic_write(state_file(), st.dump(2));
+  log_info("signed in to the friend server as {}", user);
+  return true;
+}
+
+bool ServerApi::change_password(const std::string& old_pw, const std::string& new_pw, std::string* err) {
+  json b = {{"old_password", old_pw}, {"new_password", new_pw}};
+  auto r = call("POST", "/api/password", b.dump());
+  if (r.status != 200) { if (err) *err = reply_error(r); return false; }
+  return login(user_, new_pw, nullptr, err);
+}
+
+void ServerApi::forget_credentials() {
+  password_.clear();
+  token_.clear();
+  auto txt = read_file(state_file());
+  auto st = txt ? json::parse(*txt, nullptr, false) : json();
+  if (!st.is_discarded() && st.is_object()) {
+    st.erase("password");
+    atomic_write(state_file(), st.dump(2));
+  }
+}
+
+ServerApi::Reply ServerApi::call(const std::string& method, const std::string& path, const std::string& body,
+                                 const std::string& ct, int timeout_ms) {
+  if (token_.empty() && !password_.empty()) login(user_, password_, nullptr, nullptr);
+  auto r = raw(method, path, body, ct, timeout_ms);
+  if (r.status == 401 && !password_.empty()) {
+    std::string err;
+    if (login(user_, password_, nullptr, &err)) r = raw(method, path, body, ct, timeout_ms);
+    else if (err.find("password") != std::string::npos) forget_credentials();  // changed elsewhere: ask again
+  }
+  return r;
+}
+
+}  // namespace gl

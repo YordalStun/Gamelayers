@@ -257,6 +257,13 @@ void Recorder::add_marker(Marker m) {
   save_session_locked();
 }
 
+void Recorder::set_extra(const std::string& key, const nlohmann::json& value) {
+  std::lock_guard lk(session_mu_);
+  if (session_.extra.value(key, nlohmann::json()) == value) return;
+  session_.extra[key] = value;
+  save_session_locked();
+}
+
 Session Recorder::snapshot() const {
   std::lock_guard lk(session_mu_);
   return session_;

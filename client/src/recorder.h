@@ -35,6 +35,7 @@ class Recorder {
 
   int64_t elapsed_ms() const;
   void add_marker(Marker m);
+  void set_extra(const std::string& key, const nlohmann::json& value);
   Session snapshot() const;
   fs::path folder() const { return dir_; }
   std::string status_line() const;  // "Recording 12:03 · h264_nvenc · 1920x1080"

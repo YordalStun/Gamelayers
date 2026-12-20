@@ -19,15 +19,18 @@ add_executable(GameLayers WIN32
   src/hotkeys.cpp
   src/http.cpp
   src/league_adapter.cpp
+  src/multicam.cpp
   src/muxer.cpp
   src/paths.cpp
   src/recorder.cpp
   src/selftest.cpp
   src/server_link.cpp
+  src/sync.cpp
   src/video_encoder.cpp
   src/ui/gfx.cpp
   src/ui/library.cpp
   src/ui/overlay.cpp
+  src/ui/prompt.cpp
   res/app.rc
 )
 add_dependencies(GameLayers gl_version)

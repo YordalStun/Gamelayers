@@ -20,6 +20,8 @@ class LeagueAdapter {
   void stop();
   bool connected() const { return connected_; }
   std::string player() const;
+  // Same for everyone in the match: a hash of the sorted player names and mode.
+  std::string match_key() const;
 
  private:
   void run();
@@ -30,6 +32,7 @@ class LeagueAdapter {
   MarkerFn on_marker_;
   mutable std::mutex mu_;
   std::string player_;
+  std::string match_key_;
 };
 
 }  // namespace gl

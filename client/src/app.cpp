@@ -19,6 +19,8 @@
 #include "recorder.h"
 #include "selftest.h"
 #include "server_link.h"
+#include "sync.h"
+#include "ui/prompt.h"
 #include "ui/gfx.h"
 #include "ui/library.h"
 #include "ui/overlay.h"
@@ -32,7 +34,7 @@ constexpr UINT WM_FINISHED = WM_APP + 3;   // lParam: Session* (owned by receive
 constexpr UINT WM_SHOW_LIBRARY = WM_APP + 4;
 constexpr UINT WM_SERVER = WM_APP + 5;     // lParam: ServerState* (owned by receiver)
 enum { HK_MARKER = 1, HK_TOGGLE, HK_LIBRARY };
-enum { MENU_LIBRARY = 100, MENU_MARK, MENU_PAUSE, MENU_RECORDINGS, MENU_ABOUT, MENU_IMPORT, MENU_QUIT };
+enum { MENU_LIBRARY = 100, MENU_MARK, MENU_PAUSE, MENU_RECORDINGS, MENU_ABOUT, MENU_IMPORT, MENU_SIGNIN, MENU_QUIT };
 constexpr UINT_PTR TIMER_DETECT = 1, TIMER_STATUS = 2, TIMER_SERVER = 3;
 
 struct Found {
@@ -98,6 +100,8 @@ class App {
   void about();
   void import_setup();
   void check_server();
+  void sign_in();
+  void update_presence();
 
   HINSTANCE inst_ = nullptr;
   HWND hwnd_ = nullptr;
@@ -118,6 +122,8 @@ class App {
   DWORD ignore_pid_ = 0;  // a game the user stopped by hand: don't restart until it exits
   ServerState server_;
   std::atomic<bool> server_checking_{false};
+  SyncWorker sync_;
+  bool signing_in_ = false;
 };
 
 int App::run(HINSTANCE inst) {
@@ -159,6 +165,7 @@ int App::run(HINSTANCE inst) {
   }).detach();
   server_ = load_server_state();
   check_server();
+  sync_.start(hwnd_, paths::recordings(cfg_));
 
   MSG msg;
   while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
@@ -166,6 +173,7 @@ int App::run(HINSTANCE inst) {
     DispatchMessageW(&msg);
   }
   if (rec_ && rec_->recording()) stop_recording("app closing");
+  sync_.stop();
   while (finishing_ > 0) Sleep(100);  // let MP4 conversion finish
   Shell_NotifyIconW(NIM_DELETE, &nid_);
   return 0;
@@ -214,6 +222,7 @@ LRESULT App::handle(UINT m, WPARAM wp, LPARAM lp) {
       }
       library_.refresh();
       tray_update();
+      sync_.wake();  // make and send the multi-cam copy
       return 0;
     }
     case WM_SERVER: {
@@ -223,6 +232,8 @@ LRESULT App::handle(UINT m, WPARAM wp, LPARAM lp) {
       return 0;
     }
     case WM_SHOW_LIBRARY: library_.show(); return 0;
+    case WM_SYNC_SIGNIN: sign_in(); return 0;
+    case WM_SYNC_STATUS: update_status(); return 0;
     case WM_COMMAND:
       switch (LOWORD(wp)) {
         case MENU_LIBRARY: library_.show(); break;
@@ -237,6 +248,7 @@ LRESULT App::handle(UINT m, WPARAM wp, LPARAM lp) {
           break;
         case MENU_ABOUT: about(); break;
         case MENU_IMPORT: import_setup(); break;
+        case MENU_SIGNIN: sign_in(); break;
         case MENU_QUIT: DestroyWindow(hwnd_); break;
       }
       return 0;
@@ -289,6 +301,7 @@ void App::tray_menu() {
               recording ? L"Stop this recording" : paused_ ? L"Resume auto-recording" : L"Pause auto-recording");
   AppendMenuW(m, MF_STRING, MENU_RECORDINGS, L"Open recordings folder");
   AppendMenuW(m, MF_STRING, MENU_IMPORT, L"Connect to a friend server\u2026");
+  if (server_.configured) AppendMenuW(m, MF_STRING, MENU_SIGNIN, L"Sign in to the friend server\u2026");
   AppendMenuW(m, MF_STRING, MENU_ABOUT, L"About");
   AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
   AppendMenuW(m, MF_STRING, MENU_QUIT, L"Quit");
@@ -404,7 +417,60 @@ void App::on_marker(Marker* raw) {
               cfg_.badge_sound, !manual);
 }
 
+void App::update_presence() {
+  std::string state = "idle", key;
+  if (rec_ && rec_->recording()) {
+    state = "in_game";
+    if (league_) {
+      key = league_->match_key();
+      if (!key.empty()) rec_->set_extra("match_key", key);
+    }
+  } else if (find_pid("LeagueClientUx.exe")) {
+    state = "queue";  // in the League client: lobby, queue or champ select
+  }
+  sync_.set_presence(state, current_.game && state == "in_game" ? current_.game->id : "", key);
+}
+
+void App::sign_in() {
+  if (signing_in_) return;
+  signing_in_ = true;
+  ServerApi api;
+  std::string err;
+  if (!api.open(&err)) {
+    MessageBoxW(nullptr, L"Connect to a friend server first (tray menu \u2192 Connect to a friend server).", L"Game Layers",
+                MB_OK | MB_ICONINFORMATION);
+    signing_in_ = false;
+    return;
+  }
+  std::wstring msg = L"Sign in to " + widen(server_.url) + L". The first time, use the temporary password your admin gave you.";
+  std::wstring user = widen(api.username());
+  for (;;) {
+    auto v = ui::prompt(nullptr, L"Sign in \u2014 Game Layers", msg, {{L"User name", user}, {L"Password", L"", true}}, L"Sign in");
+    if (!v) break;
+    user = (*v)[0];
+    bool must_change = false;
+    if (!api.login(narrow(user), narrow((*v)[1]), &must_change, &err)) {
+      msg = L"Couldn't sign in: " + widen(err);
+      continue;
+    }
+    while (must_change) {
+      auto p = ui::prompt(nullptr, L"New password \u2014 Game Layers", L"Choose your own password (at least 8 characters).",
+                          {{L"New password", L"", true}, {L"Type it again", L"", true}}, L"Save");
+      if (!p) break;
+      if ((*p)[0] != (*p)[1]) { MessageBoxW(nullptr, L"The two passwords don't match.", L"Game Layers", MB_OK); continue; }
+      if (api.change_password(narrow((*v)[1]), narrow((*p)[0]), &err)) must_change = false;
+      else MessageBoxW(nullptr, widen(err).c_str(), L"Game Layers", MB_OK | MB_ICONWARNING);
+    }
+    notify(L"Signed in", L"Your games will be shared with your group after each match.");
+    sync_.signed_in();
+    break;
+  }
+  signing_in_ = false;
+  check_server();
+}
+
 void App::update_status() {
+  update_presence();
   ui::LibraryStatus st;
   if (rec_ && rec_->recording()) {
     st.recording = L"\u25cf " + widen(rec_->status_line());
@@ -413,6 +479,7 @@ void App::update_status() {
   else if (paused_) st.recording = L"Auto-recording paused";
   else st.recording = L"Watching for games";
   st.server = widen(server_.summary());
+  if (auto sy = sync_.status(); !sy.empty() && server_.configured) st.server += L" \u00b7 " + widen(sy);
   st.server_mismatch = server_.mismatch;
   library_.set_status(st);
   tray_update();
@@ -441,6 +508,7 @@ void App::import_setup() {
   }
   server_ = load_server_state();
   check_server();
+  sign_in();
 }
 
 void App::check_server() {
