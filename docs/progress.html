@@ -54,7 +54,7 @@ code{background:var(--p2);padding:1px 6px;border-radius:6px;font-size:14px;overf
   <div>
     <h1>Recording works; now building the Library, timeline and settings</h1>
     <p class="lead">The Windows app and the friend server both build on GitHub from the same commit, so they always share a build number. On a Windows test machine with no GPU, the self-test records and converts video, and the client signs in and uploads to a real server. Capture and NVENC still need your RTX PC and a League match: use the checklist in <code>docs/TESTING.md</code>.</p>
-    <span class="badge" id="build">Last fully tested on CI: 0.1.0 · Build 53 (new Library + Settings)</span>
+    <span class="badge" id="build">Last fully tested on CI: 0.1.0 · Build 60 (Crew, installer, welcome)</span>
   </div>
 </header>
 
@@ -89,9 +89,9 @@ const todo=[
  ["Settings window","d","Quality, frame rate, encoder, hotkeys, badge and sound, recordings folder, storage cap, start with Windows, friend server.","53"],
  ["Clip editor","d","Pick in and out points on the timeline and export a clip; highlights saved as clips automatically.","54"],
  ["Night-time compression","d","Recordings older than 14 days re-encoded with your graphics card between 01:00 and 07:00, only when the PC is idle; checked before the original is replaced. Keep protects a match. Storage cap enforced. Needs your RTX to confirm (CI has no GPU).","55"],
- ["Crew screens","w","Crew page: friends online, weekly upload meter, friends' videos, full-quality requests (Send / Decline). Match page: switch to a friend's view in sync, ask for a minute in full quality.","57"],
+ ["Crew screens","d","Crew page: friends online, weekly upload meter, friends' videos, full-quality requests (Send / Decline). Match page: switch to a friend's view in sync, ask for a minute in full quality.","57"],
  ["Record any game","d","Games without a game pack are recorded too, named from the exe or window title. Marker hotkey works; automatic markers wait for a game pack.","54"],
- ["Installer + first-run setup","w","Setup exe installs for you only (no admin), Start menu, Apps & features entry, updates close the app safely. First run: a 3-step welcome with start with Windows, folder, badge and friend server.","58"],
+ ["Installer + first-run setup","d","Setup exe installs for you only (no admin), Start menu, Apps & features entry, updates close the app safely. First run: a 3-step welcome with start with Windows, folder, badge and friend server. CI installs, updates and uninstalls it on real Windows.","60"],
 ];
 const nd=todo.filter(t=>t[1]=='d').length, nw=todo.filter(t=>t[1]=='w').length;
 document.getElementById('count').textContent=`${nd} of ${todo.length} done · ${nw} in progress`;
