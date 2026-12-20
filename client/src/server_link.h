@@ -1,5 +1,7 @@
 #pragma once
+#include <functional>
 #include <string>
+#include "gl/util.h"
 
 namespace gl {
 
@@ -38,6 +40,9 @@ class ServerApi {
   struct Reply { int status = 0; std::string body; std::string error; };
   Reply call(const std::string& method, const std::string& path, const std::string& body = {},
              const std::string& content_type = "application/json", int timeout_ms = 15000);
+  // GET a large file to disk, resuming a partial file. progress(done, total).
+  bool download(const std::string& path, const fs::path& file, const std::function<bool()>& cancel,
+                const std::function<void(uint64_t, uint64_t)>& progress, std::string* err);
 
  private:
   Reply raw(const std::string& method, const std::string& path, const std::string& body, const std::string& ct,

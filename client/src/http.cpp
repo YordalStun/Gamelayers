@@ -32,6 +32,7 @@ HttpResult http(const HttpRequest& r) {
   std::wstring headers;
   if (!r.body.empty()) headers += L"Content-Type: " + widen(r.content_type) + L"\r\n";
   if (!r.bearer.empty()) headers += L"Authorization: Bearer " + widen(r.bearer) + L"\r\n";
+  if (!r.range.empty()) headers += L"Range: " + widen(r.range) + L"\r\n";
   BOOL ok = WinHttpSendRequest(q, headers.empty() ? WINHTTP_NO_ADDITIONAL_HEADERS : headers.c_str(), (DWORD)-1L,
                                (void*)r.body.data(), (DWORD)r.body.size(), (DWORD)r.body.size(), 0);
   if (!ok || !WinHttpReceiveResponse(q, nullptr)) {
@@ -54,6 +55,13 @@ HttpResult http(const HttpRequest& r) {
   for (;;) {
     DWORD avail = 0;
     if (!WinHttpQueryDataAvailable(q, &avail) || !avail) break;
+    if (r.sink && status >= 200 && status < 300) {
+      std::string buf(std::min<DWORD>(avail, 1u << 20), '\0');
+      DWORD got = 0;
+      if (!WinHttpReadData(q, buf.data(), (DWORD)buf.size(), &got) || !got) break;
+      if (!r.sink(buf.data(), got)) { out.error = "stopped"; break; }
+      continue;
+    }
     size_t old = out.body.size();
     out.body.resize(old + avail);
     DWORD got = 0;

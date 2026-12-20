@@ -3,6 +3,7 @@
 #include <wincrypt.h>
 #include <winhttp.h>
 #include <format>
+#include <fstream>
 #include <optional>
 #include <nlohmann/json.hpp>
 #include "gl/json_safe.h"
@@ -240,6 +241,61 @@ ServerApi::Reply ServerApi::raw(const std::string& method, const std::string& pa
   r.timeout_ms = timeout_ms;
   HttpResult h = http(r);
   return {h.status, h.body, h.status ? std::string() : h.error};
+}
+
+bool ServerApi::download(const std::string& path, const fs::path& file, const std::function<bool()>& cancel,
+                         const std::function<void(uint64_t, uint64_t)>& progress, std::string* err) {
+  const fs::path part = fs::path(file.wstring() + L".part");
+  for (int attempt = 0; attempt < 2; ++attempt) {
+    std::error_code ec;
+    uint64_t have = fs::exists(part, ec) ? fs::file_size(part, ec) : 0;
+    // How big is it? (HEAD isn't routed; the upload record has the size.)
+    HttpRequest r;
+    r.method = "GET";
+    r.host = host_;
+    r.port = port_;
+    r.path = path;
+    r.bearer = token_;
+    r.client_cert = cert_;
+    r.ignore_cert_errors = true;
+    const std::string& ca = ca_pem_;
+    r.verify_server = [&ca](const void* sc) { return signed_by(static_cast<PCCERT_CONTEXT>(sc), ca); };
+    r.timeout_ms = 120'000;
+    if (have) r.range = "bytes=" + std::to_string(have) + "-";
+    std::ofstream out;
+    bool opened = false;
+    uint64_t done = have;
+    r.sink = [&](const char* p, size_t n) {
+      if (!opened) {
+        out.open(part, std::ios::binary | (have ? std::ios::app : std::ios::trunc));
+        opened = true;
+      }
+      out.write(p, (std::streamsize)n);
+      done += n;
+      if (progress) progress(done, 0);
+      return !(cancel && cancel()) && out.good();
+    };
+    HttpResult h = http(r);
+    out.close();
+    if (h.status == 401 && attempt == 0 && login(user_, password_, nullptr, nullptr)) continue;
+    if (h.status == 200 && have) {
+      // The server ignored the range and sent it all: what we wrote was appended. Start again cleanly.
+      fs::remove(part, ec);
+      if (attempt == 0) continue;
+    }
+    if (h.status == 416) { fs::remove(part, ec); continue; }
+    if (h.status != 200 && h.status != 206) {
+      if (err) *err = h.status ? reply_error({h.status, h.body, h.error}) : h.error;
+      return false;
+    }
+    if (!h.error.empty()) { if (err) *err = h.error; return false; }  // stopped part-way: resume next time
+    fs::remove(file, ec);
+    fs::rename(part, file, ec);
+    if (ec) { if (err) *err = ec.message(); return false; }
+    return true;
+  }
+  if (err) *err = "download failed";
+  return false;
 }
 
 std::string reply_error(const ServerApi::Reply& r) {

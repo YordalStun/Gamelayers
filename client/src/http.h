@@ -22,6 +22,10 @@ struct HttpRequest {
   // Called with the server's PCCERT_CONTEXT before the body is read; false aborts.
   std::function<bool(const void*)> verify_server;
   int timeout_ms = 3000;
+  std::string range;  // "bytes=1000-" to resume a download
+  // Large downloads: the body goes here instead of HttpResult::body (only for
+  // 2xx replies). Return false to stop.
+  std::function<bool(const char*, size_t)> sink;
 };
 HttpResult http(const HttpRequest& r);
 }
