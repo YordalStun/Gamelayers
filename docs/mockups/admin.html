@@ -212,9 +212,28 @@
         </div>
         <div class="grid2">
           <div class="card">
-            <div class="label">Re-encode target</div>
-            <div class="row"><select><option>Lower size: 720p to 540p</option><option>Better codec: H.264 to HEVC</option><option>Better codec: H.264 to AV1</option></select></div>
-            <div class="note">AV1 on this VPS (no GPU) will be very slow. The speed test decides which options stay enabled.</div>
+            <div class="label">Re-encode target (video only)</div>
+            <div class="grid2" style="grid-template-columns:1fr 1fr">
+              <div class="field"><label>Codec</label>
+                <select>
+                  <option>H.264 (AVC)</option>
+                  <option selected>H.265 (HEVC)</option>
+                  <option>AV1</option>
+                  <option>H.266 (VVC), slowest</option>
+                </select></div>
+              <div class="field"><label>Resolution</label>
+                <select><option>Keep source</option><option selected>720p</option><option>540p</option><option>480p</option></select></div>
+              <div class="field"><label>Frame rate</label>
+                <select><option>Keep source</option><option selected>30 fps</option><option>60 fps</option><option>24 fps</option></select></div>
+              <div class="field"><label>Bitrate</label>
+                <select><option>Auto (quality target)</option><option selected>3 Mbps</option><option>5 Mbps</option><option>8 Mbps</option><option>Custom…</option></select></div>
+              <div class="field"><label>Quality (CRF / CQ)</label>
+                <input value="26" style="width:100%"></div>
+              <div class="field"><label>Encoder</label>
+                <select><option selected>Software (VPS CPU)</option><option>Hardware (if VPS has one)</option></select></div>
+            </div>
+            <div class="row" style="margin-top:10px"><span class="pill ok">Audio: copied untouched, 5 tracks</span></div>
+            <div class="note">Only the video is re-encoded. Every audio track is copied bit for bit and checked after each job. AV1 and VVC on this VPS (no GPU) will be very slow. The speed test decides which options stay enabled.</div>
           </div>
           <div class="card">
             <div class="label">Speed test on VPS</div>
@@ -228,6 +247,7 @@
           <table>
             <tr><th>Job</th><th>Size</th><th>Progress</th><th>Window</th></tr>
             <tr><td>Crew, 12 Dec, multi-cam</td><td>1.8 GB → 0.9 GB</td><td>64%</td><td>01:00 to 07:00</td></tr>
+            <tr><td>Crew, 10 Dec, multi-cam (H.265, 3 Mbps)</td><td>1.6 GB → 0.6 GB</td><td><span class="pill ok">done · audio 5/5 ok</span></td><td>01:00 to 07:00</td></tr>
             <tr><td>Raid night, 11 Dec, multi-cam</td><td>1.2 GB</td><td>queued</td><td>01:00 to 07:00</td></tr>
           </table>
         </div>

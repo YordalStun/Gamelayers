@@ -131,6 +131,13 @@ Each session file contains these tracks, in this order:
 | 4 | Rest of system | Full mix minus tracks 2 and 3 (computed in software) |
 
 - Tracks are encoded separately as AAC (default 160 kb/s), and Opus is an option later.
+
+**Audio integrity rule (decided, applies to the client and the server)**
+- Audio layers are never changed, merged, dropped or re-encoded by any re-encode, archive or server job. Video is the only thing re-encoded.
+- Every audio track is copied bit for bit (stream copy) into the new file.
+- After each re-encode or archive job, the file is checked: track count, track order, codec and duration of each audio track must match the source. If any check fails, the job is rejected, the source is kept, and the owner is alerted.
+- The client's Discord, mic, game and system layers stay as five separate tracks in every file the client makes, live or archived.
+- Server copies keep the same five tracks, so multi-cam playback still has every layer.
 - Track 4 is derived, so the sum of tracks 1 to 4 approximates track 0 within a small tolerance. The tolerance is tested.
 
 ---
@@ -427,7 +434,8 @@ A small program that connects to the server and lets the owner:
 - **Quiet hours:** set in the panel. Default window is 01:00 to 07:00.
 - **Server re-encoding:** only the server's stored multi-cam copies, never friends' originals or requested full-quality clips.
 - **CPU encoding:** test on the VPS first, then set the limits from the measured speed. Re-encoding runs only in quiet hours, one job at a time, and pauses if a friend starts an upload.
-- **Re-encode targets:** lower settings (for example 720p to 540p) or better codecs (for example H.264 to HEVC), chosen in the panel.
+- **Re-encode targets (video only):** codec (H.264, **H.265/HEVC**, AV1, **H.266/VVC**), resolution, frame rate, bitrate or quality target (CRF/CQ), and encoder (software or hardware, if the VPS has one). All are set in the panel. VVC and AV1 are very slow on the VPS CPU and are enabled only if the speed test passes.
+- **Audio is never re-encoded on the server.** See the audio rule below.
 - **Speed caps:** separate upload and download caps on the server, set in the panel. They must stay at or below the 100 Mbps link. The default is 100 Mbps each way, so caps are only needed to keep the link free for other use. Caps apply to the whole server, and can also be set per friend.
 
 ### 8.3 Security model (decided: certificates, not passwords alone)
