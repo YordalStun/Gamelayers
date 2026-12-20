@@ -422,7 +422,14 @@ A small program that connects to the server and lets the owner:
 
 **Conflict to resolve:** section 8.1 and the encoding rules say the server never encodes. Server-side re-encoding is now requested for quiet hours. The VPS has **2 CPU cores and no GPU**, so software encoding will be slow. Quiet-hours re-encoding may only be able to handle a few hours of footage a night. This needs a test on the VPS before it is promised.
 
-**Open:** see section 11.
+**Decided:**
+- **Panel form:** a desktop app on the owner's PC. It connects to the VPS over HTTPS with an admin login.
+- **Quiet hours:** set in the panel. Default window is 01:00 to 07:00.
+- **Server re-encoding:** only the server's stored multi-cam copies, never friends' originals or requested full-quality clips.
+- **CPU encoding:** test on the VPS first, then set the limits from the measured speed. Re-encoding runs only in quiet hours, one job at a time, and pauses if a friend starts an upload.
+- **Re-encode targets:** lower settings (for example 720p to 540p) or better codecs (for example H.264 to HEVC), chosen in the panel.
+
+**Open:** the panel's login method and how it is kept secure on the internet (for example an IP allow-list, or a VPN into the VPS).
 
 ## 9. Error handling
 
