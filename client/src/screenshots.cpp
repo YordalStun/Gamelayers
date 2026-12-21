@@ -237,8 +237,8 @@ int run_screenshots(HINSTANCE inst, const fs::path& out) {
     lib.open_match(newest);
   }
   saved += shoot(lib.hwnd(), out / L"3-library-match.png");
-  // A wide window: the space beside the video shows the moments panel.
-  SetWindowPos(lib.hwnd(), HWND_TOP, 0, 0, 1900, 860, SWP_SHOWWINDOW);
+  // A short window (like a wide one): the space beside the video shows the moments panel.
+  SetWindowPos(lib.hwnd(), HWND_TOP, 0, 0, 1040, 640, SWP_SHOWWINDOW);  // short: the video is height-bound
   pump(300);
   saved += shoot(lib.hwnd(), out / L"3e-library-match-wide.png");
   SetWindowPos(lib.hwnd(), HWND_TOP, 40, 40, 1400, 900, SWP_SHOWWINDOW);
