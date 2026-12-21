@@ -19,14 +19,14 @@ using Microsoft::WRL::ComPtr;
 namespace {
 
 constexpr float kNav = 220, kPad = 30;
-enum HitId { H_NAV = 1, H_DROP, H_TOGGLE, H_HOTKEY, H_MINUS, H_PLUS, H_BUTTON, H_GAME, H_UNIGNORE };
+enum HitId { H_NAV = 1, H_TEMPLATE, H_ADVANCED, H_DROP, H_TOGGLE, H_HOTKEY, H_MINUS, H_PLUS, H_BUTTON, H_GAME, H_UNIGNORE };
 enum Key {
   K_NONE, K_QUALITY, K_FPS, K_ENCODER, K_CODEC, K_BITRATE, K_MIC, K_DISCORD, K_MIC_MONO, K_AAC, K_HK_MARK, K_HK_TOGGLE,
   K_HK_LIB, K_BADGE, K_SOUND, K_PRE, K_POST, K_OTHER_GAMES, K_DIR, K_CAP, K_RETENTION, K_ARCHIVE_ON,
   K_ARCHIVE_CODEC, K_ARCHIVE_WINDOW, K_START_WIN, K_SERVER_CONNECT, K_SERVER_SIGNIN, K_SERVER_FORGET, K_SELFTEST,
-  K_OPEN_LOGS, K_OPEN_DATA
+  K_OPEN_LOGS, K_OPEN_DATA, K_RES
 };
-const wchar_t* kPages[] = {L"Recording", L"Audio", L"Hotkeys & markers", L"Games", L"Storage", L"Friend server", L"About"};
+const wchar_t* kPages[] = {L"Recording", L"Audio", L"Hotkeys & markers", L"Games", L"Storage", L"Crew Clips", L"About"};
 constexpr int kPageCount = 7;
 
 std::wstring w(const std::string& s) { return widen(s); }
@@ -36,6 +36,7 @@ struct Opt { std::string value; std::wstring label; };
 std::vector<Opt> options(int key) {
   switch (key) {
     case K_QUALITY: return {{"light", L"Light \u2014 smallest files"}, {"balanced", L"Balanced"}, {"high", L"High \u2014 best picture"}};
+    case K_RES: return {{"720", L"720p"}, {"1080", L"1080p"}, {"1440", L"1440p"}, {"0", L"Match the game"}};
     case K_FPS: return {{"30", L"30 fps"}, {"60", L"60 fps"}, {"120", L"120 fps"}, {"144", L"144 fps"}};
     case K_ENCODER: return {{"auto", L"Automatic (NVIDIA NVENC if you have it)"}, {"nvenc", L"NVIDIA NVENC"}, {"software", L"Windows encoder"}};
     case K_CODEC: return {{"h264", L"H.264 \u2014 plays everywhere"}, {"hevc", L"HEVC \u2014 smaller"}, {"av1", L"AV1 \u2014 smallest (RTX 40+)"}};
@@ -52,6 +53,7 @@ std::vector<Opt> options(int key) {
 std::string current(const Config& c, int key) {
   switch (key) {
     case K_QUALITY: return c.quality;
+    case K_RES: return std::to_string(c.max_height);
     case K_FPS: return std::to_string(c.fps);
     case K_ENCODER: return c.encoder;
     case K_CODEC: return c.live_codec;
@@ -67,6 +69,7 @@ std::string current(const Config& c, int key) {
 void apply(Config& c, int key, const std::string& v) {
   switch (key) {
     case K_QUALITY: c.quality = v; break;
+    case K_RES: c.max_height = std::atoi(v.c_str()); break;
     case K_FPS: c.fps = std::atoi(v.c_str()); break;
     case K_ENCODER: c.encoder = v; break;
     case K_CODEC: c.live_codec = v; break;
@@ -154,8 +157,9 @@ bool starts_with_windows() {
 
 // ---------------------------------------------------------------- window
 
-void SettingsWindow::create(HINSTANCE inst, const std::wstring& build) {
+void SettingsWindow::create(HINSTANCE inst, const std::wstring& build, HWND parent) {
   inst_ = inst;
+  child_ = parent != nullptr;
   build_ = build;
   WNDCLASSEXW wc{sizeof(wc)};
   wc.lpfnWndProc = proc;
@@ -165,8 +169,12 @@ void SettingsWindow::create(HINSTANCE inst, const std::wstring& build) {
   wc.hIcon = make_app_icon(32);
   wc.hIconSm = make_app_icon(16);
   RegisterClassExW(&wc);
-  hwnd_ = CreateWindowExW(0, L"GameLayersSettings", L"Game Layers settings", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT,
-                          CW_USEDEFAULT, 1000, 720, nullptr, nullptr, inst, this);
+  if (child_)
+    hwnd_ = CreateWindowExW(0, L"GameLayersSettings", L"Settings", WS_CHILD | WS_CLIPSIBLINGS, 0, 0, 100, 100, parent, nullptr,
+                            inst, this);
+  else
+    hwnd_ = CreateWindowExW(0, L"GameLayersSettings", L"Game Layers settings", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT,
+                            CW_USEDEFAULT, 1000, 720, nullptr, nullptr, inst, this);
 }
 
 void SettingsWindow::show(const Config& cfg, int page) {
@@ -199,8 +207,12 @@ void SettingsWindow::show(const Config& cfg, int page) {
       mics_.push_back(m);
     }
   }
-  ShowWindow(hwnd_, IsIconic(hwnd_) ? SW_RESTORE : SW_SHOW);
-  SetForegroundWindow(hwnd_);
+  if (child_) {
+    InvalidateRect(hwnd_, nullptr, FALSE);  // the Library shows and places it
+  } else {
+    ShowWindow(hwnd_, IsIconic(hwnd_) ? SW_RESTORE : SW_SHOW);
+    SetForegroundWindow(hwnd_);
+  }
   InvalidateRect(hwnd_, nullptr, FALSE);
 }
 
@@ -267,6 +279,7 @@ LRESULT SettingsWindow::handle(UINT m, WPARAM wp, LPARAM lp) {
       }
       break;
     case WM_MOUSELEAVE: tracking_ = false; hover_id_ = 0; InvalidateRect(hwnd_, nullptr, FALSE); return 0;
+    case WM_LBUTTONDOWN: SetFocus(hwnd_); return 0;  // keys (hotkey capture, Esc) come here
     case WM_LBUTTONUP: click(dip(GET_X_LPARAM(lp)), dip(GET_Y_LPARAM(lp))); return 0;
     case WM_MOUSEWHEEL: {
       const float view = cv_.height() - 70;
@@ -290,7 +303,11 @@ LRESULT SettingsWindow::handle(UINT m, WPARAM wp, LPARAM lp) {
         InvalidateRect(hwnd_, nullptr, FALSE);
         return 0;
       }
-      if (wp == VK_ESCAPE) { ShowWindow(hwnd_, SW_HIDE); return 0; }
+      if (wp == VK_ESCAPE) {
+        if (child_) { if (on_close) on_close(); }
+        else ShowWindow(hwnd_, SW_HIDE);
+        return 0;
+      }
       break;
   }
   return DefWindowProcW(hwnd_, m, wp, lp);
@@ -333,6 +350,10 @@ void SettingsWindow::click(float x, float y) {
   switch (h->id) {
     case H_NAV: page_ = k; scroll_ = 0; capturing_ = 0; saved_note_.clear(); break;
     case H_DROP: dropdown(k, h->r); break;
+    case H_TEMPLATE:
+      if (k >= 0 && k < (int)quality_templates().size()) { apply_template(cfg_, quality_templates()[k]); changed(); }
+      break;
+    case H_ADVANCED: advanced_ = !advanced_; break;
     case H_HOTKEY: capturing_ = capturing_ == k ? 0 : k; saved_note_ = capturing_ ? L"Press the keys now (Esc to cancel)" : L""; break;
     case H_TOGGLE:
       switch (k) {
@@ -386,7 +407,7 @@ void SettingsWindow::click(float x, float y) {
         case K_SERVER_CONNECT: if (on_import_setup) on_import_setup(); break;
         case K_SERVER_SIGNIN: if (on_sign_in) on_sign_in(); break;
         case K_SERVER_FORGET:
-          if (MessageBoxW(hwnd_, L"Sign out of the friend server on this PC? You can sign in again with your password.",
+          if (MessageBoxW(hwnd_, L"Sign out of Crew Clips on this PC? You can sign in again with your password.",
                           L"Game Layers", MB_YESNO | MB_ICONQUESTION) == IDYES && on_forget_server)
             on_forget_server();
           break;
@@ -493,16 +514,65 @@ void SettingsWindow::paint() {
   };
 
   switch (page_) {
-    case 0:  // Recording
-      choice(K_QUALITY, L"Quality", L"Balanced suits most PCs. High uses a higher bit rate for crisper fights.");
-      choice(K_FPS, L"Frame rate", L"Recording above 60 fps makes big files. The game itself is not limited.");
-      choice(K_CODEC, L"Video format", L"H.264 plays on anything. HEVC and AV1 need less space.");
-      choice(K_ENCODER, L"Encoder", L"NVENC records on the graphics card with almost no effect on your frame rate.");
-      choice(K_BITRATE, L"Bit rate", L"Automatic picks one from your resolution, frame rate and quality.");
+    case 0: {  // Recording
+      cv_.text(L"Pick your quality", {cx, y, cx + cw, y + 30}, 19, kText, 1, DWRITE_FONT_WEIGHT_BOLD);
+      cv_.text(L"Lowest to highest. Open Advanced for the full set of encoder options.", {cx, y + 30, cx + cw, y + 52}, 13.5f, kMuted);
+      y += 64;
+      cv_.text(L"QUALITY TEMPLATE", {cx, y, cx + cw, y + 20}, 12, kMuted, 1, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+      y += 28;
+      const auto& tpl = quality_templates();
+      const QualityTemplate* on = matching_template(cfg_);
+      const UINT32 colours[] = {0x34D399, kCyan, kViolet, kPink, kGold};
+      const float gap = 10, card_w = (cw - gap * (tpl.size() - 1)) / tpl.size(), card_h = 128;
+      for (size_t i = 0; i < tpl.size(); ++i) {
+        const auto& t = tpl[i];
+        const UINT32 c = colours[i % 5];
+        D2D1_RECT_F r{cx + i * (card_w + gap), y, cx + i * (card_w + gap) + card_w, y + card_h};
+        const bool sel = on == &t, hov = hover_id_ == H_TEMPLATE && hover_arg_ == (int)i;
+        cv_.fill(r, sel ? kPanel2 : kPanel, 1, 14);
+        cv_.stroke(r, sel ? c : 0xFFFFFF, sel ? 0.9f : (hov ? 0.22f : 0.08f), 14, sel ? 1.5f : 1.f);
+        cv_.fill({r.left + 14, r.top + 12, r.right - 14, r.top + 16}, c, sel ? 1.f : 0.45f, 2);
+        cv_.text(widen(t.name), {r.left + 14, r.top + 24, r.right - 8, r.top + 48}, 15, c, 1, DWRITE_FONT_WEIGHT_BOLD);
+        const std::wstring res = t.max_height ? std::format(L"{}p", t.max_height) : std::wstring(L"Match game");
+        cv_.para(std::format(L"{} \u00b7 {} fps", res, t.fps), {r.left + 14, r.top + 50, r.right - 8, r.top + 86}, 12.5f, kText);
+        cv_.para(std::format(L"{} Mbps \u00b7 ~{:.1f} GB/h", t.kbps / 1000, gb_per_hour(t.kbps)),
+                 {r.left + 14, r.top + 88, r.right - 8, r.bottom - 6}, 12, kMuted);
+        cv_.hit(r, H_TEMPLATE, (int)i);
+      }
+      y += card_h + 14;
+      {
+        const int kbps = cfg_.bitrate_kbps ? cfg_.bitrate_kbps : auto_bitrate_kbps(cfg_.quality, 1920, 1080, cfg_.fps);
+        const std::wstring res = cfg_.max_height ? std::format(L"{}p", cfg_.max_height) : std::wstring(L"the game's own size");
+        std::wstring line = std::format(L"{} \u00b7 about {:.1f} GB per hour at {:g} Mbps \u00b7 {} \u00b7 {} fps",
+                                        on ? widen(on->name) : std::wstring(L"Custom"), gb_per_hour(kbps), kbps / 1000.0, res, cfg_.fps);
+        if (!cfg_.bitrate_kbps) line += L" (automatic bit rate, shown for 1080p)";
+        cv_.text(line, {cx, y, cx + cw, y + 22}, 13, on ? kText : kGold);
+        y += 34;
+      }
+      // Advanced encoding: everything the templates set, and more.
+      {
+        D2D1_RECT_F r{cx, y, cx + cw, y + 50};
+        const bool hov = hover_id_ == H_ADVANCED;
+        cv_.fill(r, hov ? kPanel2 : kPanel, 1, 12);
+        cv_.stroke(r, 0xFFFFFF, 0.08f, 12);
+        cv_.text(L"Advanced encoding", {r.left + 18, r.top, r.right - 40, r.bottom}, 15, kText, 1, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+        cv_.text(advanced_ ? L"\u25b4" : L"\u25be", {r.right - 34, r.top, r.right - 12, r.bottom}, 16, kCyan);
+        cv_.hit(r, H_ADVANCED, 0);
+        y += 62;
+      }
+      if (advanced_) {
+        choice(K_RES, L"Resolution", L"Bigger games are scaled down to this on the graphics card.");
+        choice(K_FPS, L"Frame rate", L"Recording above 60 fps makes big files. The game itself is not limited.");
+        choice(K_BITRATE, L"Bit rate", L"Automatic picks one from your resolution, frame rate and quality.");
+        choice(K_QUALITY, L"Automatic bit rate level", L"Only used when the bit rate is Automatic.");
+        choice(K_CODEC, L"Video format", L"H.264 plays on anything. HEVC and AV1 need less space.");
+        choice(K_ENCODER, L"Encoder", L"NVENC records on the graphics card with almost no effect on your frame rate.");
+      }
       heading(L"WHILE YOU PLAY");
       toggle(H_TOGGLE, K_BADGE, L"Show a badge when a moment is marked", L"A small pill at the top of the screen for 2 seconds.", cfg_.badge_enabled);
       toggle(H_TOGGLE, K_SOUND, L"Play a chime when a moment is marked", L"Useful in exclusive fullscreen, where the badge can't show.", cfg_.badge_sound);
       break;
+    }
     case 1:  // Audio
       cv_.para(L"Every recording has five audio tracks you can mix later: everything, your mic, Discord, the game, and "
                L"the rest of your PC. Most players play the first track.",
@@ -512,7 +582,6 @@ void SettingsWindow::paint() {
       toggle(H_TOGGLE, K_MIC_MONO, L"Treat my mic as mono",
              L"For mics that only come out of one ear, or go missing in clips. Your voice goes equally into both ears.",
              cfg_.mic_mono);
-      toggle(H_TOGGLE, K_DISCORD, L"Record Discord on its own track", L"Your friends' voices, separate from the game.", cfg_.discord_track);
       choice(K_AAC, L"Audio quality", L"160 kb/s per track is plenty for voice and game sound.");
       break;
     case 2:  // Hotkeys & markers
@@ -561,10 +630,10 @@ void SettingsWindow::paint() {
       choice(K_ARCHIVE_CODEC, L"Compress to", L"AV1 needs an RTX 40 or newer to be quick.");
       choice(K_ARCHIVE_WINDOW, L"When", L"Only runs if the PC is idle and no game is open.");
       break;
-    case 5:  // Friend server
+    case 5:  // Crew Clips
       cv_.para(server_text_.empty() ? L"Not connected." : server_text_, {cx, y, cx + cw, y + 44}, 14.5f, kText);
       y += 54;
-      button(K_SERVER_CONNECT, L"Connect to a friend server", L"Open the setup file your server admin sent you.",
+      button(K_SERVER_CONNECT, L"Connect to Crew Clips", L"Open the setup file your server admin sent you.",
              server_configured_ ? L"Use another file\u2026" : L"Open setup file\u2026", !server_configured_);
       if (server_configured_) {
         button(K_SERVER_SIGNIN, L"Sign in again", L"If your password changed.", L"Sign in\u2026");

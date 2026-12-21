@@ -8,7 +8,7 @@
 namespace gl::ui {
 
 // First run: what Game Layers does, the few choices that matter, and the
-// friend server. Three steps; closing the window counts as "skip".
+// Crew Clips server. Three steps; closing the window counts as "skip".
 class WelcomeWindow {
  public:
   std::function<void(const Config&)> on_finish;  // welcome_done is set

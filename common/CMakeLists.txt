@@ -9,6 +9,7 @@ add_library(gl_common STATIC
   src/schedule.cpp
   src/league.cpp
   src/util.cpp
+  src/audio_match.cpp
 )
 add_dependencies(gl_common gl_version)
 target_include_directories(gl_common PUBLIC include ${GL_GEN_DIR})

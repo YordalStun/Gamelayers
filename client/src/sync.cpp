@@ -24,7 +24,7 @@ void SyncWorker::start(HWND notify, fs::path recordings) {
   notify_ = notify;
   root_ = std::move(recordings);
   stop_ = false;
-  th_ = std::thread([this] { guarded("friend server sync", [this] { run(); }); });
+  th_ = std::thread([this] { guarded("Crew Clips sync", [this] { run(); }); });
 }
 
 void SyncWorker::set_root(fs::path recordings) {
@@ -107,7 +107,7 @@ void SyncWorker::run() {
       if (a->open(nullptr) && a->has_credentials()) api = std::move(a);
       else {
         if (!asked_signin_.exchange(true)) PostMessageW(notify_, WM_SYNC_SIGNIN, 0, 0);
-        set_status("Friend server: sign in to share games");
+        set_status("Crew Clips: sign in to share games");
         continue;
       }
     }
@@ -184,7 +184,7 @@ void SyncWorker::run() {
           save_session(file, *s);
           continue;
         }
-        if (r.status != 201) { set_status("Friend server: " + reply_error(r)); break; }
+        if (r.status != 201) { set_status("Crew Clips: " + reply_error(r)); break; }
         auto j = parse_object(r.body);
         id = j.value("id", "");
         chunk = std::clamp<int64_t>(j.value("chunk_bytes", chunk), 1 << 20, 16 << 20);
@@ -232,7 +232,7 @@ void SyncWorker::run() {
         save_session(file, *s);
         fs::remove(copy, ec);
         log_info("uploaded multi-cam copy of {} ({})", s->id, format_bytes(bytes));
-        set_status("Friend server: up to date");
+        set_status("Crew Clips: up to date");
         wake();  // there may be more
       }
       break;

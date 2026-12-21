@@ -220,7 +220,7 @@ int run_screenshots(HINSTANCE inst, const fs::path& out) {
   lib.on_settings = [] {};
   ui::LibraryStatus st;
   st.recording = L"Watching for games";
-  st.server = L"Friend server: in sync (both " + widen(build_label()) + L")";
+  st.server = L"Crew Clips: in sync (both " + widen(build_label()) + L")";
   lib.set_status(st);
   SetWindowPos(lib.hwnd(), HWND_TOP, 40, 40, 1400, 900, SWP_SHOWWINDOW);
   lib.show();
@@ -237,17 +237,36 @@ int run_screenshots(HINSTANCE inst, const fs::path& out) {
     lib.open_match(newest);
   }
   saved += shoot(lib.hwnd(), out / L"3-library-match.png");
+  // A wide window: the space beside the video shows the moments panel.
+  SetWindowPos(lib.hwnd(), HWND_TOP, 0, 0, 1900, 860, SWP_SHOWWINDOW);
+  pump(300);
+  saved += shoot(lib.hwnd(), out / L"3e-library-match-wide.png");
+  SetWindowPos(lib.hwnd(), HWND_TOP, 40, 40, 1400, 900, SWP_SHOWWINDOW);
+  pump(300);
   lib.show_clip_editor();
   saved += shoot(lib.hwnd(), out / L"3b-library-clip-editor.png");
   lib.show_crew();
   saved += shoot(lib.hwnd(), out / L"3c-crew.png");
+  Config cfg = Config::defaults();
+  {
+    // Settings as a page of the Library (how the app shows them).
+    ui::SettingsWindow inset;
+    inset.create(inst, build, lib.hwnd());
+    inset.set_server_text(L"Crew Clips: in sync (both " + widen(build_label()) + L")", true);
+    lib.set_settings_view(inset.hwnd());
+    inset.show(cfg, 0);
+    lib.show_settings_page();
+    pump(300);
+    saved += shoot(lib.hwnd(), out / L"3d-settings-in-library.png");
+    lib.close_settings_page();
+    lib.set_settings_view(nullptr);
+  }
   ShowWindow(lib.hwnd(), SW_HIDE);
 
   ui::SettingsWindow set;
   set.create(inst, build);
-  set.set_server_text(L"Friend server: in sync (both " + widen(build_label()) + L")", true);
+  set.set_server_text(L"Crew Clips: in sync (both " + widen(build_label()) + L")", true);
   SetWindowPos(set.hwnd(), HWND_TOP, 40, 40, 1100, 780, SWP_SHOWWINDOW);
-  Config cfg = Config::defaults();
   const wchar_t* names[] = {L"4-settings-recording.png", L"5-settings-audio.png", L"6-settings-hotkeys.png",
                             L"7-settings-games.png", L"8-settings-storage.png", L"9-settings-server.png",
                             L"10-settings-about.png"};
@@ -265,7 +284,7 @@ int run_screenshots(HINSTANCE inst, const fs::path& out) {
   }
   ShowWindow(wel.hwnd(), SW_HIDE);  // hidden without finishing: nothing is saved
   fs::remove_all(root, ec);
-  return saved == 15 ? 0 : 1;
+  return saved == 17 ? 0 : 1;
 }
 
 }  // namespace gl

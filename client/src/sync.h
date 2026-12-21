@@ -12,7 +12,7 @@ namespace gl {
 constexpr UINT WM_SYNC_SIGNIN = WM_APP + 20;  // the worker needs the user to sign in
 constexpr UINT WM_SYNC_STATUS = WM_APP + 21;  // status text changed
 
-// Background work for the friend server: presence every 30 s and, whenever
+// Background work for the Crew Clips server: presence every 30 s and, whenever
 // the player isn't in a game, the 720p multi-cam copy of each finished session
 // and its resumable upload.
 class SyncWorker {

@@ -518,6 +518,70 @@ std::vector<double> audio_levels_db(const fs::path& file, int64_t max_ms) {
   return out;
 }
 
+std::vector<std::vector<float>> audio_envelopes(const fs::path& file, int64_t max_ms, int win_ms) {
+  std::vector<std::vector<float>> out;
+  AVFormatContext* in = nullptr;
+  if (avformat_open_input(&in, u8(file).c_str(), nullptr, nullptr) < 0) return out;
+  if (avformat_find_stream_info(in, nullptr) < 0) { avformat_close_input(&in); return out; }
+  std::vector<int> slot(in->nb_streams, -1);
+  std::vector<AVCodecContext*> dec;
+  std::vector<double> acc;
+  std::vector<int64_t> cnt;
+  for (unsigned i = 0; i < in->nb_streams; ++i) {
+    auto* cp = in->streams[i]->codecpar;
+    if (cp->codec_type != AVMEDIA_TYPE_AUDIO) continue;
+    const AVCodec* c = avcodec_find_decoder(cp->codec_id);
+    AVCodecContext* ctx = c ? avcodec_alloc_context3(c) : nullptr;
+    if (ctx && (avcodec_parameters_to_context(ctx, cp) < 0 || avcodec_open2(ctx, c, nullptr) < 0)) avcodec_free_context(&ctx);
+    slot[i] = (int)dec.size();
+    dec.push_back(ctx);
+    out.emplace_back();
+    acc.push_back(0);
+    cnt.push_back(0);
+  }
+  AVPacket* pkt = av_packet_alloc();
+  AVFrame* fr = av_frame_alloc();
+  const AVRational ms{1, 1000};
+  while (av_read_frame(in, pkt) >= 0) {
+    const int si = pkt->stream_index;
+    const int k = si < (int)slot.size() ? slot[si] : -1;
+    if (k >= 0 && dec[k]) {
+      const int64_t ts = pkt->pts != AV_NOPTS_VALUE ? pkt->pts : pkt->dts;
+      if (ts != AV_NOPTS_VALUE && av_rescale_q(ts, in->streams[si]->time_base, ms) > max_ms) {
+        av_packet_unref(pkt);
+        break;
+      }
+      if (avcodec_send_packet(dec[k], pkt) == 0)
+        while (avcodec_receive_frame(dec[k], fr) == 0) {
+          const int ch = fr->ch_layout.nb_channels;
+          const bool planar = av_sample_fmt_is_planar((AVSampleFormat)fr->format);
+          const int64_t per = std::max<int64_t>(1, (int64_t)fr->sample_rate * win_ms / 1000);
+          if (fr->format == AV_SAMPLE_FMT_FLTP || fr->format == AV_SAMPLE_FMT_FLT)
+            for (int i = 0; i < fr->nb_samples; ++i) {
+              double v = 0;
+              for (int c = 0; c < ch; ++c)
+                v += planar ? reinterpret_cast<float*>(fr->data[c])[i] : reinterpret_cast<float*>(fr->data[0])[i * ch + c];
+              v /= std::max(1, ch);
+              acc[k] += v * v;
+              if (++cnt[k] == per) {
+                const double rms = std::sqrt(acc[k] / (double)per);
+                out[k].push_back((float)std::clamp(rms > 1e-9 ? 20 * std::log10(rms) : -80.0, -80.0, 0.0));
+                acc[k] = 0;
+                cnt[k] = 0;
+              }
+            }
+          av_frame_unref(fr);
+        }
+    }
+    av_packet_unref(pkt);
+  }
+  for (auto*& d : dec) avcodec_free_context(&d);
+  av_packet_free(&pkt);
+  av_frame_free(&fr);
+  avformat_close_input(&in);
+  return out;
+}
+
 bool cut_clip(const fs::path& src, const fs::path& dst, int64_t start_ms, int64_t end_ms, bool all_audio,
               std::string* err) {
   AudioPlan plan;

@@ -13,6 +13,22 @@
 #include <thread>
 
 namespace gl::ui {
+
+namespace {
+// Does track a already carry everything in track b? Mixing both would play that sound
+// twice, a few ms apart (Windows captures each one on its own clock), which sounds hollow.
+bool track_contains(const Session& s, int a, int b) {
+  if (a == b || a < 0 || b < 0 || a >= (int)s.tracks.size() || b >= (int)s.tracks.size()) return false;
+  const std::string& x = s.tracks[a].source;
+  const std::string& y = s.tracks[b].source;
+  const bool mix_has_mic = s.extra.value("mix_has_mic", false);
+  if (x == "mix" && mix_has_mic) return true;
+  if (x == "mix" || x == "speakers") return y == "discord" || y == "game" || y == "system" || y == "speakers" || y == "mix";
+  if (x == "system") return y == "discord";
+  return false;
+}
+}  // namespace
+
 namespace {
 
 constexpr float kHead = 76, kPad = 28, kGap = 18;
@@ -181,6 +197,7 @@ LRESULT LibraryWindow::handle(UINT m, WPARAM wp, LPARAM lp) {
     }
     case WM_SIZE:
       cv_.resize(LOWORD(lp), HIWORD(lp));
+      if (page_ == Page::Settings) place_settings();
       InvalidateRect(hwnd_, nullptr, FALSE);
       return 0;
     case WM_DPICHANGED: {
@@ -312,7 +329,8 @@ LRESULT LibraryWindow::handle(UINT m, WPARAM wp, LPARAM lp) {
       return TRUE;
     case WM_MOUSEWHEEL: scroll(-GET_WHEEL_DELTA_WPARAM(wp) / 120.f * 90.f); return 0;
     case WM_KEYDOWN:
-      if ((wp == VK_ESCAPE || wp == VK_BACK) && page_ != Page::Home) go(page_ == Page::Match ? Page::Game : Page::Home);
+      if (page_ == Page::Settings && wp == VK_ESCAPE) close_settings_page();
+      else if ((wp == VK_ESCAPE || wp == VK_BACK) && page_ != Page::Home) go(page_ == Page::Match ? Page::Game : Page::Home);
       else if (wp == VK_SPACE && page_ == Page::Match) {
         if (!player_.is_open()) play_from(0);
         else player_.toggle();
@@ -389,7 +407,28 @@ void LibraryWindow::show_game(const std::string& id) {
   go(group() ? Page::Game : Page::Home);
 }
 
+void LibraryWindow::show_settings_page() {
+  if (page_ != Page::Settings) before_settings_ = page_;
+  go(Page::Settings);
+  place_settings();
+}
+
+void LibraryWindow::close_settings_page() {
+  if (page_ == Page::Settings) go(before_settings_ == Page::Settings ? Page::Home : before_settings_);
+}
+
+void LibraryWindow::place_settings() {
+  if (!settings_view_) return;
+  if (page_ != Page::Settings) { ShowWindow(settings_view_, SW_HIDE); return; }
+  RECT rc;
+  GetClientRect(hwnd_, &rc);
+  const int top = (int)std::lround(kHead * GetDpiForWindow(hwnd_) / 96.f);
+  SetWindowPos(settings_view_, HWND_TOP, 0, top, rc.right, std::max<int>(0, rc.bottom - top), SWP_SHOWWINDOW);
+  SetFocus(settings_view_);
+}
+
 void LibraryWindow::go(Page p) {
+  if (p != Page::Settings && settings_view_) ShowWindow(settings_view_, SW_HIDE);
   if (p != Page::Match) {
     player_.close();
     KillTimer(hwnd_, TIMER_PLAYHEAD);
@@ -402,12 +441,18 @@ void LibraryWindow::go(Page p) {
   tab_ = 0;
   scroll_ = 0;
   marker_scroll_ = 0;
+  moments_scroll_ = 0;
+  moments_user_scrolled_ = false;
   hover_id_ = 0;
   InvalidateRect(hwnd_, nullptr, FALSE);
 }
 
 void LibraryWindow::scroll(float dy) {
-  if (page_ == Page::Match) {
+  if (page_ == Page::Match && inside(moments_box_, mouse_x_, mouse_y_)) {
+    const float view = moments_box_.bottom - moments_box_.top;
+    moments_scroll_ = std::clamp(moments_scroll_ + dy, 0.f, std::max(0.f, moments_content_h_ - view));
+    moments_user_scrolled_ = true;
+  } else if (page_ == Page::Match) {
     if (inside(markers_box_, mouse_x_, mouse_y_)) {
       const float max = std::max(0.f, marker_content_h_ - (markers_box_.bottom - markers_box_.top));
       marker_scroll_ = std::clamp(marker_scroll_ + dy, 0.f, max);
@@ -444,7 +489,10 @@ void LibraryWindow::click(float x, float y) {
         go(Page::Match);
       }
       break;
-    case H_SETTINGS: if (on_settings) on_settings(); break;
+    case H_SETTINGS:
+      if (page_ == Page::Settings) close_settings_page();
+      else if (on_settings) on_settings();
+      break;
     case H_CREW: go(Page::Crew); break;
     case H_CREW_SETUP:
       if (on_server_settings) on_server_settings();
@@ -491,6 +539,17 @@ void LibraryWindow::click(float x, float y) {
       ensure_export_defaults();
       if (h->arg >= 0 && h->arg < (int)export_sel_.size()) {
         export_sel_[h->arg] = !export_sel_[h->arg];
+        if (export_sel_[h->arg]) if (const Entry* e = match()) {
+          // Never the same sound twice: picking a track unticks what overlaps it.
+          std::wstring dropped;
+          for (int j = 0; j < (int)export_sel_.size(); ++j)
+            if (j != h->arg && export_sel_[j] && (track_contains(e->s, j, h->arg) || track_contains(e->s, h->arg, j))) {
+              export_sel_[j] = false;
+              dropped += (dropped.empty() ? L"" : L", ") + w(e->s.tracks[j].name);
+            }
+          if (!dropped.empty())
+            toast(dropped + L" unticked: it shares sound with " + w(e->s.tracks[h->arg].name) + L", and mixing both would echo");
+        }
         if (std::none_of(export_sel_.begin(), export_sel_.end(), [](bool b) { return b; })) export_sel_[h->arg] = true;
       }
       break;
@@ -506,7 +565,7 @@ void LibraryWindow::click(float x, float y) {
       break;
     }
     case H_FRAME:
-    case H_MARKER: play_from(h->arg); break;
+    case H_MARKER: moments_user_scrolled_ = false; play_from(h->arg); break;
     case H_FOLDER:
       if (auto* e = match()) ShellExecuteW(hwnd_, L"open", e->folder.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
       break;
@@ -674,6 +733,18 @@ void LibraryWindow::ensure_export_defaults() {
       });
     }).detach();
   }
+  // Work out, in the background, which track Windows' player calls which (it lists them
+  // in its own order), so the first press of play is quick and plays the right sound.
+  if (e->s.state != SessionState::Recording) {
+    std::vector<fs::path> files;
+    for (auto& f : e->s.files) files.push_back(fs::path(e->folder) / widen(f.name));
+    std::thread([files] {
+      guarded("audio order", [&] {
+        for (auto& f : files) if (fs::exists(f)) audio_streams_by_sound(f);
+        return true;
+      });
+    }).detach();
+  }
   export_for_ = e->s.id;
   export_sel_.assign(std::max<size_t>(1, e->s.tracks.size()), false);
   export_sel_[0] = true;  // the full mix...
@@ -746,6 +817,10 @@ void LibraryWindow::export_clip(int64_t start_ms, int64_t end_ms, const std::str
   if (export_mixed_) {
     std::vector<int> sel;
     for (int i = 0; i < (int)export_sel_.size(); ++i) if (export_sel_[i]) sel.push_back(i);
+    // Drop any track another chosen track already carries (it would echo).
+    std::erase_if(sel, [&](int i) {
+      return std::any_of(sel.begin(), sel.end(), [&](int j) { return track_contains(e->s, j, i) && !(track_contains(e->s, i, j) && i < j); });
+    });
     if (sel.size() == 1 && !(mic_mono_ && e->s.tracks[sel[0]].source == "mic")) {
       plan.copy = sel;  // one track as it is: no re-encode
     } else {
@@ -923,6 +998,7 @@ void LibraryWindow::paint() {
     case Page::Game: paint_game(); break;
     case Page::Match: paint_match(); break;
     case Page::Crew: paint_crew(); break;
+    case Page::Settings: break;  // the settings view draws itself below the header
   }
   paint_header();  // last: on top of scrolled content
   if (!toast_.empty()) {
@@ -934,6 +1010,74 @@ void LibraryWindow::paint() {
   }
   cv_.end();
   if (page_ == Page::Match) place_player();
+}
+
+void LibraryWindow::paint_moments(D2D1_RECT_F r, const Entry& e) {
+  cv_.fill(r, kPanel, 1, 12);
+  const int64_t now = player_.is_open() ? pos_ms() : 0;
+  float y = r.top + 14;
+  const float x = r.left + 16, rw = r.right - 16;
+  cv_.text(L"AT " + w(format_duration(now)), {x, y, rw, y + 18}, 12, kMuted, 1, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+  y += 22;
+  // Your score so far, counted from the markers up to the playhead.
+  int k = 0, d = 0, a = 0, obj = 0;
+  for (auto& m : e.s.markers) {
+    if (m.time_ms > now) break;
+    const UINT32 c = marker_color(m);
+    k += c == kCyan;
+    d += c == kRed && m.label == "Death";
+    a += c == kBlue;
+    obj += c == kGold;
+  }
+  const bool has_kda = !e.stats.empty() || k + d + a > 0;
+  if (has_kda) {
+    cv_.text(std::format(L"{} / {} / {}", k, d, a), {x, y, rw, y + 34}, 26, kText, 1, DWRITE_FONT_WEIGHT_BOLD);
+    y += 34;
+    cv_.text(std::format(L"kills / deaths / assists \u00b7 {} objective{}", obj, obj == 1 ? L"" : L"s"), {x, y, rw, y + 18}, 12, kMuted);
+    y += 26;
+  }
+  // The next moment, so you know what's coming.
+  const Marker* next = nullptr;
+  for (auto& m : e.s.markers)
+    if (m.time_ms > now) { next = &m; break; }
+  if (next) {
+    cv_.text(std::format(L"Next: {} in {}", w(next->label), w(format_duration(next->time_ms - now))), {x, y, rw, y + 18}, 12.5f,
+             marker_color(*next));
+    y += 26;
+  }
+  cv_.line({r.left + 12, y}, {r.right - 12, y}, 0xFFFFFF, 0.07f);
+  y += 8;
+  cv_.text(std::format(L"MOMENTS ({})", e.s.markers.size()), {x, y, rw, y + 18}, 12, kMuted, 1, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+  y += 24;
+  moments_box_ = {r.left, y, r.right, r.bottom - 8};
+  if (e.s.markers.empty()) {
+    cv_.para(L"No moments yet. Press Ctrl+Alt+M in a game to mark one.", {x, y, rw, y + 60}, 12.5f, kMuted);
+    return;
+  }
+  // Keep the moment you're at in view unless you've scrolled the list yourself.
+  const float row = 28, view = moments_box_.bottom - moments_box_.top;
+  int cur = -1;
+  for (int i = 0; i < (int)e.s.markers.size(); ++i)
+    if (e.s.markers[i].time_ms <= now) cur = i;
+  moments_content_h_ = e.s.markers.size() * row;
+  if (!moments_user_scrolled_) moments_scroll_ = std::clamp(cur * row - view / 3, 0.f, std::max(0.f, moments_content_h_ - view));
+  cv_.push_clip(moments_box_);
+  float my = y - moments_scroll_;
+  for (int i = 0; i < (int)e.s.markers.size(); ++i, my += row) {
+    if (my + row < moments_box_.top || my > moments_box_.bottom) continue;
+    const auto& m = e.s.markers[i];
+    D2D1_RECT_F rr{r.left + 6, my, r.right - 6, my + row - 2};
+    const int arg = (int)std::max<int64_t>(0, m.time_ms - 3000);
+    const bool hov = hover_id_ == H_MARKER && hover_arg_ == arg;
+    if (i == cur) cv_.fill(rr, kPanel2, 1, 6), cv_.fill({rr.left, rr.top + 4, rr.left + 3, rr.bottom - 4}, kCyan, 1, 1);
+    else if (hov) cv_.fill(rr, kPanel2, 0.7f, 6);
+    const bool past = m.time_ms <= now;
+    cv_.text(w(format_duration(m.time_ms)), {rr.left + 10, rr.top, rr.left + 62, rr.bottom}, 12.5f, kMuted);
+    cv_.circle({rr.left + 70, (rr.top + rr.bottom) / 2}, 4, marker_color(m), past ? 1.f : 0.6f);
+    cv_.text(w(m.label), {rr.left + 82, rr.top, rr.right - 8, rr.bottom}, 13, past ? kText : kMuted);
+    cv_.hit({rr.left, std::max(rr.top, moments_box_.top), rr.right, std::min(rr.bottom, moments_box_.bottom)}, H_MARKER, arg);
+  }
+  cv_.pop_clip();
 }
 
 void LibraryWindow::paint_header() {
@@ -956,7 +1100,7 @@ void LibraryWindow::paint_header() {
     cv_.hit(r, id);
     x -= tw + 10;
   };
-  pill(L"\u2699  Settings", H_SETTINGS);
+  pill(page_ == Page::Settings ? L"\u2715  Close settings" : L"\u2699  Settings", H_SETTINGS);
   {
     int asks = 0;
     for (auto& r : crew_.requests) asks += r.for_me && (r.status == "pending" || r.status == "awaiting_owner");
@@ -964,7 +1108,7 @@ void LibraryWindow::paint_header() {
   }
   pill(L"Recordings folder", H_ROOT);
 
-  // Status in the middle: recording state and friend server.
+  // Status in the middle: recording state and Crew Clips server.
   const float sx = kPad + 260, sw = x - sx - 10;
   if (sw > 120) {
     if (status_.is_recording) cv_.circle({sx + sw - cv_.text_width(status_.recording, 13.5f) - 12, 29}, 4.5f, kRed);
@@ -1278,6 +1422,10 @@ void LibraryWindow::paint_match() {
     draw_mark(cv_.rt(), {c.x - 22, c.y - 22, c.x + 26, c.y + 26});
     cv_.hit(video_, H_PLAY);
   }
+  // Space beside the video (a wide window with a 16:9 picture): the match as it stands
+  // at the playhead, and every moment, clickable.
+  moments_box_ = {};
+  if (left_w - vid_w >= 230) paint_moments({video_.right + 16, video_.top, kPad + left_w, video_.bottom}, *e);
   y += vid_h + 14;
 
   // Controls
@@ -1623,11 +1771,11 @@ void LibraryWindow::paint_crew() {
     cv_.fill(box, kPanel, 1, 18);
     cv_.stroke(box, 0xFFFFFF, 0.07f, 18);
     draw_mark(cv_.rt(), {W / 2 - 30, y + 28, W / 2 + 30, y + 88}, 0.9f);
-    std::wstring msg = crew_loading_ && crew_.error.empty() ? L"Checking your friend server\u2026"
-                       : crew_.error.empty() ? L"No friend server yet." : w(crew_.error);
+    std::wstring msg = crew_loading_ && crew_.error.empty() ? L"Checking Crew Clips\u2026"
+                       : crew_.error.empty() ? L"No Crew Clips yet." : w(crew_.error);
     cv_.para(msg, {W / 2 - 330, y + 104, W / 2 + 330, y + 160}, 15, kText, 1, DWRITE_TEXT_ALIGNMENT_CENTER);
     if (!crew_loading_) {
-      const std::wstring t = L"Open friend server settings";
+      const std::wstring t = L"Open Crew Clips settings";
       const float bw = cv_.text_width(t, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 26;
       button(W / 2 + bw / 2, y + 170, t, H_CREW_SETUP, 0, true);
     }

@@ -171,7 +171,11 @@ bool Recorder::start(const RecordTarget& t, const Config& cfg, std::string* err)
     });
     audio_.push_back(std::move(enc));
   }
-  if (!open_part(capture_.width(), capture_.height(), err)) {
+  int rw = 0, rh = 0;
+  recording_size(capture_.width(), capture_.height(), capture_.can_scale() ? cfg.max_height : 0, &rw, &rh);
+  if (rw != (capture_.width() & ~1) || rh != (capture_.height() & ~1))
+    log_info("recording at {}x{} (the game is {}x{})", rw, rh, capture_.width(), capture_.height());
+  if (!open_part(rw, rh, err)) {
     capture_.stop();
     return false;
   }
@@ -189,8 +193,7 @@ bool Recorder::start(const RecordTarget& t, const Config& cfg, std::string* err)
       src->start(s, AudioKind::Mic, enc, t0_, {}, mic);
     }
     else if (s == "discord") {
-      if (cfg.discord_track) src->start(s, AudioKind::ProcessOnly, enc, t0_, discord_pid);
-      else src->start(s, AudioKind::ProcessOnly, enc, t0_, [] { return DWORD(0); });
+      src->start(s, AudioKind::ProcessOnly, enc, t0_, discord_pid);  // always: everyone gets the same tracks
     } else if (s == "game") src->start(s, AudioKind::ProcessOnly, enc, t0_, [game_pid] { return game_pid; });
     else src->start(s, AudioKind::AllButProcess, enc, t0_, [game_pid] { return game_pid; });
     sources_.push_back(std::move(src));
@@ -291,7 +294,8 @@ void Recorder::video_loop() {
     last_pts = pts;
 
     // The game changed resolution: start a new part once the size settles.
-    const int cw = capture_.width() & ~1, ch = capture_.height() & ~1;
+    int cw = 0, ch = 0;  // the size this game window should be recorded at
+    recording_size(capture_.width(), capture_.height(), capture_.can_scale() ? cfg_.max_height : 0, &cw, &ch);
     if (cw != p->video->width() || ch != p->video->height()) {
       if (!size_change_since) size_change_since = steady_ms();
       if (steady_ms() - size_change_since > 1500 && cw >= 320 && ch >= 240) {

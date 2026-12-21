@@ -10,6 +10,7 @@
 #include "audio_encoder.h"
 #include "capture_wgc.h"
 #include "d3d.h"
+#include "scaler.h"
 #include "gl/log.h"
 #include "gl/session.h"
 #include "gl/version.h"
@@ -95,6 +96,54 @@ bool write_test_mkv(const fs::path& mkv, Report& rep, bool* had_video) {
   return true;
 }
 
+// The GPU scaler: a 400x200 picture, red left and blue right, drawn into 200x100,
+// and a wide one into a square (bars top and bottom). Reads the pixels back.
+bool scaler_works(std::string* why) {
+  GpuDevice gpu;
+  if (!gpu.create()) { *why = "no Direct3D 11 device"; return false; }
+  auto make = [&](int w, int h, UINT bind, const uint32_t* px, ComPtr<ID3D11Texture2D>& t, D3D11_USAGE use = D3D11_USAGE_DEFAULT) {
+    D3D11_TEXTURE2D_DESC td{};
+    td.Width = w; td.Height = h; td.MipLevels = 1; td.ArraySize = 1;
+    td.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+    td.SampleDesc.Count = 1;
+    td.Usage = use;
+    td.BindFlags = bind;
+    td.CPUAccessFlags = use == D3D11_USAGE_STAGING ? D3D11_CPU_ACCESS_READ : 0;
+    D3D11_SUBRESOURCE_DATA sd{px, (UINT)w * 4, 0};
+    return SUCCEEDED(gpu.device->CreateTexture2D(&td, px ? &sd : nullptr, &t));
+  };
+  auto read = [&](ID3D11Texture2D* t, int w, int h, int x, int y) -> uint32_t {
+    ComPtr<ID3D11Texture2D> st;
+    if (!make(w, h, 0, nullptr, st, D3D11_USAGE_STAGING)) return 0xDEAD;
+    gpu.context->CopyResource(st.Get(), t);
+    D3D11_MAPPED_SUBRESOURCE m{};
+    if (FAILED(gpu.context->Map(st.Get(), 0, D3D11_MAP_READ, 0, &m))) return 0xDEAD;
+    const uint32_t v = reinterpret_cast<const uint32_t*>((const uint8_t*)m.pData + y * m.RowPitch)[x];
+    gpu.context->Unmap(st.Get(), 0);
+    return v & 0xFFFFFF;
+  };
+  auto close_to = [](uint32_t got, uint32_t want) {
+    for (int sh = 0; sh < 24; sh += 8)
+      if (std::abs((int)((got >> sh) & 255) - (int)((want >> sh) & 255)) > 40) return false;
+    return true;
+  };
+  std::vector<uint32_t> px(400 * 200);
+  for (int y = 0; y < 200; ++y)
+    for (int x = 0; x < 400; ++x) px[y * 400 + x] = x < 200 ? 0xFFFF0000u : 0xFF0000FFu;  // BGRA: red, blue
+  ComPtr<ID3D11Texture2D> src, dst, sq;
+  if (!make(400, 200, 0, px.data(), src) || !make(200, 100, D3D11_BIND_RENDER_TARGET, nullptr, dst) ||
+      !make(200, 200, D3D11_BIND_RENDER_TARGET, nullptr, sq)) { *why = "can't make textures"; return false; }
+  GpuScaler sc;
+  std::lock_guard lk(gpu.lock);
+  if (!sc.draw(&gpu, src.Get(), 400, 200, dst.Get(), 200, 100)) { *why = "the shaders didn't load"; return false; }
+  const uint32_t l = read(dst.Get(), 200, 100, 40, 50), r = read(dst.Get(), 200, 100, 160, 50);
+  if (!close_to(l, 0xFF0000) || !close_to(r, 0x0000FF)) { *why = std::format("wrong colours {:06x} {:06x}", l, r); return false; }
+  if (!sc.draw(&gpu, src.Get(), 400, 200, sq.Get(), 200, 200)) { *why = "second draw failed"; return false; }
+  const uint32_t top = read(sq.Get(), 200, 200, 100, 10), mid = read(sq.Get(), 200, 200, 40, 100);
+  if (!close_to(top, 0) || !close_to(mid, 0xFF0000)) { *why = std::format("bars wrong {:06x} {:06x}", top, mid); return false; }
+  return true;
+}
+
 // One track per frequency (0 = silence), plus video when an encoder works: the
 // tracks are told apart by their tone, the way the player has to tell them apart.
 bool write_tone_mkv(const fs::path& mkv, const std::vector<float>& freqs) {
@@ -128,7 +177,8 @@ bool write_tone_mkv(const fs::path& mkv, const std::vector<float>& freqs) {
   for (int i = 0; i < 200; ++i) {  // 2 s in 10 ms chunks
     for (size_t t = 0; t < freqs.size(); ++t) {
       for (int k = 0; k < 480; ++k)
-        chunk[k * 2] = chunk[k * 2 + 1] = freqs[t] > 0 ? 0.3f * std::sin(6.2831853f * freqs[t] * (i * 480 + k) / kAudioRate) : 0.f;
+        chunk[k * 2] = chunk[k * 2 + 1] =
+            freqs[t] > 0 ? (0.1f + 0.25f * (((i / 5) * 7 + (int)t * 3) % 5) / 4.f) * std::sin(6.2831853f * freqs[t] * (i * 480 + k) / kAudioRate) : 0.f;
       enc[t]->write(chunk.data(), 480, (int64_t)i * 480);
     }
     if (video && i % 3 == 0) venc.encode(i / 3, [&](AVPacket* p) { mux.write(0, p, venc.ctx()->time_base); });
@@ -148,6 +198,11 @@ int run_selftest() {
   rep.line(std::string("FFmpeg libavcodec ") + AV_STRINGIFY(LIBAVCODEC_VERSION_MAJOR) "." +
            AV_STRINGIFY(LIBAVCODEC_VERSION_MINOR) " (" + av_version_info() + ")");
 
+  {
+    std::string why;
+    const bool ok = scaler_works(&why);
+    rep.check(ok, "GPU scales 1440p-style frames down to the template size" + (ok ? std::string() : ": " + why), false);
+  }
   for (const char* e : {"h264_nvenc", "hevc_nvenc", "av1_nvenc", "h264_mf", "hevc_mf", "aac"})
     rep.check(avcodec_find_encoder_by_name(e) != nullptr, std::string("encoder built in: ") + e);
   for (const char* m : {"matroska", "mp4"})

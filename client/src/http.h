@@ -18,7 +18,7 @@ struct HttpRequest {
   std::string content_type = "application/json";
   std::string bearer;               // Authorization: Bearer ...
   bool ignore_cert_errors = false;  // only for 127.0.0.1 (League's self-signed API)
-  const void* client_cert = nullptr;  // PCCERT_CONTEXT for the friend server
+  const void* client_cert = nullptr;  // PCCERT_CONTEXT for the Crew Clips server
   // Called with the server's PCCERT_CONTEXT before the body is read; false aborts.
   std::function<bool(const void*)> verify_server;
   int timeout_ms = 3000;

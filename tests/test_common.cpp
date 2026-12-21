@@ -216,3 +216,73 @@ TEST("games: names for games without a game pack") {
   CHECK(!games::is_never_a_game("League of Legends.exe"));
   CHECK(!games::is_never_a_game("FSD-Win64-Shipping.exe"));
 }
+
+#include "gl/audio_match.h"
+
+namespace {
+gl::Envelope env_of(int seed, int len, int shift = 0) {
+  gl::Envelope e(len, -80.f);
+  unsigned x = (unsigned)seed * 2654435761u + 12345u;
+  for (int i = 0; i < len; ++i) {
+    x = x * 1103515245u + 12345u;
+    if ((x >> 16) % 3 == 0) e[i] = -60.f + (float)((x >> 8) % 50);
+  }
+  if (shift > 0) { e.insert(e.begin(), shift, -80.f); e.resize(len); }
+  return e;
+}
+}  // namespace
+
+TEST("audio match: finds tracks Windows lists backwards") {
+  std::vector<gl::Envelope> file, win;
+  for (int k = 0; k < 6; ++k) file.push_back(env_of(k + 1, 400));
+  for (int k = 5; k >= 0; --k) win.push_back(env_of(k + 1, 400, 1));  // reversed, a window late
+  auto m = gl::match_tracks(file, win);
+  CHECK_EQ((int)m.size(), 6);
+  for (int k = 0; k < 6; ++k) CHECK_EQ(m[k], 5 - k);
+}
+
+TEST("audio match: shuffled order and a silent track") {
+  std::vector<gl::Envelope> file;
+  for (int k = 0; k < 5; ++k) file.push_back(env_of(k + 7, 300));
+  file.push_back(gl::Envelope(300, -80.f));
+  const int perm[6] = {2, 0, 5, 1, 4, 3};  // win[perm[k]] = file[k]
+  std::vector<gl::Envelope> win(6);
+  for (int k = 0; k < 6; ++k) win[perm[k]] = file[k];
+  auto m = gl::match_tracks(file, win);
+  for (int k = 0; k < 6; ++k) CHECK_EQ(m[k], perm[k]);
+}
+
+TEST("audio match: identical tracks keep the plain order") {
+  std::vector<gl::Envelope> file{env_of(1, 200), env_of(1, 200), env_of(2, 200)};
+  auto m = gl::match_tracks(file, file);
+  CHECK_EQ(m[0], 0);
+  CHECK_EQ(m[1], 1);
+  CHECK_EQ(m[2], 2);
+}
+
+TEST("quality templates: lowest to highest, match and size") {
+  const auto& t = gl::quality_templates();
+  CHECK_EQ((int)t.size(), 5);
+  CHECK_EQ(std::string(t[0].name), std::string("Minion"));
+  CHECK_EQ(std::string(t[4].name), std::string("Elder Dragon"));
+  gl::Config c;
+  CHECK(gl::matching_template(c) && std::string(gl::matching_template(c)->id) == "dragon");  // new installs
+  gl::apply_template(c, t[3]);
+  CHECK_EQ(c.max_height, 1440);
+  CHECK(gl::matching_template(c) == &t[3]);
+  c.fps = 144;
+  CHECK(gl::matching_template(c) == nullptr);  // custom
+  CHECK(std::abs(gl::gb_per_hour(10000) - 4.5) < 0.01);
+  int w = 0, h = 0;
+  gl::recording_size(2560, 1440, 720, &w, &h);
+  CHECK_EQ(w, 1280); CHECK_EQ(h, 720);
+  gl::recording_size(1920, 1080, 1440, &w, &h);  // never scaled up
+  CHECK_EQ(w, 1920); CHECK_EQ(h, 1080);
+  gl::recording_size(3440, 1441, 1080, &w, &h);  // even sizes
+  CHECK(w % 2 == 0 && h == 1080);
+  // Old settings without max_height keep recording at the game's size.
+  auto old = gl::config_from_json(nlohmann::json{{"recording", {{"fps", 60}, {"bitrate_kbps", 0}}}});
+  CHECK_EQ(old.max_height, 0);
+  auto back = gl::config_from_json(gl::config_to_json(c));
+  CHECK_EQ(back.max_height, 1440);
+}

@@ -13,12 +13,14 @@ namespace gl::ui {
 class SettingsWindow {
  public:
   std::function<void(const Config&)> on_changed;
-  std::function<void()> on_import_setup;   // "Connect to a friend server…"
+  std::function<void()> on_import_setup;   // "Connect to Crew Clips…"
   std::function<void()> on_sign_in;
   std::function<void()> on_forget_server;
   std::function<void()> on_selftest;       // run the self-test, show the result
 
-  void create(HINSTANCE inst, const std::wstring& build_text);
+  std::function<void()> on_close;          // Esc, when shown inside the Library
+  // parent: show inside that window (the Library) rather than as a window of its own.
+  void create(HINSTANCE inst, const std::wstring& build_text, HWND parent = nullptr);
   void show(const Config& cfg, int page = 0);
   void set_server_text(const std::wstring& s, bool configured);
   void set_cfg(const Config& c) { cfg_ = c; if (hwnd_) InvalidateRect(hwnd_, nullptr, FALSE); }
@@ -35,11 +37,13 @@ class SettingsWindow {
 
   HINSTANCE inst_ = nullptr;
   HWND hwnd_ = nullptr;
+  bool child_ = false;
   Canvas cv_;
   Config cfg_;
   std::wstring build_, server_text_;
   bool server_configured_ = false;
   int page_ = 0;
+  bool advanced_ = false;  // Recording: the Advanced encoding section is open
   int capturing_ = 0;    // hotkey key being recorded, 0 = none
   int hover_id_ = 0, hover_arg_ = 0;
   float mouse_x_ = -1, mouse_y_ = -1, scroll_ = 0, content_h_ = 0;

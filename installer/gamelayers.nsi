@@ -99,7 +99,7 @@ Section "Uninstall"
   DeleteRegValue HKCU "${RUN_KEY}" "${APP}"
   DeleteRegKey HKCU "${UNINST_KEY}"
   IfSilent done
-  MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "Also remove your settings, logs and friend server sign-in?$\r$\n$\r$\nYour recordings are kept either way (Videos\GameLayers)." IDNO done
+  MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "Also remove your settings, logs and Crew Clips sign-in?$\r$\n$\r$\nYour recordings are kept either way (Videos\GameLayers)." IDNO done
     RMDir /r "$LOCALAPPDATA\GameLayers"
   done:
 SectionEnd

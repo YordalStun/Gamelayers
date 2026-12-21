@@ -86,10 +86,10 @@ bool signed_by(PCCERT_CONTEXT server, const std::string& ca_pem) {
 }  // namespace
 
 std::string ServerState::summary() const {
-  if (!configured) return "Friend server: not set up";
-  if (!reachable) return "Friend server: can't reach it" + (error.empty() ? "" : " (" + error + ")");
+  if (!configured) return "Crew Clips: not set up";
+  if (!reachable) return "Crew Clips: can't reach it" + (error.empty() ? "" : " (" + error + ")");
   if (mismatch) return describe_match(compare_builds(this_build().build, server_build), this_build().build, server_build);
-  return std::format("Friend server: in sync (both build {})", server_build);
+  return std::format("Crew Clips: in sync (both build {})", server_build);
 }
 
 ServerState load_server_state() {
@@ -124,7 +124,7 @@ bool import_setup_file(const std::wstring& path, std::string* err) {
              {"p12_password", protect(j.value("p12_password", ""))}};
   bool ok = atomic_write(dir / L"device.p12", p12, err) && atomic_write(dir / L"ca.pem", j.value("ca_pem", ""), err) &&
             atomic_write(state_file(), st.dump(2), err);
-  if (ok) log_info("imported friend server setup for {} ({})", st["username"].get<std::string>(), st["server_url"].get<std::string>());
+  if (ok) log_info("imported Crew Clips setup for {} ({})", st["username"].get<std::string>(), st["server_url"].get<std::string>());
   return ok;
 }
 
@@ -173,7 +173,7 @@ void refresh_server_state(ServerState& s) {
   s.error.clear();
   s.server_build = bi->build;
   s.mismatch = compare_builds(this_build().build, bi->build) != BuildMatch::Same;
-  log_info("friend server build {} ({})", bi->build, s.mismatch ? "different" : "in sync");
+  log_info("Crew Clips build {} ({})", bi->build, s.mismatch ? "different" : "in sync");
 }
 
 }  // namespace gl
@@ -321,7 +321,7 @@ bool ServerApi::login(const std::string& user, const std::string& password, bool
   st["username"] = user;
   st["password"] = protect(password);
   atomic_write(state_file(), st.dump(2));
-  log_info("signed in to the friend server as {}", user);
+  log_info("signed in to Crew Clips as {}", user);
   return true;
 }
 

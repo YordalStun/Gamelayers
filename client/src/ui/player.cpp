@@ -8,7 +8,11 @@
 #include <cmath>
 #include <string>
 #include <vector>
+#include <map>
+#include <mutex>
+#include "gl/audio_match.h"
 #include "gl/log.h"
+#include "muxer.h"
 #include "gl/util.h"
 
 namespace gl::ui {
@@ -80,6 +84,130 @@ bool media_foundation_ready() {
   return started;
 }
 
+namespace {
+// Loudness every 50 ms of the given Media Foundation streams, as Windows decodes them.
+std::vector<Envelope> mf_envelopes(IMFMediaSource* src, const std::vector<unsigned long>& streams, int64_t max_ms) {
+  std::vector<Envelope> out(streams.size());
+  IMFSourceReader* rd = nullptr;
+  if (FAILED(MFCreateSourceReaderFromMediaSource(src, nullptr, &rd)) || !rd) return {};
+  rd->SetStreamSelection((DWORD)MF_SOURCE_READER_ALL_STREAMS, FALSE);
+  std::vector<UINT32> chans(streams.size(), 2), rates(streams.size(), 48000);
+  std::map<DWORD, size_t> slot;
+  for (size_t k = 0; k < streams.size(); ++k) {
+    const DWORD si = streams[k];
+    rd->SetStreamSelection(si, TRUE);
+    IMFMediaType* mt = nullptr;
+    MFCreateMediaType(&mt);
+    mt->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Audio);
+    mt->SetGUID(MF_MT_SUBTYPE, MFAudioFormat_Float);
+    const bool ok = SUCCEEDED(rd->SetCurrentMediaType(si, nullptr, mt));
+    mt->Release();
+    if (!ok) { rd->Release(); return {}; }
+    IMFMediaType* cur = nullptr;
+    if (SUCCEEDED(rd->GetCurrentMediaType(si, &cur)) && cur) {
+      cur->GetUINT32(MF_MT_AUDIO_NUM_CHANNELS, &chans[k]);
+      cur->GetUINT32(MF_MT_AUDIO_SAMPLES_PER_SECOND, &rates[k]);
+      cur->Release();
+    }
+    slot[si] = k;
+  }
+  std::vector<double> acc(streams.size(), 0);
+  std::vector<int64_t> cnt(streams.size(), 0);
+  std::vector<bool> done(streams.size(), false);
+  size_t left = streams.size();
+  int guard = 0;
+  while (left > 0 && ++guard < 200000) {
+    DWORD idx = 0, flags = 0;
+    LONGLONG ts = 0;
+    IMFSample* smp = nullptr;
+    if (FAILED(rd->ReadSample((DWORD)MF_SOURCE_READER_ANY_STREAM, 0, &idx, &flags, &ts, &smp))) break;
+    auto it = slot.find(idx);
+    if (it == slot.end()) { if (smp) smp->Release(); if (flags & MF_SOURCE_READERF_ERROR) break; continue; }
+    const size_t k = it->second;
+    if ((flags & MF_SOURCE_READERF_ENDOFSTREAM) || ts / 10'000 > max_ms) {
+      if (!done[k]) { done[k] = true; --left; rd->SetStreamSelection(idx, FALSE); }
+      if (smp) smp->Release();
+      continue;
+    }
+    if (!smp) continue;
+    IMFMediaBuffer* buf = nullptr;
+    if (SUCCEEDED(smp->ConvertToContiguousBuffer(&buf)) && buf) {
+      BYTE* p = nullptr;
+      DWORD len = 0;
+      if (SUCCEEDED(buf->Lock(&p, nullptr, &len))) {
+        const auto* f = reinterpret_cast<const float*>(p);
+        const UINT32 ch = std::max<UINT32>(1, chans[k]);
+        const int64_t per = std::max<int64_t>(1, rates[k] / 20);
+        for (DWORD i = 0; i + ch <= len / 4; i += ch) {
+          double v = 0;
+          for (UINT32 c = 0; c < ch; ++c) v += f[i + c];
+          v /= ch;
+          acc[k] += v * v;
+          if (++cnt[k] == per) {
+            const double rms = std::sqrt(acc[k] / (double)per);
+            out[k].push_back((float)std::clamp(rms > 1e-9 ? 20 * std::log10(rms) : -80.0, -80.0, 0.0));
+            acc[k] = 0;
+            cnt[k] = 0;
+          }
+        }
+        buf->Unlock();
+      }
+      buf->Release();
+    }
+    smp->Release();
+  }
+  rd->Release();
+  return out;
+}
+
+std::string join(const std::vector<unsigned long>& v) {
+  std::string s;
+  for (auto x : v) s += (s.empty() ? "" : ",") + std::to_string(x);
+  return s;
+}
+}  // namespace
+
+std::vector<unsigned long> audio_streams_by_sound(const fs::path& file) {
+  static std::mutex mu;
+  static std::map<std::string, std::vector<unsigned long>> cache;
+  std::error_code ec;
+  const auto size = fs::file_size(file, ec);
+  const auto mtime = fs::last_write_time(file, ec).time_since_epoch().count();
+  const std::string key = narrow(file.wstring()) + "|" + std::to_string(size) + "|" + std::to_string(mtime);
+  {
+    std::lock_guard lk(mu);
+    if (auto it = cache.find(key); it != cache.end()) return it->second;
+  }
+  if (!media_foundation_ready()) return {};
+  CoInitializeEx(nullptr, COINIT_MULTITHREADED);  // harmless if this thread already has COM
+  IMFMediaSource* src = open_media_source(file.wstring());
+  if (!src) return {};
+  const auto sorted = audio_stream_order(src);
+  std::vector<unsigned long> out = sorted;
+  if (sorted.size() > 1) {
+    constexpr int64_t kListen = 90'000;  // the first minute and a half is plenty to tell tracks apart
+    const auto mine = audio_envelopes(file, kListen, 50);
+    const auto theirs = mf_envelopes(src, sorted, kListen);
+    if (mine.size() == sorted.size() && theirs.size() == sorted.size()) {
+      const auto m = match_tracks(mine, theirs);
+      bool full = true;
+      for (size_t k = 0; k < m.size(); ++k) {
+        if (m[k] < 0) { full = false; break; }
+        out[k] = sorted[(size_t)m[k]];
+      }
+      if (!full) out = sorted;
+      log_info("player: {} audio tracks; Windows streams by id {}, matched by sound {}", sorted.size(), join(sorted), join(out));
+    } else {
+      log_warn("player: couldn't compare tracks by sound ({} in file, {} from Windows)", mine.size(), theirs.size());
+    }
+  }
+  src->Shutdown();
+  src->Release();
+  std::lock_guard lk(mu);
+  cache[key] = out;
+  return out;
+}
+
 // What Windows plays for audio track `k` (counted the player's way): loudness
 // and pitch of the first second. False if Media Foundation can't read it.
 bool windows_hears(const fs::path& file, int k, double* rms, double* hz, std::string* order) {
@@ -88,11 +216,9 @@ bool windows_hears(const fs::path& file, int k, double* rms, double* hz, std::st
     if (order) *order = "(Windows can't open MP4 files here)";
     return false;
   }
-  auto streams = audio_stream_order(src);
-  if (order) {
-    *order = "";
-    for (auto s : streams) *order += (order->empty() ? "" : ",") + std::to_string(s);
-  }
+  auto streams = audio_streams_by_sound(file);
+  if (streams.empty()) streams = audio_stream_order(src);
+  if (order) *order = join(audio_stream_order(src)) + " -> " + join(streams);
   IMFSourceReader* rd = nullptr;
   bool ok = k < (int)streams.size() && SUCCEEDED(MFCreateSourceReaderFromMediaSource(src, nullptr, &rd)) && rd;
   if (ok) {
@@ -185,7 +311,8 @@ bool VideoPlayer::open(HWND parent, const std::filesystem::path& file, int audio
   }
   // Exactly one audio track on: the one asked for (or the first, if there's no such track),
   // found by its place in the file, not by Windows' numbering.
-  std::vector<unsigned long> audio_streams = audio_stream_order(src);
+  std::vector<unsigned long> audio_streams = audio_streams_by_sound(file);
+  if (audio_streams.size() != audio_stream_order(src).size()) audio_streams = audio_stream_order(src);
   src->Release();  // the media item holds its own reference
   audio_ = audio >= 0 && audio < (int)audio_streams.size() ? audio : 0;
   for (size_t k = 0; k < audio_streams.size(); ++k) item->SetStreamSelection(audio_streams[k], (int)k == audio_);

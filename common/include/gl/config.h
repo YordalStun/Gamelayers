@@ -16,8 +16,9 @@ struct GameEntry {
 struct Config {
   // Recording
   std::string quality = "balanced";  // light | balanced | high
-  int fps = 60;
-  int bitrate_kbps = 0;              // 0 = automatic from resolution and preset
+  int fps = 60;                      // new installs start on the Dragon template
+  int bitrate_kbps = 10000;          // 0 = automatic from resolution and quality
+  int max_height = 1080;             // scale down to this many lines; 0 = match the game
   std::string live_codec = "h264";   // h264 | hevc | av1
   std::string encoder = "auto";      // auto | nvenc | software
   std::vector<GameEntry> games;
@@ -68,6 +69,21 @@ nlohmann::json config_to_json(const Config& c);
 Config config_from_json(const nlohmann::json& j);
 Config load_config(const fs::path& path);   // missing or broken file -> defaults
 bool save_config(const fs::path& path, const Config& c);
+
+// Quality templates: one click sets resolution, frame rate and bit rate.
+struct QualityTemplate {
+  const char* id;      // "dragon"
+  const char* name;    // "Dragon"
+  int max_height;      // 0 = match the game
+  int fps;
+  int kbps;
+};
+const std::vector<QualityTemplate>& quality_templates();          // lowest to highest
+const QualityTemplate* matching_template(const Config& c);        // nullptr = custom
+void apply_template(Config& c, const QualityTemplate& t);
+double gb_per_hour(int kbps);                                      // video only
+// The size to record at: the game's size, scaled down to max_height (even numbers).
+void recording_size(int game_w, int game_h, int max_height, int* w, int* h);
 
 // Bitrate the encoder should use when bitrate_kbps == 0.
 int auto_bitrate_kbps(const std::string& quality, int width, int height, int fps);

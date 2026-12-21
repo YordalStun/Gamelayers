@@ -215,7 +215,7 @@ void WelcomeWindow::paint() {
             L"Full-screen games without a game pack are recorded and named for you. Mark moments with " +
                 widen(cfg_.hotkey_marker) + L".");
     feature(kPink, L"Highlights, clips and your stats",
-            L"Every match gets pictures, a timeline and highlights you can save as clips. Nothing is uploaded unless you join a friend server.");
+            L"Every match gets pictures, a timeline and highlights you can save as clips. Nothing is uploaded unless you join Crew Clips.");
     feature(kGold, L"Light on your PC",
             L"Uses your graphics card\u2019s video encoder. Old matches are compressed overnight, only while the PC is idle.");
   } else if (step_ == 1) {
@@ -242,7 +242,7 @@ void WelcomeWindow::paint() {
   } else {
     cv_.text(L"Play with friends?", {px, y, px + cw, y + 40}, 26, kText, 1, DWRITE_FONT_WEIGHT_BOLD);
     y += 56;
-    cv_.para(L"A friend server is a small program one of you runs. When you play the same match, each of you sends a "
+    cv_.para(L"Crew Clips is a small server one of you runs. When you play the same match, each of you sends a "
              L"720p copy of your view after the game, and everyone can switch between views in sync. You can also ask "
              L"each other for a minute in full quality, and the owner decides.",
              {px, y, px + cw, y + 90}, 14.5f, kText, 0.9f);
@@ -256,7 +256,7 @@ void WelcomeWindow::paint() {
              {px + 20, y + 42, px + cw - 20, y + 64}, 13, kMuted);
     if (!server_configured_) button({px + 20, y + 72, px + 260, y + 108}, L"Import a setup file\u2026", H_IMPORT, false);
     y += 136;
-    cv_.text(L"No friend server? Everything else works on its own.", {px, y, px + cw, y + 24}, 13.5f, kMuted);
+    cv_.text(L"No Crew Clips? Everything else works on its own.", {px, y, px + cw, y + 24}, 13.5f, kMuted);
   }
 
   // Footer: dots, back/skip, next.

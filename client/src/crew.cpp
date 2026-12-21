@@ -26,7 +26,7 @@ std::string str(const json& j, const char* k) {
 bool open_api(ServerApi& api, std::string* err) {
   if (!api.open(err)) return false;
   if (!api.has_credentials()) {
-    if (err) *err = "sign in to the friend server first (Settings \u203a Friend server)";
+    if (err) *err = "sign in to Crew Clips first (Settings \u203a Crew Clips)";
     return false;
   }
   return true;
@@ -79,18 +79,18 @@ CrewData fetch_crew() {
   ServerApi api;
   std::string err;
   if (!api.open(&err)) {
-    d.error = "No friend server yet. Import the setup file your friend sent you in Settings \u203a Friend server.";
+    d.error = "No Crew Clips yet. Import the setup file your friend sent you in Settings \u203a Crew Clips.";
     return d;
   }
   d.configured = true;
   if (!api.has_credentials()) {
-    d.error = "Sign in to your friend server in Settings \u203a Friend server.";
+    d.error = "Sign in to Crew Clips in Settings \u203a Crew Clips.";
     return d;
   }
   d.me = api.username();
   auto me = api.call("GET", "/api/me");
   if (me.status != 200) {
-    d.error = "Can't reach the friend server: " + reply_error(me);
+    d.error = "Can't reach Crew Clips: " + reply_error(me);
     return d;
   }
   auto mj = parse_object(me.body);
@@ -106,7 +106,7 @@ CrewData fetch_crew() {
     return d;
   }
   if (g.status != 200) {
-    d.error = "Friend server: " + reply_error(g);
+    d.error = "Crew Clips: " + reply_error(g);
     return d;
   }
   auto gj = parse_object(g.body);

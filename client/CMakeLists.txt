@@ -17,6 +17,7 @@ add_executable(GameLayers WIN32
   src/audio_capture.cpp
   src/audio_encoder.cpp
   src/capture_wgc.cpp
+  src/scaler.cpp
   src/d3d.cpp
   src/game_detect.cpp
   src/hotkeys.cpp

@@ -28,7 +28,7 @@ struct LibraryStatus {
 class LibraryWindow {
  public:
   std::function<void()> on_settings;   // the Settings button
-  std::function<void()> on_server_settings;  // "Set up the friend server" on the Crew page
+  std::function<void()> on_server_settings;  // "Set up Crew Clips" on the Crew page
 
   void create(HINSTANCE inst, const std::wstring& recordings_dir, const std::wstring& build_text);
   void show();
@@ -40,6 +40,11 @@ class LibraryWindow {
   void open_match(const std::string& session_id);  // jump straight to a match
   void show_game(const std::string& game_id);
   void show_crew();
+  // Settings live inside this window: `view` is the settings child window, shown
+  // below the header when the Settings page is open.
+  void set_settings_view(HWND view) { settings_view_ = view; }
+  void show_settings_page();
+  void close_settings_page();
   // Friend-server data for the Crew page and match views. fixed=true keeps it
   // (demo screenshots) instead of fetching from the server.
   void set_crew(const CrewData& d, bool fixed = false);
@@ -50,7 +55,7 @@ class LibraryWindow {
   void stop_playback();
 
  private:
-  enum class Page { Home, Game, Match, Crew };
+  enum class Page { Home, Game, Match, Crew, Settings };
   struct Angle {           // a friend's view of the open match
     int video = -1;        // into crew_.videos
     std::wstring name;
@@ -73,11 +78,13 @@ class LibraryWindow {
   static LRESULT CALLBACK proc(HWND, UINT, WPARAM, LPARAM);
   LRESULT handle(UINT, WPARAM, LPARAM);
   void paint();
+  void place_settings();
   void paint_header();
   void paint_home();
   void paint_game();
   void paint_match();
   void paint_timeline(D2D1_RECT_F r, const Entry& e);
+  void paint_moments(D2D1_RECT_F r, const Entry& e);
   void paint_crew();
   void fetch_crew_async();
   void download_video(int video, bool then_play);
@@ -105,6 +112,8 @@ class LibraryWindow {
 
   HINSTANCE inst_ = nullptr;
   HWND hwnd_ = nullptr;
+  HWND settings_view_ = nullptr;
+  Page before_settings_ = Page::Home;
   Canvas cv_;
   VideoPlayer player_;
   std::wstring root_, build_;
@@ -120,6 +129,9 @@ class LibraryWindow {
   std::string match_id_;
   float scroll_ = 0, content_h_ = 0, view_h_ = 0;
   float marker_scroll_ = 0, marker_content_h_ = 0;
+  float moments_scroll_ = 0, moments_content_h_ = 0;
+  bool moments_user_scrolled_ = false;
+  D2D1_RECT_F moments_box_{};
   D2D1_RECT_F markers_box_{}, timeline_{}, video_{};
   int64_t timeline_ms_ = 0;
   float mouse_x_ = -1, mouse_y_ = -1;

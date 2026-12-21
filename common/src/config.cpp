@@ -14,7 +14,7 @@ json config_to_json(const Config& c) {
   json j = c.unknown.is_object() ? c.unknown : json::object();
   json games = json::array();
   for (auto& g : c.games) games.push_back({{"id", g.id}, {"name", g.name}, {"process", g.process}, {"enabled", g.enabled}});
-  j["recording"] = {{"quality", c.quality}, {"fps", c.fps}, {"bitrate_kbps", c.bitrate_kbps},
+  j["recording"] = {{"quality", c.quality}, {"fps", c.fps}, {"bitrate_kbps", c.bitrate_kbps}, {"max_height", c.max_height},
                     {"live_codec", c.live_codec}, {"encoder", c.encoder}, {"games", games},
                     {"record_other_games", c.record_other_games}, {"ignored_processes", c.ignored_processes}};
   j["audio"] = {{"mic_device", c.mic_device}, {"discord_track", c.discord_track}, {"mic_mono", c.mic_mono}, {"aac_kbps", c.aac_kbps}};
@@ -51,6 +51,9 @@ Config config_from_json(const json& j) {
   }
   json r = j.value("recording", json::object());
   get(r, "quality", c.quality); get(r, "fps", c.fps); get(r, "bitrate_kbps", c.bitrate_kbps);
+  // Settings from before templates: keep recording at the game's own size.
+  if (j.contains("recording")) c.max_height = 0;
+  get(r, "max_height", c.max_height);
   get(r, "live_codec", c.live_codec); get(r, "encoder", c.encoder);
   get(r, "record_other_games", c.record_other_games); get(r, "ignored_processes", c.ignored_processes);
   if (r.contains("games") && r["games"].is_array()) {
@@ -109,6 +112,41 @@ bool save_config(const fs::path& path, const Config& c) {
     return false;
   }
   return true;
+}
+
+const std::vector<QualityTemplate>& quality_templates() {
+  static const std::vector<QualityTemplate> t = {
+      {"minion", "Minion", 720, 30, 4000},
+      {"scuttle", "Scuttle", 1080, 30, 6000},
+      {"dragon", "Dragon", 1080, 60, 10000},
+      {"baron", "Baron", 1440, 60, 16000},
+      {"elder", "Elder Dragon", 0, 60, 24000},
+  };
+  return t;
+}
+
+const QualityTemplate* matching_template(const Config& c) {
+  for (auto& t : quality_templates())
+    if (c.max_height == t.max_height && c.fps == t.fps && c.bitrate_kbps == t.kbps) return &t;
+  return nullptr;
+}
+
+void apply_template(Config& c, const QualityTemplate& t) {
+  c.max_height = t.max_height;
+  c.fps = t.fps;
+  c.bitrate_kbps = t.kbps;
+}
+
+double gb_per_hour(int kbps) { return kbps * 3600.0 / 8.0 / 1e6; }
+
+void recording_size(int game_w, int game_h, int max_height, int* w, int* h) {
+  int ow = game_w, oh = game_h;
+  if (max_height > 0 && game_h > max_height && game_h > 0) {
+    oh = max_height;
+    ow = (int)((int64_t)game_w * max_height / game_h);
+  }
+  *w = std::max(2, ow & ~1);
+  *h = std::max(2, oh & ~1);
 }
 
 int auto_bitrate_kbps(const std::string& quality, int w, int h, int fps) {

@@ -183,7 +183,9 @@ int App::run(HINSTANCE inst, bool start_in_tray) {
   library_.set_mic_mono(cfg_.mic_mono);
   library_.on_settings = [this] { open_settings(); };
   library_.on_server_settings = [this] { open_settings(5); };
-  settings_.create(inst, widen(version_full()));
+  settings_.create(inst, widen(version_full()), library_.hwnd());  // a page of the Library, not its own window
+  library_.set_settings_view(settings_.hwnd());
+  settings_.on_close = [this] { library_.close_settings_page(); };
   settings_.on_changed = [this](const Config& c) { apply_settings(c); };
   settings_.on_import_setup = [this] { import_setup(); };
   settings_.on_sign_in = [this] { sign_in(); };
@@ -377,8 +379,8 @@ void App::tray_menu() {
   if (server_.configured) AppendMenuW(m, MF_STRING, MENU_CREW, L"Crew");
   AppendMenuW(m, MF_STRING, MENU_RECORDINGS, L"Open recordings folder");
   AppendMenuW(m, MF_STRING, MENU_SETTINGS, L"Settings…");
-  AppendMenuW(m, MF_STRING, MENU_IMPORT, L"Connect to a friend server\u2026");
-  if (server_.configured) AppendMenuW(m, MF_STRING, MENU_SIGNIN, L"Sign in to the friend server\u2026");
+  AppendMenuW(m, MF_STRING, MENU_IMPORT, L"Connect to Crew Clips\u2026");
+  if (server_.configured) AppendMenuW(m, MF_STRING, MENU_SIGNIN, L"Sign in to Crew Clips\u2026");
   AppendMenuW(m, MF_STRING, MENU_ABOUT, L"About");
   AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
   AppendMenuW(m, MF_STRING, MENU_QUIT, L"Quit");
@@ -548,7 +550,7 @@ void App::sign_in() {
   ServerApi api;
   std::string err;
   if (!api.open(&err)) {
-    MessageBoxW(nullptr, L"Connect to a friend server first (tray menu \u2192 Connect to a friend server).", L"Game Layers",
+    MessageBoxW(nullptr, L"Connect to Crew Clips first (tray menu \u2192 Connect to Crew Clips).", L"Game Layers",
                 MB_OK | MB_ICONINFORMATION);
     signing_in_ = false;
     return;
@@ -601,7 +603,11 @@ void App::update_status() {
   tray_update();
 }
 
-void App::open_settings(int page) { settings_.show(cfg_, page); }
+void App::open_settings(int page) {
+  settings_.show(cfg_, page);
+  library_.show();
+  library_.show_settings_page();
+}
 
 // Settings saved: take them on now where we can. A recording in progress
 // keeps its own copy; new quality settings apply from the next game.
@@ -677,7 +683,7 @@ void App::check_server() {
   if (server_checking_.exchange(true)) return;
   std::thread([this] {
     auto* st = new ServerState(load_server_state());
-    guarded("checking the friend server", [&] { refresh_server_state(*st); });
+    guarded("checking Crew Clips", [&] { refresh_server_state(*st); });
     server_checking_ = false;
     PostMessageW(hwnd_, WM_SERVER, 0, reinterpret_cast<LPARAM>(st));
   }).detach();

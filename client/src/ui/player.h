@@ -14,6 +14,10 @@ namespace gl::ui {
 // tracks are stored in the file (Full mix, Mic, ...). Windows numbers streams
 // its own way, so a track must be found by its track ID, not its position.
 std::vector<unsigned long> audio_stream_order(IMFMediaSource* src);
+// The same, but checked by listening: each track as Windows decodes it is compared
+// with the file's own tracks (decoded by FFmpeg) so the right sound gets the right
+// name whatever order Windows lists them in. Remembered per file; slow the first time.
+std::vector<unsigned long> audio_streams_by_sound(const std::filesystem::path& file);
 IMFMediaSource* open_media_source(const std::wstring& file);  // nullptr if Windows can't open it
 bool media_foundation_ready();
 // Self-test: what Windows plays for audio track k (counted the player's way):

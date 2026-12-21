@@ -116,8 +116,11 @@ bool WindowCapture::grab(ID3D11Texture2D* dst, int dst_w, int dst_h) {
     std::lock_guard lk(gpu_->lock);
     D3D11_TEXTURE2D_DESC sd{};
     tex->GetDesc(&sd);
-    D3D11_BOX box{0, 0, 0, (UINT)std::min({dst_w, width_, (int)sd.Width}), (UINT)std::min({dst_h, height_, (int)sd.Height}), 1};
-    gpu_->context->CopySubresourceRegion(dst, 0, 0, 0, 0, tex.Get(), 0, &box);
+    const bool same = dst_w == width_ && dst_h == height_;
+    if (same || !scaler_.draw(gpu_, tex.Get(), width_, height_, dst, dst_w, dst_h)) {
+      D3D11_BOX box{0, 0, 0, (UINT)std::min({dst_w, width_, (int)sd.Width}), (UINT)std::min({dst_h, height_, (int)sd.Height}), 1};
+      gpu_->context->CopySubresourceRegion(dst, 0, 0, 0, 0, tex.Get(), 0, &box);
+    }
   }
   ++frames_;
   newest.Reset();

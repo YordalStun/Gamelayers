@@ -5,7 +5,7 @@
 
 namespace gl {
 
-// What the client knows about its friend server.
+// What the client knows about its Crew Clips server.
 struct ServerState {
   bool configured = false;
   std::string url;           // https://host:8443
