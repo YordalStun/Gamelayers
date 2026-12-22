@@ -109,12 +109,10 @@ The user picks the archive codec and quality in settings:
 - Resolution and frame rate drop as the clip gets longer, to keep the file under the limit.
 - Output is an MP4 that plays in Discord's preview.
 - **Length limit reality:** 8 MB is about 1 minute at good quality, and a 10-minute clip drops to a very low resolution. A 1-hour clip can only be a very low-quality preview. The app should warn the user before export and show the expected quality.
-- **Open question (conflicts with the audio rule):** the 8 MB budget is too small to keep five separate AAC tracks at good quality for longer clips. So one of these must be chosen:
-  1. **Keep the audio tracks as they are**, but the clip gets much lower video quality. Five tracks may use a noticeable share of the budget.
-  2. **Pick which layers to include** (for example mic and game only), and keep those tracks untouched. Unselected layers are left out of the export.
-  3. **Mix the layers down to one track** for the export. This changes the audio, so it conflicts with the rule that layers are never mixed.
+- **Audio (decided):** the user picks which layers go into the export (for example mic and game). Each chosen track is copied untouched. Unselected layers are left out. Nothing is mixed or re-encoded.
 - The export is a **new file**. The original recording and its five tracks are never changed.
-- **Acceptance:** any clip length exports to under 8 MB, the original stays untouched, and the user sees the expected quality before export.
+- The size budget is shared between video and the chosen tracks. The client works out the video bitrate after the audio is counted.
+- **Acceptance:** any clip length exports to under 8 MB, the chosen tracks are bit-for-bit copies of the originals, and the original recording stays untouched.
 
 ---
 
