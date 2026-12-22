@@ -49,15 +49,15 @@ RB=G.uniform(size=(340,6))
 # 1 Library <> Settings: a rush of bubbles from below
 def lib_set(k,T,a,b,bk):
     fr=1.32-1.72*k; w=.085*cloud(T,0,150)+.02*np.sin(X*17+T*9); d=Y+w-fr; m=ss(d,-.05,.05); A,B=shot(a,T,dy=-26*e3(k/.7)),shot(b,T,dy=30*(1-e3((k-.3)/.7))); o=mixm(A,B,m)
-    f=np.exp(-(np.clip(d,-1,0)/.10)**2)*(d<=0)+np.exp(-(np.clip(d,0,2)/.26)**2)*(d>0); f=f*np.clip(.80+.35*cloud(T,12,230,2.2),.15,1.15); f=np.clip(f,0,1)[...,None]; o=o*(1-f*.93)+f*.93*np.array([.86,.80,.58],np.float32)*(.72+.22*cloud(T,0,190,1.3)[...,None].clip(-1,1.2))
+    f=np.exp(-(np.clip(d,-1,0)/.10)**2)*(d<=0)+np.exp(-(np.clip(d,0,2)/.26)**2)*(d>0); ou=float(ss(k,0,.10)*(1-ss(k,.80,.99))); f=f*ou*np.clip(.80+.35*cloud(T,12,230,2.2),.15,1.15); f=np.clip(f,0,1)[...,None]; o=o*(1-f*.93)+f*.93*np.array([.86,.80,.58],np.float32)*(.72+.22*cloud(T,0,190,1.3)[...,None].clip(-1,1.2))
     for q in RB: 
         r=5+62*q[2]**4+8*q[3]; y=fr+(q[1]**1.5*1.0-.16)-.32*(q[2]**4)*(k-.4); 
-        if -.2<y<1.2: bub(o,(q[0]*1.1-.05)*W+10*math.sin(T*9+q[4]*6),y*H,r,min(1,.55+.5*q[5])*float(1-ss(y-fr,.55,.85)),math.sin(T*23+q[4]*9))
+        if -.2<y<1.2: bub(o,(q[0]*1.1-.05)*W+10*math.sin(T*9+q[4]*6),y*H,r,min(1,.55+.5*q[5])*ou*float(1-ss(y-fr,.55,.85)),math.sin(T*23+q[4]*9))
     return o,k>.52
 # 2 Library <> Game: dive down to the reef through a silver shoal
 def spr(k):
     L=[]
-    for p in sorted(glob.glob(f'sp/{k}/*.png')): a=cv2.imread(p,-1).astype(np.float32)/65535; a[...,:3]*=a[...,3:]; L.append(a)
+    for p in sorted(glob.glob(f'sp2/{k}/*.png')): a=cv2.imread(p,-1).astype(np.float32)/65535; a[...,:3]*=a[...,3:]; L.append(a)
     return L
 SH=spr('shoal'); RF=G.uniform(size=(420,6)); RF=RF[np.argsort(RF[:,2])]
 def lib_game(k,T,a,b,bk):
@@ -92,26 +92,23 @@ def lib_crew(k,T,a,b,bk):
     for r in SK: z=.5+1.9*r[2]; yy0=((r[1]*1.4-p*LN*z)%1.4-.2)*H; ln=vel*46*z; x=(r[0]-.5)*1.1*W*(.7+.4*z)+W/2; cv2.line(L,(int(x*8),int((yy0-ln)*8)),(int(x*8),int((yy0+ln)*8)),float(.55*r[3]*s),1 if z<1.7 else 2,cv2.LINE_AA,3)
     o=o+cv2.GaussianBlur(L,(0,0),.9)[...,None]*np.array([.75,.70,.45],np.float32)*.55; return o,(p>.5)
 # 5 Game <> Crew: a huge jellyfish rises right past you
-BJ=[]
-for _a in spr('big'):       # right in front of your eyes: soft, deep violet, the trailing arms fading away
-    _y=np.arange(_a.shape[0])/_a.shape[0]; _f=np.where(_y<.262,1.,.10+.42*np.exp(-np.clip(_y-.262,0,1)*4.5)).astype(np.float32)[:,None,None]; _b=cv2.GaussianBlur(_a,(0,0),3.5)*.8+cv2.GaussianBlur(_a,(0,0),18)*.3; _b[...,:3]=_b[...,:3]*np.array([.98,.52,.56],np.float32); BJ.append(_b*_f)
 RC=G.uniform(size=(60,4))
 ST=[tuple(q) for q in np.random.default_rng(4).uniform(size=(150,6))]
 def game_crew(k,T,a,b,bk):
     pu=math.sin(T*3.4); bell=2.13-2.62*k; rx,ry=.80+.012*pu,1.06-.02*pu; q=(X-.5)/rx; bow=np.sqrt(np.clip(1-q*q,0,1)); rim=bell+.085*bow-.085+.012*np.abs(np.sin(q*19+.3*math.sin(T*2)))      # the hem curves and is scalloped
     v=np.clip((rim-Y)/ry,0,9); rr=np.sqrt(q*q+v*v); ed=(1-ss(rr,.93,1.0)); hem=ss(rim-Y,-.004,.012); f=ed*hem; u=e3(k); m=ss(Y-(rim-.10),-.05,.05)*(1. if bell<1.25 else 0.); o=mixm(shot(a,T,1+.05*u,dy=-20*u),shot(b,T,1+.05*(1-u),dy=20*(1-u)),m)
-    an=np.arctan2(q,v+.05); rib=.5+.5*np.sin(an*34+.25*nz(Na,xx*.3,yy*.3-T*20)); hz=np.exp(-((rim-Y)/.030)**2); gl=ss(rr,.55,.98)
-    cl=np.array([.235,.085,.100],np.float32)*(.62+.35*(1-np.clip(v,0,1)))[...,None]+np.array([.44,.20,.21],np.float32)*(gl*.75+.30*rib**2*ss(rr,.15,.6)*(1-.5*gl)+.55*hz)[...,None]+np.array([.016,.006,.011],np.float32)*cloud(T*.2,0,20,.7)[...,None]
-    cl=cl+np.array([.30,.16,.26],np.float32)*(np.exp(-((rr-.36-.05*np.sin(an*4))/.055)**2)*.60)[...,None]       # the four-leaf glow in the middle of the bell
-    ou=(np.exp(-(np.clip(rr-1,0,9)/.09)**2)*hem*(1-ed))[...,None]; o=o*(1-.5*ou)+np.array([.46,.22,.17],np.float32)*ou*.55
+    an=np.arctan2(q,v+.05); wv=.30*nz(Na,xx*.3,yy*.3-T*20); sn=np.sin(an*17+wv); rib=(ss(sn,.10-.35*np.clip(rr,0,1),1.05)*ss(rr,.22,.55)*(1-.6*ss(rim-Y,.05,.0))); fb=.5+.5*np.sin(an*96+2.2*wv+3*nz(Nb,xx*.25,yy*.12)*.5); hz=np.exp(-((rim-Y)/.030)**2); gl=ss(rr,.55,.98)
+    cl=np.array([.085,.155,.235],np.float32)*(.55+.40*(1-np.clip(v,0,1))+.10*fb*ss(rr,.2,.7))[...,None]+np.array([.20,.31,.40],np.float32)*(gl**1.6*.62+.42*hz)[...,None]+np.array([.008,.018,.028],np.float32)*cloud(T*.2,0,20,.7)[...,None]
+    cl=cl*(1-.62*rib[...,None])+np.array([.030,.052,.120],np.float32)*.62*rib[...,None]; bg=cv2.resize(cv2.GaussianBlur(cv2.resize(o.astype(np.float32),(W//8,H//8),interpolation=cv2.INTER_AREA),(0,0),5),(W,H)); cl=cl*.86+bg*.24*(1-gl[...,None]); cl=cl+np.array([.10,.15,.19],np.float32)*(np.exp(-((rr-.30-.05*np.sin(an*4))/.085)**2)*.55)[...,None]       # the four-leaf glow in the middle of the bell
+    ou=(np.exp(-(np.clip(rr-1,0,9)/.09)**2)*hem*(1-ed))[...,None]; o=o*(1-.5*ou)+np.array([.24,.34,.44],np.float32)*ou*.45
     if bell<1.12 and bell>-1.1:      # soft strands trailing from the hem
         L=np.zeros((H//2,W//2),np.float32); hq=lambda x:bell+.085*math.sqrt(max(0,1-((x-.5)/rx)**2))-.085
         for i,(x,l,w,p,g_,c_) in enumerate(ST):
             x0=-.12+1.24*x; ln=.22+.62*l**2; t=np.linspace(0,1,22); px=x0+(.030*np.sin(t*7+p*6-T*5)*t+.018*np.sin(t*15+g_*9-T*7)*t); py=hq(x0)-.02+ln*t
             for j in range(21): cv2.line(L,(int(px[j]*W*4),int(py[j]*H*4)),(int(px[j+1]*W*4),int(py[j+1]*H*4)),float((.30+.45*g_)*(1-t[j])**1.3),max(1,int(round((1+4.5*w**3)*(1-.7*t[j])))),cv2.LINE_AA,3)
-        L=cv2.resize(cv2.GaussianBlur(L,(0,0),1.5)*.9+cv2.GaussianBlur(L,(0,0),7)*.7,(W,H)); veil=np.exp(-np.clip(Y-rim,0,9)/.15)*(Y>rim-.02)*(.62+.10*nz(Nb,xx*.8,(yy-bell*H)*.12)); A_=np.clip(L*.9+veil*.62,0,.92)[...,None]; o=o*(1-A_)+np.array([.50,.24,.26],np.float32)*A_*(.72+.3*L[...,None])
+        L=cv2.resize(cv2.GaussianBlur(L,(0,0),1.5)*.9+cv2.GaussianBlur(L,(0,0),7)*.7,(W,H)); veil=np.exp(-np.clip(Y-rim,0,9)/.15)*(Y>rim-.02)*(.62+.10*nz(Nb,xx*.8,(yy-bell*H)*.12)); A_=np.clip(L*.9+veil*.62,0,.92)[...,None]; o=o*(1-A_)+np.array([.15,.25,.40],np.float32)*A_*(.72+.3*L[...,None])
     f=(f*.99)[...,None]; o=o*(1-f)+cl*f
-    for r in RC: y=bell+.35+r[1]*1.1; cv2.circle(o,(int(r[0]*W*8),int(y*H*8)),int((1+2.2*r[2])*8),(.80,.52,.42),-1,cv2.LINE_AA,3) if 0<y<1 and r[3]>.4 and k<.97 else 0
+    for r in RC: y=bell+.35+r[1]*1.1; cv2.circle(o,(int(r[0]*W*8),int(y*H*8)),int((1+2.2*r[2])*8),(.62,.62,.58),-1,cv2.LINE_AA,3) if 0<y<1 and r[3]>.4 and k<.97 else 0
     return o,k>.58
 def cover(o,al,cl): al=np.clip(al,0,1)[...,None]; return o*(1-al)+cl*al
 # 6 Match > Crew: the seabed kicks up, then glows

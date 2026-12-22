@@ -9,7 +9,7 @@ def f(a):
     cv2.setNumThreads(1); cv2.imwrite(o+'.tmp.jpg',np.clip(still.sea(k,i/FPS,'pl')*255+.5,0,255).astype(np.uint8),[1,95]); os.replace(o+'.tmp.jpg',o)
 if __name__=='__main__':
     for k in sys.argv[1:]:
-        while not (os.path.exists(f'pl/{k}.exr') and f'done {k}' in open('t/pl.log').read()): time.sleep(3)
+        while not f'done {k} a' in open('t/pl.log').read() or (k!='crew' and f'done {k} s' not in open('t/pl.log').read()): time.sleep(2)
         os.makedirs(f'fo/{k}',exist_ok=True); t=time.time()
         with get_context('spawn').Pool(4) as p: p.map(f,[(k,i) for i in range(0,N,2)],chunksize=5)
         print('loop',k,round(time.time()-t),flush=True)

@@ -60,23 +60,24 @@ nav h3{font:500 14px/1.3 Figtree,sans-serif;color:var(--soft);margin:16px 0 6px}
 <nav aria-label="All drafts"><div id="list" class="list"></div><button id="copy">Copy my answers</button><textarea id="out" readonly aria-label="Your answers"></textarea></nav>
 </div></main>
 <script>{
-const G=[["Screens", [["a_lib", "Library: sunlit shallows", "White sand, light nets moving over the seabed, silver fish passing in the distance.", "Sound: gentle water and a few bubbles."],
-["a_game", "Game: coral reef", "A busy reef with striped fish and strings of bubbles.", "Sound: the soft crackle a real reef makes, plus bubbles."],
-["a_match", "Match: shipwreck", "An old ship lying in dark blue water. The calmest one, so your video stands out.", "Sound: a low hum and the hull creaking now and then. It would go silent whenever your match video plays."],
-["a_crew", "Crew: volcanic vent", "Your friends gather around glowing rock instead of a campfire, with jellyfish in the dark.", "Sound: a deep rumble, boiling bubbles and a muffled real fire crackling underneath."],
-["a_set", "Settings: open water", "Kelp at the edges, jellyfish drifting through the sunbeams.", "Sound: quiet water with a whale far away."]]],
+const G=[["Screens", [["a_lib", "Library: sunlit shallows", "Sunlight ripples over real-looking sand between old coral heads, with small fish passing through.", "Sound: soft, deep water and a few round bubbles. No hiss."],
+["a_game", "Game: coral reef", "A crowded reef of real coral shapes, with orange anthias and blue-green chromis holding their place above it.", "Sound: soft water and bubbles. The crackle is gone."],
+["a_match", "Match: shipwreck", "An old ship fading into dark blue water, cannons and growth in front. The calmest one, so your video stands out.", "Sound: a low hum and a slow, muffled creak now and then. It would go silent whenever your match video plays."],
+["a_crew", "Crew: volcanic vent", "Black smoke pours from tall volcanic chimneys, with giant tube worms around them, like the real ones on the ocean floor.", "Sound: a deep rumble and slow bubbles. No fire, no crackle."],
+["a_set", "Settings: open water", "A golden kelp forest with sea nettle jellyfish drifting through the sunbeams.", "Sound: quiet, deep water with a whale far away."]]],
 ["Page changes", [["lib_set", "Library to Settings", "A rush of bubbles sweeps up the window and leaves the next page behind it.", "1.25 seconds there, 1.15 back."],
-["lib_game", "Library to Game", "A shoal of silver fish swims right across the view.", "1.35 seconds there, 1.25 back. The shoal swims the other way on the way back."],
+["lib_game", "Library to Game", "A shoal of sardines swims right across the view.", "1.35 seconds there, 1.25 back. The shoal swims the other way on the way back."],
 ["game_match", "Game to Match", "The light goes, then the wreck appears out of the dark blue.", "1.5 seconds there, 1.3 back."],
 ["lib_crew", "Library to Crew", "One long fall from the sunlight to the glow at the bottom.", "1.7 seconds down, 1.5 back up."],
-["game_crew", "Game to Crew", "A huge jellyfish rises right past you.", "1.6 seconds there, 1.5 back."],
+["game_crew", "Game to Crew", "A huge sea nettle rises right past you.", "1.6 seconds there, 1.5 back."],
 ["match_crew", "Match to Crew", "The seabed kicks up in a cloud, then starts to glow.", "1.6 seconds."],
 ["crew_match", "Crew to Match", "Smoke from the vent rolls over you and thins out over the wreck.", "1.6 seconds. Back goes to the Game page, so it uses the jellyfish."],
 ["game_set", "Game to Settings", "You swim up into the sunbeams.", "1.3 seconds there, 1.2 back."],
 ["match_set", "Match to Settings", "One giant bubble rises with the next page already inside it.", "1.35 seconds there, 1.25 back."],
 ["crew_set", "Crew to Settings", "A manta ray glides right over you.", "1.35 seconds there, 1.25 back. It comes from the other side on the way back."]]],
-["Startup", [["splash", "Deep Sea splash", "The same splash, with the reef behind it and a small fish swimming at the front of the loading line.", "2.2 seconds, today's is 1.8. Sound: the reef fades in with a few bubbles."]]],
-["In game", [["badge", "Normal badge", "Coral grows around the badge and a small reef fish darts in, then shoots off when it goes.", "Same size, place and text as today. No sound."],
+["Window size", [["resize", "Page changes at any window size", "The same page changes in the smallest window, a wide one and full screen, then twice while the window is being dragged.", "A test, not a separate design. The pages here are redrawn by the app's own layout rules."]]],
+["Startup", [["splash", "Deep Sea splash", "The same splash, with the reef behind it and a small orange fish swimming at the front of the loading line.", "2.2 seconds, today's is 1.8. Sound: deep water fades in with a few bubbles."]]],
+["In game", [["badge", "Normal badge", "Coral grows around the badge and a small orange reef fish darts in, then shoots off when it goes.", "Same size, place and text as today. No sound."],
 ["quad", "Quadra kill", "Four shark teeth bite in, one per kill. Turquoise.", "League only. Same small badge. No sound."],
 ["penta", "Pentakill", "Five shark teeth, then the word lands. Glowing deep-sea blue.", "Same small badge. No sound."],
 ["ace", "Ace", "Five shark teeth with lava colours from the vent.", "Same small badge. No sound."]]]];
@@ -97,7 +98,7 @@ function src(f){v.src=f+'.mp4';v.playbackRate=v.defaultPlaybackRate=$('slow').ar
 function show(i,hash=1){cur=(i+A.length)%A.length;const a=A[cur];$('t').textContent=a[1];$('d').textContent=a[2];$('f').textContent=a[3];$('note').value=S[a[0]]?.note??'';$('saved').textContent='';$('old').hidden=a[0]!=='splash';$('old').ariaPressed=false;v.poster='p/'+a[0]+'.jpg';src('v/'+a[0]);
 for(const b of A)$('r-'+b[0]).setAttribute('aria-current',b===a);if(hash)try{history.replaceState(null,'','#'+a[0].replaceAll('_','-'))}catch{}paint()}
 async function save(id){if(!db){$('saved').textContent=ready?"Couldn't save here. Use Copy my answers and paste it in the chat.":'Connecting…';return}
-if(busy[id]){again[id]=1;return}busy[id]=1;try{await db.doc('reviews/'+id).set({status:st(id),note:S[id]?.note??'',draft:1,at:new Date().toISOString()});if(A[cur][0]===id)$('saved').textContent='Saved'}catch{$('saved').textContent="Couldn't save. Use Copy my answers and paste it in the chat."}busy[id]=0;if(again[id]){again[id]=0;save(id)}}
+if(busy[id]){again[id]=1;return}busy[id]=1;try{await db.doc('reviews/'+id).set({status:st(id),note:S[id]?.note??'',draft:2,at:new Date().toISOString()});if(A[cur][0]===id)$('saved').textContent='Saved'}catch{$('saved').textContent="Couldn't save. Use Copy my answers and paste it in the chat."}busy[id]=0;if(again[id]){again[id]=0;save(id)}}
 function vote(s){const id=A[cur][0];S[id]={...S[id],status:s,mine:1};paint();save(id);if(s==='no')$('note').focus()}
 $('yes').onclick=()=>vote('yes');$('no').onclick=()=>vote('no');
 $('note').oninput=e=>{const id=A[cur][0];S[id]={...S[id],status:st(id),note:e.target.value,mine:1};$('saved').textContent='Saving…';clearTimeout(tm[id]);tm[id]=setTimeout(()=>save(id),700)};

@@ -19,7 +19,7 @@ s=s[:a]+"""    if forest:      # a little reef fish darts in, hovers by the cora
 """+s[b:]
 X=types.ModuleType('extras'); X.__file__='extras.py'; sys.modules['extras']=X; exec(compile(s,'extras.py','exec'),X.__dict__); on4,plant,rim,gr,PER,BW,BH=X.on4,X.plant,X.rim,X.gr,X.PER,X.BW,X.BH
 def png(p): a=cv2.imread(p,-1).astype(np.float32)/65535; a[...,:3]*=a[...,3:]; return a
-FI=[png(p) for p in sorted(glob.glob(SEA+'/sp/tang/*.png'))]; BB=np.random.default_rng(5).uniform(size=(26,4)); X.BB=BB
+FI=[png(p) for p in sorted(glob.glob(SEA+'/sp2/tang/*.png'))]; BB=np.random.default_rng(5).uniform(size=(26,4)); X.BB=BB
 _v=np.linspace(-1,1,96); _x,_y=np.meshgrid(_v,_v); _r=np.hypot(_x,_y); _e=np.clip((1-_r)/.03,0,1); BU=(np.clip(np.clip((_r-.55)/.42,0,1)**2.2*.65+np.exp(-(((_x+.4)/.18)**2+((_y+.45)/.13)**2)),0,1)*_e).astype(np.float32); BU=np.dstack([BU,BU*.97,BU*.86,BU])
 def st(o,sp,cx,cy,w,rot=0.,al=1.,flip=False):
     k=w/sp.shape[1]; c,n=math.cos(rot)*k,math.sin(rot)*k; h0,w0=sp.shape[:2]; fl=-1 if flip else 1; M=np.array([[c*fl,-n,cx-(c*fl*w0/2-n*h0/2)],[n*fl,c,cy-(n*fl*w0/2+c*h0/2)]],np.float32); l=cv2.warpAffine(sp,M,(o.shape[1],o.shape[0]),flags=cv2.INTER_AREA)*al
@@ -30,7 +30,7 @@ CX,CY,ZM=.50,.60,1.0
 def woods(t,w,h):       # the reef, drifting slowly closer
     f=np.clip(t,0,4)*15+20; i=int(f); g=lambda i:cv2.imread(f'{SEA}/fo/game/{2*i:03d}.jpg').astype(np.float32)/255; a=g(i)*(1-f+i)+g(i+1)*(f-i); H,W=a.shape[:2]; z=1.+.05*t/2; vw=W*.98/z; M=np.array([[w/vw,0,w/2-W*.5*w/vw],[0,w/vw,h/2-H*.56*w/vw]],np.float32); return cv2.warpAffine(a,M,(w,h),flags=cv2.INTER_CUBIC,borderMode=cv2.BORDER_REFLECT)
 X.woods=woods
-CU={k:[png(p) for p in sorted(glob.glob(f'{SEA}/sp/cut/{k}*.png'))] for k in('stag','fan','tubes','anem','blade','brain','table')}
+CU={k:[png(p) for p in sorted(glob.glob(f'{SEA}/sp2/cut/{k}*.png'))] for k in('stag','fan','tubes','anem','blade','brain','table')}
 for k in CU: CU[k]=[a[max(0,np.where(a[...,3].max(1)>.05)[0][0]-2):int(np.where(a[...,3].max(1)>.05)[0][-1])+1] for a in CU[k]]
 # what grows where: distance round the edge, lean, height, kind, which; behind the pill, then in front
 BK=[(PER-22,-1.45,30,'fan',0),(PER-10,-1.10,36,'stag',0),(4,-.72,30,'stag',1),(15,-.40,23,'tubes',0),(PER/2+20,1.45,30,'tubes',1),(PER/2+8,1.10,37,'stag',2),(PER/2-6,.74,33,'fan',1),(PER/2-18,.42,22,'stag',3)]

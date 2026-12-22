@@ -271,15 +271,16 @@ The user picks the archive codec and quality in settings:
 - [ ] Resizing the window (planned): keep it resizable, minimum 900 x 620.
   - The forest is widescreen and crops to fill any window shape, never stretches.
   - Pages lay themselves out as they do now. Leaf, trunk and fire positions are worked out from the window size.
-  - Resizing in the middle of a transition jumps straight to the finished page.
+  - Page changes keep playing if the window is resized halfway through. Tested on the Deep Sea drafts at 900 x 620, 900 x 890, 1440 x 780 and 1920 x 1080 (`docs/mockups/deepsea/resize`). Forest still needs the same test once its widescreen pictures are rendered.
   - Test at the minimum size, 1080p, ultrawide, a tall narrow window, and 125% and 150% Windows scaling.
 - [ ] Full-quality forest renders. Drafts are approved; start only when told to.
 
-### 6.4 Second theme pack: Deep Sea (rough drafts made, not approved)
+### 6.4 Second theme pack: Deep Sea (second drafts made, not approved)
 - Each page sits deeper underwater, and moving between pages means diving or rising.
-- Library: sunlit shallows. Game: a coral reef. Match: a dark, quiet shipwreck. Crew: friends around a glowing volcanic vent. Settings: calm open water.
+- Library: sunlit shallows. Game: a coral reef. Match: a dark, quiet shipwreck. Crew: friends around black smoker vents. Settings: a kelp forest.
+- It must look real, not like a cartoon: real species, real light through the water.
 - Ten page changes, each one different, as in Forest: bubbles, a fish shoal, the light going, one long fall, a huge jellyfish, a silt cloud, vent smoke, sunbeams, one giant bubble and a manta ray.
-- Sound: muffled water, a different loop per page. Same sound rules as Forest: only when the window is in use, never in a game.
+- Sound: soft, deep water, a different loop per page. No crackle and no hiss. Same sound rules as Forest: only when the window is in use, never in a game.
 - Badges: the same small dark badge. Coral and a small fish on the normal one. Shark teeth count the kills for Quadra, Pentakill and Ace.
 - The app's purple-black panels become deep navy in this theme.
 - Drafts, scripts and sources: `docs/mockups/deepsea/README.md`.
