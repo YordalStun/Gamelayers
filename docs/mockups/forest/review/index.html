@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <title>Forest theme drafts</title>
-<meta name="claude:search" content="A review page for the Forest theme drafts of a desktop app: ten page transitions, a startup splash and an in-game badge, each as a short looping video. The viewer watches each draft, presses Approve or Change it, and leaves a note. Dark woodland look with one large video and a list of drafts beside it. Also: approval board, sign-off page, video review.">
+<meta name="claude:search" content="A review page for the Forest theme drafts of a desktop app: ten page transitions, a startup splash, an in-game badge and special pentakill and ace badges, each as a short looping video. The viewer watches each draft, presses Approve or Change it, and leaves a note. Dark woodland look with one large video and a list of drafts beside it. Also: approval board, sign-off page, video review.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600&family=Young+Serif&display=swap">
 <style>
@@ -57,19 +57,21 @@ nav h3{font:500 14px/1.3 Figtree,sans-serif;color:var(--soft);margin:16px 0 6px}
 </div></main>
 <script>{
 const G=[["Main pages",[
-["lib_set","Library to Settings","A leaf falls and clears the page, then the camera glides past a mossy trunk with Settings behind it.","3.3 seconds in, 1.25 back. You approved this one in chat.",1],
-["lib_game","Library to Game","You walk into the woods. Leaves brush past while the game you clicked flies up and becomes the banner.","1.25 seconds in, 0.85 back."],
-["game_match","Game to Match","A cloud covers the sun and fireflies come out. The match you clicked grows into the video player.","1.35 seconds in, 0.9 back. The forest stays dark here so it doesn't distract from your video."],
-["lib_crew","Library to Crew","You slip behind three trees as evening falls. The first takes the Library away, the last brings in Crew by the campfire.","1.5 seconds in, 1.05 back."],
-["game_crew","Game to Crew","Mist rolls in and swallows the page, then thins out around the glow of the campfire.","1.6 seconds. Back goes to the Library, so it uses the three trees."],
-["match_crew","Match to Crew","The fireflies are drawn together and light the campfire. Its light opens the Crew page.","1.6 seconds. Back goes to the Library, so it uses the three trees."],
-["crew_match","Crew to Match","The campfire burns the page away from the middle outwards, with embers on the edge.","1.6 seconds. Back goes to the Game page, so it uses the fireflies."],
-["game_set","Game to Settings","You turn towards the sun. Its warm light washes over and Settings settles out of it.","1.2 seconds in, 0.9 back."],
-["match_set","Match to Settings","You rise up out of the ferns. The Match page sinks into them and daylight comes back.","1.45 seconds in, 1.0 back."],
-["crew_set","Crew to Settings","A gust blows a wall of leaves across the window and leaves Settings behind it.","1.3 seconds in, 1.0 back."]]],
+["lib_set","Library to Settings","A leaf falls and clears the page, then the camera glides past a mossy trunk with Settings behind it.","3.3 seconds in, 1.25 back.",1],
+["lib_game","Library to Game","You walk into the woods. Leaves brush past while the game you clicked flies up and becomes the banner.","1.25 seconds in, 0.85 back.",1],
+["game_match","Game to Match","A cloud covers the sun and fireflies come out. The match you clicked grows into the video player.","1.35 seconds in, 0.9 back. The forest stays dark here so it doesn't distract from your video.",1],
+["lib_crew","Library to Crew","You slip behind three trees as evening falls. The first takes the Library away, the last brings in Crew by the campfire.","1.5 seconds in, 1.05 back.",1],
+["game_crew","Game to Crew","Mist rolls in and swallows the page, then thins out around the glow of the campfire.","1.6 seconds. Back goes to the Library, so it uses the three trees.",1],
+["match_crew","Match to Crew","The fireflies are drawn together and light the campfire. Its light opens the Crew page.","1.6 seconds. Back goes to the Library, so it uses the three trees.",1],
+["crew_match","Crew to Match","The campfire burns the page away from the middle outwards, with embers on the edge.","1.6 seconds. Back goes to the Game page, so it uses the fireflies.",1],
+["game_set","Game to Settings","You turn towards the sun. Its warm light washes over and Settings settles out of it.","1.2 seconds in, 0.9 back.",1],
+["match_set","Match to Settings","You rise up out of the ferns. The Match page sinks into them and daylight comes back.","1.45 seconds in, 1.0 back.",1],
+["crew_set","Crew to Settings","A gust blows a wall of leaves across the window and leaves Settings behind it.","1.3 seconds in, 1.0 back.",1]]],
 ["Startup and in-game",[
-["splash","Forest splash","The same splash you have now, with the forest behind it and one leaf that lands on the loading line.","2.2 seconds, today's is 1.8. Today's splash stays for every other theme."],
-["badge","Forest in-game badge","The same small badge, with a hint of forest, a sunbeam and a leaf that lands on it, then falls off when it leaves.","Same size, place and timing as today. The game scene is only a stand-in."]]]];
+["splash","Forest splash","The same splash you have now, with the forest behind it and one leaf that lands on the loading line.","2.2 seconds, today's is 1.8. Today's splash stays for every other theme.",1],
+["badge","Forest in-game badge","Now with real plants: a leafy vine grows along the top, moss fills the bottom and ferns fan out at the ends. A leaf still lands on it and falls off as it leaves.","The badge keeps its size, place and timing; only the plants reach past the edge. The game scene is only a stand-in."],
+["penta","Pentakill","Five white blossoms open along the vine, one for each kill. On the fifth, light bursts out, leaves swirl round the badge and petals fall.","About 4.5 seconds, a normal badge is about 3. It stays at the top of the screen and nothing crosses the words. Only for your own pentakills."],
+["ace","Ace","The same build-up with fire-red blossoms. On the fifth, the whole badge turns to autumn and sparks float up.","About 4.5 seconds. Only for your own aces, a teammate's ace shows nothing."]]]];
 const A=G.flatMap(g=>g[1]),$=i=>document.getElementById(i),v=$('v'),S={},busy={},again={},tm={};let cur=0,db=null,ready=false;
 const st=i=>S[i]?.status??(A.find(a=>a[0]===i)[4]?'yes':''),word={yes:'Approved',no:'Change it','':'Waiting for you'};
 $('list').innerHTML=G.map(g=>`<h3>${g[0]}</h3>`+g[1].map(a=>`<button class="row" id="r-${a[0]}"><img src="p/${a[0]}.jpg" alt="" loading="lazy"><span>${a[1]}<br><small></small></span></button>`).join('')).join('');
@@ -91,7 +93,7 @@ $('old').onclick=e=>{const on=e.target.ariaPressed!=='true';e.target.ariaPressed
 $('full').onclick=()=>v.requestFullscreen?.().catch(()=>{});$('prev').onclick=()=>show(cur-1);$('next').onclick=()=>show(cur+1);
 addEventListener('keydown',e=>{if(e.target.tagName==='TEXTAREA')return;if(e.key==='ArrowRight')show(cur+1);if(e.key==='ArrowLeft')show(cur-1)});
 $('copy').onclick=async()=>{const t=A.map(a=>`${a[1]}: ${word[st(a[0])]}${S[a[0]]?.note?' - '+S[a[0]].note:''}`).join('\n');try{await navigator.clipboard.writeText(t);$('copy').textContent='Copied'}catch{$('out').style.display='block';$('out').value=t;$('out').select()}setTimeout(()=>$('copy').textContent='Copy my answers',1800)};
-const at=()=>A.findIndex(a=>'#'+a[0].replace('_','-')===location.hash);addEventListener('hashchange',()=>{const i=at();if(i>=0&&i!==cur)show(i,0)});show(Math.max(at(),at()<0?1:0),0);
+const at=()=>A.findIndex(a=>'#'+a[0].replace('_','-')===location.hash);addEventListener('hashchange',()=>{const i=at();if(i>=0&&i!==cur)show(i,0)});show(at()<0?Math.max(0,A.findIndex(a=>!a[4])):at(),0);
 (async()=>{try{db=await window.claude?.use?.('db')??null}catch{}ready=true;if(!db)return;for(const id in S)if(S[id].mine)save(id);
 db.collection('reviews').onSnapshot(q=>{for(const d of q.docs){const x=d.data(),id=d.id;if(!A.some(a=>a[0]===id)||busy[id]||tm[id]&&document.activeElement===$('note')&&A[cur][0]===id)continue;S[id]={status:x.status,note:x.note};if(A[cur][0]===id&&document.activeElement!==$('note'))$('note').value=x.note??''}paint()},()=>{})})();
 }</script></body></html>

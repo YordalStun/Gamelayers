@@ -245,9 +245,21 @@ The user picks the archive codec and quality in settings:
 - [ ] Forest transitions between all main pages, each one different. Drafts and list: `docs/mockups/forest/SCREENS.md`.
 - [ ] Settings pages all stay at the same spot in the forest: no camera move between them.
 - [ ] Forest splash. The current splash stays as the default for every other theme.
-- [ ] Forest in-game badge: same size, place and timing as the current one.
+- [ ] Forest in-game badge: same size, place and timing as the current one, with a vine, moss and ferns growing around it.
+- [ ] Big moments get their own badge animation: your own **Pentakill** (League) and **Ace** (League and Counter-Strike 2).
+  - Five blossoms open one by one, then a burst of light and leaves. White flowers for a pentakill, red and autumn leaves for an ace.
+  - About 4.5 seconds, at the top of the screen, and nothing crosses the words. The normal badge stays calm.
+  - A League ace is not always five kills by one player, so its small text must not say "5 kills".
+  - The badge window has to grow to fit the plants, light and leaves, and must still let clicks through to the game.
+  - One badge at a time: when kills arrive together with a big moment, show only the big one.
+  - Each theme can bring its own version. Animations off: the plain badge.
 - [ ] Animations off: pages change instantly on a still background.
-- [ ] Full-quality forest renders, only once the drafts are approved.
+- [ ] Resizing the window (planned): keep it resizable, minimum 900 x 620.
+  - The forest is widescreen and crops to fill any window shape, never stretches.
+  - Pages lay themselves out as they do now. Leaf, trunk and fire positions are worked out from the window size.
+  - Resizing in the middle of a transition jumps straight to the finished page.
+  - Test at the minimum size, 1080p, ultrawide, a tall narrow window, and 125% and 150% Windows scaling.
+- [ ] Full-quality forest renders. Drafts are approved; start only when told to.
 
 ---
 

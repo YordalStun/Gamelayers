@@ -28,7 +28,7 @@ Based on the client at build 71 (`claude/hopeful-galileo-z2ffu9`). Nothing here 
 | 9 | Match | Settings | Header button | Returns to the match |
 | 10 | Crew | Settings | Header button, or Set up Crew Clips | Returns to Crew |
 
-### Drafts (waiting for approval)
+### Drafts (approved, together with the splash)
 
 Every page has its own spot in one forest (`spots.py`), and every change is hidden in a different way (`pages.py`).
 
@@ -44,7 +44,7 @@ Every page has its own spot in one forest (`spots.py`), and every change is hidd
 | Match to Settings | Rising up out of the ferns | 1.45 s | 1.0 s |
 | Crew to Settings | A gust of leaves | 1.3 s | 1.0 s |
 
-The splash and badge drafts are in `extras.py`.
+The splash, badge, pentakill and ace drafts are in `extras.py` (`extras.py splash`, or `extras.py movie badge|penta|ace <seconds> <file>`). The badge, pentakill and ace drafts are still waiting for approval.
 
 To make them again: `build3.py`, `render2.py plate 760 12 ...` for the still pictures, `render2.py move 600 8 <move> 24 0 24 mv` for each camera move (and `lib_crew 96 16 84 mv2` for the fast part), `pages.py run <name> 0/1`, then `clip.sh <name>`. The approval page is `review/index.html`.
 
