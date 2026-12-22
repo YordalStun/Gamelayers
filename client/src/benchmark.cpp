@@ -198,7 +198,8 @@ bool paced(GpuDevice& gpu, TestScene& scene, BenchStep& s, double secs, const fs
     log_warn("benchmark: {}", err);
     return true;  // judged as a bad file
   }
-  auto write = [&](AVPacket* p) { mux.write(0, p, enc.ctx()->time_base); };
+  int64_t sent = 0, saved = 0;  // an encoder that can't keep up drops frames without saying so
+  auto write = [&](AVPacket* p) { ++saved; mux.write(0, p, enc.ctx()->time_base); };
   timeBeginPeriod(1);
   constexpr double kWarmUp = 0.5;  // starting up doesn't count as missing frames
   const int64_t t0 = qpc_100ns();
@@ -218,6 +219,7 @@ bool paced(GpuDevice& gpu, TestScene& scene, BenchStep& s, double secs, const fs
     }
     scene.draw(pts, enc);
     enc.encode(pts, write);
+    ++sent;
     if (pts / (s.fps / 5) != last / (s.fps / 5)) tick(seconds_since(t0) / (secs + kWarmUp));
     last = pts;
   }
@@ -227,7 +229,7 @@ bool paced(GpuDevice& gpu, TestScene& scene, BenchStep& s, double secs, const fs
   enc.flush(write);
   mux.close();
   if (stop()) return false;
-  s.missed_pct = counted > 0 ? 100.0 * late / counted : 100;
+  s.missed_pct = counted > 0 ? std::min(100.0, 100.0 * (late + std::max<int64_t>(0, sent - saved)) / counted) : 100;
   const auto mi = probe(f.path);
   s.file_ok = mi && mi->width == s.width && mi->height == s.height && std::abs(mi->duration_ms - took * 1000) < 700;
   s.paced = true;
