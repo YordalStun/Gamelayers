@@ -45,7 +45,7 @@ def still(i):      # the finished picture for a stop, full draft size, with its 
 def beams(i,k):
     f=G2+f'{i}_{k}.npy'
     if not os.path.exists(f):
-        _,z,(p,r,U,ff),_l=still(i); g=fx.march(z,p,r,U,ff,cam.LENS*(16/9)/(OW/OH),cam.SUN,fx.GOB,fx.SH,fx.SC['r'],fx.SC['U'],fx.SC['f'],fx.SC['p'],float(fx.SC['scale']),fx.NZ,k*.5,30,60.,fx.JIT,.25); s=OH/720; g=cv2.GaussianBlur(g,(0,0),1.3*s)*.75+cv2.GaussianBlur(g,(0,0),3.5*s)*.25; np.save(f+f'.{os.getpid()}.npy',g.astype(np.float16)); os.replace(f+f'.{os.getpid()}.npy',f)
+        _,z,(p,r,U,ff),_l=still(i); g=fx.march(z,p,r,U,ff,cam.LENS*(16/9)/(OW/OH),cam.SUN,fx.GOB,fx.SH,fx.SC['r'],fx.SC['U'],fx.SC['f'],fx.SC['p'],float(fx.SC['scale']),fx.NZ,k*.5,64,60.,fx.JIT,.25); s=OH/720; g=cv2.GaussianBlur(g,(0,0),1.3*s)*.75+cv2.GaussianBlur(g,(0,0),3.5*s)*.25; np.save(f+f'.{os.getpid()}.npy',g.astype(np.float16)); os.replace(f+f'.{os.getpid()}.npy',f)
     return np.load(f).astype(np.float32)
 def hold(i,t):
     c,z,b,lf=still(i); k=int(t/.5); w=float(S(t/.5-k)); g=beams(i,k)*(1-w)+beams(i,k+1)*w; x=c+np.array(fx.P['glow'],np.float32)*(g*fx.P['ray']*wc.glare(STOP[i]))[...,None]; q=2*math.pi/8

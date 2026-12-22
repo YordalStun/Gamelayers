@@ -47,7 +47,7 @@ def view(q):      # colour and distance for camera q
         c,zs,(p0,r0,U0,f0),kk=s; Y=X-p0; cz=np.maximum(Y@f0,.05); mx=((Y@r0)/cz*L+W/2-.5).astype(np.float32); my=(H/2-(Y@U0)/cz*L-.5).astype(np.float32); d=np.linalg.norm(Y,axis=-1); g=cv2.remap(zs,mx,my,cv2.INTER_NEAREST,borderMode=cv2.BORDER_CONSTANT,borderValue=0)
         inside=(mx>0)&(mx<W-1)&(my>0)&(my<H-1); cf=(np.exp(-np.abs(g-d)/(.035*d+.02))*inside*cv2.remap(kk,mx,my,cv2.INTER_NEAREST,borderMode=cv2.BORDER_REPLICATE)+1e-3*inside+1e-6)*(w+.02); C=C+np.maximum(cv2.remap(c,mx,my,cv2.INTER_CUBIC,borderMode=cv2.BORDER_REPLICATE),cv2.remap(cv2.erode(c,np.ones((3,3),np.uint8)),mx,my,cv2.INTER_NEAREST,borderMode=cv2.BORDER_REPLICATE))*cf[...,None]; N=N+cf
     return (C/N[...,None]).astype(np.float32),z,b
-def lit(rgb,z,b,t,ray=1.,steps=30):      # mist and sunbeams, worked out for the exact camera
+def lit(rgb,z,b,t,ray=1.,steps=64):      # mist and sunbeams, worked out for the exact camera
     p,r,U,f=b; P=fx.P; T=np.clip(rgb[...,3:],1e-4,1); rgb=rgb[...,:3]; z=np.clip(-np.log(T[...,0])/P['k'],.05,80).astype(np.float32); g=fx.march(z,p,r,U,f,cam.LENS*(16/9)/(W/H),cam.SUN,fx.GOB,fx.SH,fx.SC['r'],fx.SC['U'],fx.SC['f'],fx.SC['p'],float(fx.SC['scale']),fx.NZ,t,steps,60.,fx.JIT,.25); s=H/720; g=cv2.GaussianBlur(g,(0,0),1.3*s)*.75+cv2.GaussianBlur(g,(0,0),3.5*s)*.25
     V=(f+_A[...,None]*r+_B[...,None]*U); V/=np.linalg.norm(V,axis=-1,keepdims=True); cs=np.clip(V@cam.SUN,0,1)[...,None]; A=np.array(P['amb'])*(1+.6*cs**2)+np.array(P['glow'])*(.10*cs**5+.30*cs**22)
     return (rgb+A*(1-T)+np.array(P['glow'])*g[...,None]*P['ray']*ray).astype(np.float32)
