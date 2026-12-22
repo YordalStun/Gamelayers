@@ -9,8 +9,8 @@ The forest is always there. The Library sits at one spot in it and Settings at a
 | Time | Opening Settings |
 |---|---|
 | 0.0 s | Click. A real scanned leaf drops in at the top and casts a soft shadow on the page |
-| 0.1–1.75 s | It curves down in three swings without ever stopping. Each swing clears part of the Library page off the forest behind it |
-| 1.5–3.5 s | The camera glides right, from shade into the light. A big mossy trunk passes in front, and Settings is already there behind it |
+| 0.1–1.5 s | It curves down in three swings without ever stopping. Each swing clears part of the Library page off the forest behind it |
+| 1.3–3.3 s | The camera glides right, from shade into the light. A big mossy trunk passes in front, and Settings is already there behind it |
 
 Closing takes 1.25 s: the camera glides back, the trunk covers Settings, and the Library appears on its other side. A few leaves are pulled along.
 

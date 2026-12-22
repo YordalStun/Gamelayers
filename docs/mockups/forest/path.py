@@ -1,6 +1,6 @@
 # Timing and the falling leaf's motion. All positions are fractions of the window, so it fits any window size.
 import numpy as np
-FPS=60; FALL=1.92; PAN0,PAN1=1.50,3.50; UI0=2.80; END=3.55
+FPS=60; FALL=1.68; PAN0,PAN1=1.30,3.30; END=3.35
 PH0,PH1=-1.22,8.0      # swing phase: about three swings
 _t=np.linspace(0,FALL,2001); _s=_t/FALL
 def _ph(s): return PH0+(PH1-PH0)*(s+.012*np.sin(2*np.pi*s))

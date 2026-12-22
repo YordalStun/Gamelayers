@@ -61,7 +61,8 @@ def trunk(name,u):
     p,r,U,f=cam.basis(u); L=cam.LENS*16/9*H; zz=np.linspace(-.4,7,60); q=np.stack([np.full(60,TR[0]),np.full(60,TR[1]),zz],1)-p; z=np.maximum(q@f,.05); sx=W/2+(q@r)/z*L; sy=H/2-(q@U)/z*L
     o=np.argsort(sy); cx=np.interp(np.arange(H),sy[o],sx[o]); rp=TR_R/float(z[20])*L
     m=cv2.resize(exr(name)['Mist.Z'],(W,H),interpolation=cv2.INTER_LINEAR); mt=math.sqrt((np.linalg.norm(TR-p[:2])+.2)/80); M=1-ss(m,mt+.018,mt+.055)
-    d=np.abs(xx-cx[:,None])/rp; M=M*(1-ss(d,1.7,2.3)); w=M.sum(1); mid=np.where(w>rp*.5,(M*xx).sum(1)/np.maximum(w,1e-3),cx); mid=cv2.blur(mid.astype(np.float32)[:,None],(1,81))[:,0]
+    d=np.abs(xx-cx[:,None])/rp; M=M*(1-ss(d,1.5,1.95)); M=cv2.GaussianBlur(cv2.medianBlur((M*255).astype(np.uint8),21).astype(np.float32)/255,(0,0),1.2);   # no stray fern specks
+    w=M.sum(1); mid=np.where(w>rp*.5,(M*xx).sum(1)/np.maximum(w,1e-3),cx); mid=cv2.blur(mid.astype(np.float32)[:,None],(1,81))[:,0]
     mid=np.where((cx>-rp)&(cx<W+rp),mid,cx); return mid.astype(np.float32),M.astype(np.float32),rp
 def calm(fo,k): b=cv2.GaussianBlur(fo,(0,0),7); m=.45*k; return (fo*(1-m)+b*m)*(1-.26*k)
 def lay(fo,UI,A,mask,k=1.,s=None):      # a page of see-through panels over the forest, shown where mask=1
@@ -89,6 +90,7 @@ def f_open(t,T):
 CL=1.25; G=np.random.default_rng(21); GL=[(G.uniform(-.20,.20),G.uniform(.10,1.0),G.uniform(90,230),G.integers(0,150),G.uniform(-.5,.5),bool(G.random()<.5),G.uniform(0,6)) for _ in range(8)]
 def f_close(t,T):
     tt=t/CL; n,u=pick(float(1-(.35*ss(tt,0,1)+.65*path.ease(tt)))); fo=forest(u,T,n); mid,M,rp=trunk(n,u); r=ss(xx,mid[:,None]-6,mid[:,None]+6)
+    l=cv2.GaussianBlur(fo.max(-1),(0,0),22); g=np.minimum(1.,(.23/np.maximum(l,.02))**.85); fo=fo*(1-(M*(1-g))[...,None])   # tone down only the sunlit side of the trunk
     if u>=1: r=np.ones_like(r); M=M*0
     if u<=0: r=np.zeros_like(r); M=M*0
     o=lay(fo,SET,SA,r*(1-M)); o=lay(o,LIB,LA,(1-r)*(1-M),s=calm(fo,1.)); o=head(o,mid[:HD].mean()<W*.72 if 0<u<1 else u>=1)
@@ -96,7 +98,7 @@ def f_close(t,T):
     for dx,y,sz,f0,ro,fl,ph in GL:
         x=.5+(q-.5)*1.25+dx; yy_=y-.10*tt+.03*math.sin(ph+tt*7)
         if -.2<x<1.2: S=warp(sprite((f0+t*130)%path.NLEAF),x*W,yy_*H,sz,ro-tt*1.3,fl); L=L*(1-S[...,3:])+S
-    b=max(1,int(26*ss(tt,.2,.5)*(1-ss(tt,.6,.95))))|1; L=cv2.blur(cv2.blur(L,(b,1)),(max(1,b//2)|1,1)); return o*(1-L[...,3:])+L[...,:3]
+    b=max(1,int(26*ss(tt,.2,.5)*(1-ss(tt,.6,.95))))|1; L=cv2.blur(cv2.blur(L,(b,1)),(max(1,b//2)|1,1)); return o*(1-L[...,3:])+L[...,:3]*.78
 # ---- one continuous take ----
 F=60; SEQ=[('lib',1.4),('open',path.END),('set',4.0),('close',CL),('lib',1.6)]
 def where(i):
