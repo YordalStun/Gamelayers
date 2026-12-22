@@ -21,12 +21,12 @@ def where(k,t):
     if u>=1:
         g=idle(t); d={'a':0,'b':1,'c':2}[k]*GAP; zz=ZE-d*math.cos(g); x=LX-d*math.sin(g)*FP/ZE      # turns around the back layer
     if t>PRESS:
-        d={'c':0.,'b':.09,'a':.18}[k]; v=max(0.,t-PRESS-d)/.62; z0={'a':ZE,'b':ZE-GAP,'c':ZE-2*GAP}[k]; zz=z0-(z0-.10)*min(1.,v)**1.9; on=float(1-S((v-.80)/.32)); x=LX+S((t-PRESS)/.7)*(48-42.)/96*0; y=mix(LY,H*.47,float(S((t-PRESS)/.65))); yaw=0.
+        d={'c':0.,'b':.09,'a':.18}[k]; v=max(0.,t-PRESS-d)/.62; z0={'a':ZE,'b':ZE-GAP,'c':ZE-2*GAP}[k]; zz=z0-(z0-.17)*min(1.,v)**1.9; on=float(1-S((v-.60)/.95));      # it fills the view, then melts away x=LX+S((t-PRESS)/.7)*(48-42.)/96*0; y=mix(LY,H*.47,float(S((t-PRESS)/.65))); yaw=0.
     return x,y,zz,yaw,on
 def pos(x,y,zz): return p+(f+(x-W/2)/FP*r+(H/2-y)/FP*U)*zz
 def SHEEN(t,x): return 1+.9*np.exp(-(((xx-x)+(yy-LY)*.45-mix(-260,260,(t-2.62)/.75))/34)**2)*(2.5<t<3.5)      # one glint crosses the finished logo
 def put(img,k,t,gain):      # one layer, hidden by whatever tree is in front of it, with camera-style motion blur
-    N=5; A=np.zeros((H,W,4),np.float32); s0=where(k,t-.5/30); s1=where(k,t+.5/30); n=N if max(abs(s0[0]-s1[0]),abs(FP*HS*(1/s0[2]-1/s1[2])))>1.2 else 1
+    A=np.zeros((H,W,4),np.float32); s0=where(k,t-.5/30); s1=where(k,t+.5/30); mv=max(abs(s0[0]-s1[0]),abs(FP*HS*(1/s0[2]-1/s1[2]))); n=1 if mv<=1.2 else int(np.clip(mv/6,5,23))
     for m in range(n):
         x,y,zz,yaw,on=where(k,t+((m+.5)/n-.5)*.5/30*1.0)
         if on<=0 or zz<.14: continue
@@ -55,7 +55,7 @@ def beams(t): a=t/.5; i=int(a); k=S(a-i); return G[i%16]*(1-k)+G[(i+1)%16]*k
 def frame(t):
     wake=float(S((t-2.15)/1.9)); dawn=float(S((t-.1)/1.6)); q=float(S((t-PRESS)/1.5)); ray=wake*1.05*(1+.5*math.exp(-max(0,t-3.0)/1.2)*S((t-2.2)/.7))
     night=np.array([.42,.72,1.05],np.float32)*.17*dawn; x=BASE*(night*(1-wake)+wake)+AMB*(np.array([.5,.8,1.1],np.float32)*.42*dawn*(1-wake)+wake)+np.array(P['glow'],np.float32)*(beams(t)*P['ray']*ray)[...,None]
-    hit=lambda a,w=.05:float(S((t-a+w)/w))*math.exp(-max(0,t-a)/.20); fl=hit(LAY['c']['t1']-.03)*1.0; F1=dict(a=hit(LAY['a']['t1']-.03)*.55,b=hit(LAY['b']['t1']-.03)*.7,c=0.); pr=float(S((t-PRESS)/.12))*math.exp(-max(0,t-PRESS-.1)/.35)
+    hit=lambda a,w=.10:float(S((t-a+w)/w))*math.exp(-max(0,t-a)/.20); fl=hit(LAY['c']['t1']-.03)*1.0; F1=dict(a=hit(LAY['a']['t1']-.03)*.55,b=hit(LAY['b']['t1']-.03)*.7,c=0.); pr=float(S((t-PRESS)/.12))*math.exp(-max(0,t-PRESS-.1)/.35)
     for k in 'abc':
         X,Y,Z,yaw,on=where(k,t)
         if on>0: x=x+light(pos(X,Y,max(Z,.5)-.12),LAY[k]['col'],on*(mix(1.15,.34,float(S((t-2.3)/1.3)))+1.0*fl+F1[k]*1.4+.7*pr)*(min(1.,Z/.9)))
