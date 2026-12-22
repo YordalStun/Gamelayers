@@ -258,6 +258,13 @@ The user picks the archive codec and quality in settings:
   - The badge window needs a small see-through margin for the plants, and must still let clicks through to the game.
   - One badge at a time: when kills arrive together with a big moment, show only the big one.
   - Each theme can bring its own version. Animations off: the plain badge.
+- [ ] Forest ambience: each screen has its own quiet sound loop, and each transition has a matching sound. Drafts: `docs/mockups/forest/`.
+  - Library: birds and breeze. Game: small stream. Match: owl and crickets. Crew: crackling campfire. Settings: soft wind.
+  - Sound plays only while the app window is the one in use. It fades out as soon as you click away, minimise or switch window, and fades back in when you return.
+  - **Never any ambience while a game is running**, even if the app window is in front.
+  - Match: the ambience goes silent while a match video plays.
+  - Sound on/off and a volume slider sit next to the theme picker. Sound is separate from the animations switch.
+  - To decide: the marker chime is an existing setting that plays in game. Keep it as an option, or remove it.
 - [ ] Animations off: pages change instantly on a still background.
 - [ ] Resizing the window (planned): keep it resizable, minimum 900 x 620.
   - The forest is widescreen and crops to fill any window shape, never stretches.

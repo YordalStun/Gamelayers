@@ -70,3 +70,24 @@ To make them again: `build3.py`, `render2.py plate 760 12 ...` for the still pic
 ### Left alone
 
 Windows pop-ups (sign-in, delete, errors), the tray menu, and the in-game marker badge.
+
+## Sound
+
+`sound.py` mixes one 28 second loop per screen and the sound for each transition. `ambvid.py` makes the longer listening clips. The badges are silent on purpose: no sound in a game.
+
+All recordings are marked public domain on the Internet Archive (radio aporee maps). No credit is required, but these are the people who made them:
+
+| Used for | Recording | By |
+| --- | --- | --- |
+| Library | aporee_72289_84417, birdsong in the woods, France | kaoss012 |
+| Game | aporee_32095_36863, stream with woodland birds, UK | arcminute |
+| Match | aporee_43984_50047, tawny owl, France | jeff42 |
+| Match | aporee_27288_31439, wind in forest, Estonia | Veljo Runnel |
+| Match, Crew | aporee_25828_29895, crickets by a fading campfire, Poland | maciej janasik |
+| Crew | aporee_27776_32009, crackling fire, UK | TonyW |
+| Crew | aporee_40321_46050, campfire by Marley Lagoon, Australia | Jeremy Hegge |
+| Settings | aporee_51715_59066, pine forest in the wind, Slovenia | Bojan Marusic |
+| Settings | aporee_16307_18909, forest ambience, Poland | maciej janasik |
+| Leaves in transitions | aporee_18579_21581, trees in the wind, Poland | maciej janasik |
+
+Before release: check each recording's page once more and keep a copy of its licence line.
