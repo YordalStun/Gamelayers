@@ -19,7 +19,7 @@ TURN=_T[300+np.argmin(_px[300:])]
 for a,b,x0,y0,y1 in zip(_T[:-1],_T[1:],range(899),_py[:-1],_py[1:]):
     l,r=sorted((fx_[x0],fx_[x0+1])); c=(gx>=l-.004)&(gx<=r+.004)
     if c.any(): m=(gy<=(9 if a>TURN else max(y0,y1)+.015))[:,None]&c[None]; TAU[m]=np.minimum(TAU[m],a)
-TAU=np.minimum(TAU,2.25+.12*gy[:,None])
+TAU=np.minimum(TAU,path.FALL-.19+.09*gy[:,None])
 def wipe(t):
     m=(TAU<=t).astype(np.float32); m=cv2.GaussianBlur(m,(0,0),6.5,borderType=cv2.BORDER_REPLICATE); m=cv2.resize(m,(W,H),interpolation=cv2.INTER_CUBIC); return ss(m,.12,.88)
 # ---- forest frames ----
@@ -48,11 +48,11 @@ def scene(i):
     if i>=path.LAST: return forest(1.,t,'plate1.exr')
     f=f'pan/{i:04d}.exr'
     if not os.path.exists(f):
-        j=min((abs(k-i),k) for k in range(118,240) if os.path.exists(f'pan/{k:04d}.exr'))[1]; f=f'pan/{j:04d}.exr'; return forest(path.us[j],t,f)
+        j=min((abs(k-i),k) for k in range(path.FIRST-2,path.LAST+6) if os.path.exists(f'pan/{k:04d}.exr'))[1]; f=f'pan/{j:04d}.exr'; return forest(path.us[j],t,f)
     return forest(path.us[i],t,f)
 # ---- falling leaf sprite ----
 def sprite(f):
-    a=cv2.imread(f'leafs2/{int(np.clip(f,0,151)):04d}.png',-1).astype(np.float32)/255; a[...,:3]*=a[...,3:]; return a
+    a=cv2.imread(f'leafs/{int(np.clip(f,0,path.NLEAF-1)):04d}.png',-1).astype(np.float32)/255; a[...,:3]*=a[...,3:]; return a
 def hero(img,t,SZ=345):   # sub-frame samples = real motion blur along the path
     if t>path.FALL: return img
     sp=sprite(round(t*60)); acc=0
@@ -72,7 +72,7 @@ def settings(fo,t0,t):   # page settles in: sidebar first, then content
         a=(shift(SA,dx,dy)*k)[...,None]; u=shift(SET,dx,dy); r_=o*(1-a)+u*a; z=np.zeros((H,W,1),np.float32); z[HD:,l:r]=1; o=o*(1-z)+r_*z
     return o,kc
 def f_open(i):
-    t=i/path.FPS; m=wipe(t)[...,None] if t<2.5 else np.ones((H,W,1),np.float32); fo=scene(i) if m.max()>.001 else np.zeros((H,W,3),np.float32)
+    t=i/path.FPS; m=wipe(t)[...,None] if t<path.FALL+.15 else np.ones((H,W,1),np.float32); fo=scene(i) if m.max()>.001 else np.zeros((H,W,3),np.float32)
     page=LIB.copy(); 
     if t<path.FALL:  # the leaf's shadow falls on the page, so it feels in front of the window
         x,y=path.pos(t); sh=cv2.GaussianBlur(warp(sprite(round(t*60)),x*W+24,y*H+38,365)[...,3],(0,0),13)[...,None]; page*=1-.42*sh
@@ -89,7 +89,7 @@ def f_close(i):
     lay=np.zeros((H,W,4),np.float32)
     for dx,y,sz,f0,r,sp,fl,ph in GL:
         x=q+dx*(.6+.6*tt)-(sp-1)*tt; yy_=y-.16*tt+.035*math.sin(ph+tt*7)
-        if -.2<x<1.2: S=warp(sprite((f0+i*2.2)%150),x*W,yy_*H,sz,r+tt*1.4,fl); lay=lay*(1-S[...,3:])+S
+        if -.2<x<1.2: S=warp(sprite((f0+i*2.2)%path.NLEAF),x*W,yy_*H,sz,r+tt*1.4,fl); lay=lay*(1-S[...,3:])+S
     lay=cv2.blur(cv2.blur(lay,(9,1)),(7,3)); return o*(1-lay[...,3:])+lay[...,:3]   # smooth motion blur along the wind
 def f_loop(i): t=i/30; fo=forest(1.,t,'plate1.exr'); return header(settings(fo,-9,0)[0],np.ones((H,W,1),np.float32),1.)
 def frame(mode,i):

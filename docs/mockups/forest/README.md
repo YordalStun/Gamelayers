@@ -7,9 +7,9 @@ Status: **draft, waiting for approval.** Nothing in the client has changed yet.
 | Time | Opening Settings |
 |---|---|
 | 0.0 s | Click. A real scanned leaf drops in at the top and casts a soft shadow on the page |
-| 0.1–2.1 s | It rocks down in three swings. The forest appears along the leaf's own path, so the edge of the wipe always follows the leaf |
-| 1.95–3.95 s | The camera glides right, past a mossy trunk, from shade into the light. It overlaps the end of the fall, so there is no dead gap |
-| 3.25–3.85 s | Settings settles in over the forest: sidebar first, then the page |
+| 0.1–1.75 s | It curves down in three swings without ever stopping. The forest appears along the leaf's own path, so the edge of the wipe always follows the leaf |
+| 1.5–3.5 s | The camera glides right, past a mossy trunk, from shade into the light. It overlaps the end of the fall, so there is no dead gap |
+| 2.8–3.4 s | Settings settles in over the forest: sidebar first, then the page |
 
 Closing takes 0.95 s: Settings fades, and a gust of leaves blows the forest away from right to left.
 
