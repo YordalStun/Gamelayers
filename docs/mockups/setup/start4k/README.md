@@ -12,4 +12,6 @@ The logo's three pieces fly in and lock together. Every leaf near them is a real
 
 Sound: `drafts.py <1-5>` makes the five drafts (cinematic, warm analog, heavy bass, clean and modern, forest drums) with the instruments in `synth.py`. `sndcheck.py` measures loudness, hiss, clicks and balance.
 
-Status: the 4K render is paused until a sound is picked.
+Picked: draft 4, clean and modern (`sound/logo-clean-modern.flac`). Button sounds: `uisnd.py`, style A, one soft tap for every button (`sound/button-click.wav`) and a quieter tick when pointing (`sound/button-point.wav`).
+
+Status: the 4K render is running.

@@ -278,6 +278,8 @@ The user picks the archive codec and quality in settings:
   - **While a video plays, every other sound from the app is muted**: ambience, page-change sounds and the marker chime. This covers any video in the app (match, highlight or clip editor) and every theme.
     - Other sounds fade out as the video starts, and fade back in when it is paused, ends or is closed.
     - Only one video plays at a time. Other programs, such as music or voice chat, are left alone.
+  - **Start screen sound (picked):** the clean and modern one. Its three hits land on the moments the logo pieces lock. File: `docs/mockups/setup/start4k/sound/logo-clean-modern.flac`.
+  - **Button sounds (picked):** one soft tap for every button, always the same, and a quieter tick when pointing at one. No button gets a bigger or different sound. Files: `button-click.wav` and `button-point.wav` in the same folder. They follow the same rules as all other app sound.
   - Sound on/off and a volume slider sit next to the theme picker. Sound is separate from the animations switch.
   - To decide: the marker chime is an existing setting that plays in game. Keep it as an option, or remove it.
 - [ ] Animations off: pages change instantly on a still background.

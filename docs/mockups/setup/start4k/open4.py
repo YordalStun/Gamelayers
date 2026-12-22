@@ -117,7 +117,7 @@ def frame(n):
     g=mix(1.35,.86,float(S((t-2.2)/.9)))+.7*fl+.6*(F1['a']+F1['b'])
     for k in sorted('abc',key=lambda k:-where(k,t)[2]): put(x,k,t,g,AL,d)
     np.maximum(x,0,out=x); x*=P['exp']; br=np.clip(x-.75,0,6); s=768/720; br=cv2.resize(br,(1280,768),interpolation=cv2.INTER_AREA) if BIG else br; bl=sum(cv2.GaussianBlur(br,(0,0),q*s)*w for q,w in((6,.22),(20,.16),(60,.12))).astype(np.float32); bl=cv2.resize(bl,(W,H),interpolation=cv2.INTER_LINEAR) if BIG else bl
-    o=O+f'{OV}/{133 if 132<n<161 else n:03d}.png'; ov=cv2.imread(o,-1) if os.path.exists(o) else None; out=np.zeros((H,W,3),np.uint8); finish(x,bl,ov if ov is not None else np.zeros((1,1,4),np.uint8),ov is not None,np.random.default_rng(n).standard_normal((H,W),np.float32),float(S(t/.7)),out); return out
+    o=O+f'{OV}/{133 if 132<n<161 else 205 if 204<n<234 else n:03d}.png'; ov=cv2.imread(o,-1) if os.path.exists(o) else None; out=np.zeros((H,W,3),np.uint8); finish(x,bl,ov if ov is not None else np.zeros((1,1,4),np.uint8),ov is not None,np.random.default_rng(n).standard_normal((H,W),np.float32),float(S(t/.7)),out); return out
 if __name__=='__main__':
     if sys.argv[1]=='at':
         for n in sys.argv[2:]: t0=time.time(); cv2.imwrite(O+f't_{int(n):03d}_{W}.png',frame(int(n))); print(n,round(time.time()-t0,1),'s',flush=True)
