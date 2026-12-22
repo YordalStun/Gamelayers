@@ -247,12 +247,13 @@ The user picks the archive codec and quality in settings:
 - [ ] Forest splash. The current splash stays as the default for every other theme.
 - [ ] Forest in-game badge: same size, place and timing as the current one, with a vine, moss and ferns growing around it.
 - [ ] Big moments get their own badge animation: your own **Pentakill** (League) and **Ace** (League and Counter-Strike 2).
-  - Style: fierce, not cute. Five claw slashes rip through burnt bark, one per kill, then the word slams in with fire, sparks and thorns. It burns away at the end.
-  - Pentakill: gold letters, green fire, antlers. Ace: wildfire, orange and red.
-  - About 4.5 seconds, at the top of the screen, above the crosshair. The normal badge stays calm.
+  - Style: fierce, not cute. Five claw slashes rip through burnt bark, one per kill, then the word slams in with fire and sparks, and thorns grow round the edge. It burns away at the end.
+  - It all happens inside the normal badge: same small rounded shape, size and place. Only thorn tips, flames and sparks reach past the edge.
+  - Pentakill: gold letters, green fire. Ace: wildfire, orange and red.
+  - About 4.5 seconds, and the normal badge stays calm.
   - No fast full-screen flashing: the bright part stays under a quarter of the screen.
   - A League ace is not always five kills by one player, so its small text must not say "5 kills".
-  - The badge window has to grow to fit the plants, light and leaves, and must still let clicks through to the game.
+  - The badge window needs a small see-through margin for the plants, thorns and flames, and must still let clicks through to the game.
   - One badge at a time: when kills arrive together with a big moment, show only the big one.
   - Each theme can bring its own version. Animations off: the plain badge.
 - [ ] Animations off: pages change instantly on a still background.
