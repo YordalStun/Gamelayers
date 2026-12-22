@@ -383,7 +383,8 @@ int run_benchmark_cli() {
                              : std::string(", no real-time part"),
                      judge(s, r.disk_mb_s) == BenchVerdict::Pass ? "passed" : "too much"));
   for (auto& a : r.archive)
-    line(std::format("archive  {:5} with {}: {:.2f} x real time, video {}, {} -> {}", codec_name(a.codec), a.encoder.empty() ? "nothing" : a.encoder,
+    if (a.encoder.empty()) line(std::format("archive  {:5} can't be made on this PC", codec_name(a.codec)));
+    else line(std::format("archive  {:5} with {}: {:.2f} x real time, video {}, {} -> {}", codec_name(a.codec), a.encoder,
                      a.speed, a.file_ok ? "ok" : "BAD", a.plays ? "plays here" : "doesn't play here",
                      judge(a) == ArchiveVerdict::Pass ? "passed" : "no"));
   line(bench_headline(r));

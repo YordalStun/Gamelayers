@@ -150,23 +150,27 @@ std::string bench_details(const BenchResult& r) {
 
 std::string bench_archive_text(const BenchResult& r) {
   if (r.template_id.empty() || r.archive.empty()) return "";
-  auto times = [](double v) {
-    return v >= 10 ? std::string("more than 10 times faster than real time")
-         : v >= 1.95 ? std::format("{:.0f} times faster than real time", std::floor(v + 0.05))
-         : v >= 1 ? std::string("about as fast as real time")
-                  : std::format("{:.0f} minutes of matches an hour", v * 60);
+  auto takes = [](double v) {  // for an hour of matches
+    const double m = 60 / std::max(v, 0.01);
+    return m < 5 ? std::string("less than 5 minutes") : m < 57.5 ? std::format("about {:.0f} minutes", m < 20 ? std::round(m) : std::round(m / 5) * 5)
+         : m < 75 ? std::string("about an hour") : m < 105 ? std::string("about an hour and a half") : std::string("about two hours");
   };
   std::string out;
+  bool needs_av1_addon = false;  // the PC does it well, only the player is missing
   for (auto& a : r.archive)
-    if (a.codec == r.archive_codec) out = std::format("Old matches shrink to {}: {}. ", codec_name(a.codec), times(a.speed));
-  if (out.empty()) out = "Old matches stay as they were recorded, because this PC can't shrink them well. ";
+    if (a.codec == r.archive_codec) out = std::format("Old matches shrink to {}. An hour takes {}. ", codec_name(a.codec), takes(a.speed));
+    else if (a.codec == "av1" && a.file_ok && a.speed >= kArchiveMinSpeed && !a.plays) needs_av1_addon = true;
+  if (out.empty())
+    out = needs_av1_addon ? "Old matches stay as they were recorded for now. This PC can shrink them to AV1 once Microsoft's free AV1 Video Extension is installed. "
+                          : "Old matches stay as they were recorded, because this PC can't shrink them well. ";
   for (auto& a : r.archive) {
     if (a.codec == r.archive_codec) continue;
     switch (judge(a)) {
       case ArchiveVerdict::TooSlow: out += std::format("{} is too slow here. ", codec_name(a.codec)); break;
       case ArchiveVerdict::CantPlay:
-        out += a.codec == "av1" ? "AV1 needs Microsoft's free AV1 Video Extension to play. "
-                                : std::format("Windows can't play {} on this PC. ", codec_name(a.codec));
+        if (a.codec != "av1") out += std::format("Windows can't play {} on this PC. ", codec_name(a.codec));
+        else if (!r.archive_codec.empty()) out += "AV1 needs Microsoft's free AV1 Video Extension to play. ";
+        else if (!needs_av1_addon) out += "Windows can't play AV1 on this PC. ";
         break;
       case ArchiveVerdict::BadFile: out += std::format("{} didn't make a proper video. ", codec_name(a.codec)); break;
       case ArchiveVerdict::NoEncoder: out += std::format("This PC can't make {}. ", codec_name(a.codec)); break;

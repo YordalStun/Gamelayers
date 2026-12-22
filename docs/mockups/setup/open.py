@@ -50,8 +50,28 @@ def motes(t,zoom=1.):
         if ZD[int(b[i]),int(a[i])]<zz[i]: continue
         s=np.clip(2.8/zz[i],.5,2.2); cv2.circle(L,(int(a[i]*16),int(b[i]*16)),int(s*16),float(MB[i]*(.6+.4*math.sin(3*k*t+MF[i,2]))*min(1.,1.5/s)),-1,cv2.LINE_AA,4)
     return cv2.GaussianBlur(L,(0,0),.8)+.35*cv2.GaussianBlur(L,(0,0),3)
+# ---- the leaves: each piece of the logo drags the air with it, the leaves it passes swing after it and settle again ----
+_X=(p+VN*D[...,None]).astype(np.float32); _g=np.clip((C[...,1]-np.maximum(C[...,0]*.98,C[...,2]*1.15))/(lum[...,0]+.01),0,1); LEAF=(S((_g-.03)/.12)*(ZD<14)).astype(np.float32); NEAR=LEAF*np.clip(FP*.040/np.maximum(ZD,1.6),0,19); _K=cv2.getStructuringElement(cv2.MORPH_ELLIPSE,(25,25)); wide=lambda a:cv2.GaussianBlur(cv2.dilate(a.astype(np.float32),_K),(0,0),8)      # a leaf moves as one piece, with a margin around it
+_q=np.random.default_rng(21); _n=lambda s,a:(lambda b:(b-b.mean())/b.std()*a)(cv2.resize(cv2.GaussianBlur(_q.normal(size=(H//4,W//4)).astype(np.float32),(0,0),s*1.8),(W,H),interpolation=cv2.INTER_CUBIC)); PH1,PH2,VAR=_n(11,.42),_n(7,.5),1+_n(8,.18)
+WAKE=[]
+for _k in 'abc':
+    _t=np.arange(LAY[_k]['t0'],LAY[_k]['t1']+.02,1/30); _P=[]
+    for _s in _t: a=where(_k,_s); _P.append(pos(*a[:3]))
+    _P=np.array(_P); best=np.full((H,W),1e9,np.float32); tc=np.zeros((H,W),np.float32); dirx=np.zeros((H,W),np.float32); diry=np.zeros((H,W),np.float32)
+    for i,c in enumerate(_P):
+        d=np.sqrt(((_X-c)**2).sum(-1)); m=d<best; best[m]=d[m]; tc[m]=_t[i]; v=(_P[min(i+1,len(_P)-1)]-_P[max(i-1,0)])*15; dirx[m]=v@r; diry[m]=v@U
+    n=np.sqrt(dirx**2+diry**2+4.); _a=(np.exp(-(best/1.5)**2)+.10*np.exp(-best/3.5))*NEAR; _w=cv2.GaussianBlur((_a+1e-4).astype(np.float32),(0,0),14); g=lambda a:cv2.GaussianBlur((a*(_a+1e-4)).astype(np.float32),(0,0),14)/_w
+    WAKE.append((g(tc+best*.06),wide(_a),g(dirx/n),g(diry/n)))
+NEARW=wide(NEAR)
+def sway(x,t):      # moves the leaves in the finished picture; near leaves move further than far ones
+    dx=np.zeros((H,W),np.float32); dy=dx.copy()
+    for tc,a,vx,vy in WAKE:
+        s=t-tc; on=S(s/.16)*np.exp(-np.maximum(s,0)/.75); w=on*a*VAR; dx+=w*(vx*np.cos(6.6*s+PH1)*1.0+.30*np.sin(12.5*s+PH2)); dy+=w*(vy*np.cos(6.6*s+PH1)*.7+.42*np.sin(9.8*s+PH2+1)-.25*np.exp(-np.maximum(s,0)/.3))
+    b=2*math.pi/8; br=.05*NEARW; dx+=br*np.sin(b*3*t+PH1*2+xx*.006); dy+=br*.6*np.sin(b*2*t+PH2+xx*.004)      # and a light breeze that never stops
+    ox=-dx; oy=dy; return cv2.remap(x.astype(np.float32),xx+ox,yy+oy,cv2.INTER_CUBIC,borderMode=cv2.BORDER_REFLECT),float(np.hypot(ox,oy).max())
 SHADE=1-.50*np.exp(-(((xx-640)/470)**2)**1.4-(((yy-480)/215)**2)**1.3)
 def beams(t): a=t/.5; i=int(a); k=S(a-i); return G[i%16]*(1-k)+G[(i+1)%16]*k
+BG=None      # film.py puts the real walk here
 def frame(t):
     wake=float(S((t-2.15)/1.9)); dawn=float(S((t-.1)/1.6)); q=float(S((t-PRESS)/1.5)); ray=wake*1.05*(1+.5*math.exp(-max(0,t-3.0)/1.2)*S((t-2.2)/.7))
     night=np.array([.42,.72,1.05],np.float32)*.17*dawn; x=BASE*(night*(1-wake)+wake)+AMB*(np.array([.5,.8,1.1],np.float32)*.42*dawn*(1-wake)+wake)+np.array(P['glow'],np.float32)*(beams(t)*P['ray']*ray)[...,None]
@@ -59,14 +79,16 @@ def frame(t):
     for k in 'abc':
         X,Y,Z,yaw,on=where(k,t)
         if on>0: x=x+light(pos(X,Y,max(Z,.5)-.12),LAY[k]['col'],on*(mix(1.15,.34,float(S((t-2.3)/1.3)))+1.0*fl+F1[k]*1.4+.7*pr)*(min(1.,Z/.9)))
-    m=motes(t); lm=cv2.GaussianBlur(x.mean(-1),(0,0),8); x=x+(m*np.clip(lm*2.2,0,1.1))[...,None]*np.array([1.,.84,.55],np.float32)
+    x,_=sway(x,t); wk=float(S((t-PRESS)/.40)) if BG else 0.
+    if wk>0: x=mix(x,BG(t),wk)+(light(pos(LX,LY,max(.5,ZE-2.2*(t-PRESS))),(.62,.5,1.),.5*(1-float(S((t-PRESS-.5)/.9)))) if t<PRESS+1.4 else 0)
+    m=motes(t)*(1-wk); lm=cv2.GaussianBlur(x.mean(-1),(0,0),8); x=x+(m*np.clip(lm*2.2,0,1.1))[...,None]*np.array([1.,.84,.55],np.float32)
     txt=float(S((t-2.2)/.8))*(1-float(S((t-PRESS)/.4))); x=x*(1-(1-SHADE[...,None])*txt)
     g=mix(1.35,.86,float(S((t-2.2)/.9)))+.7*fl+.5*pr+.6*(F1['a']+F1['b'])
     for k in sorted('abc',key=lambda k:-where(k,t)[2]): x=put(x,k,t,g)
-    if t<2.6 or t>PRESS:
+    if t<2.6 or (t>PRESS and not BG):
         zm=1.045-.045*float(S(t/2.6)) if t<2.6 else 1+.42*float(np.clip((t-PRESS)/1.7,0,1))**2.1
         x=cv2.warpAffine(x.astype(np.float32),np.float32([[zm,0,(1-zm)*W*.60],[0,zm,(1-zm)*H*.47]]),(W,H),flags=cv2.INTER_CUBIC,borderMode=cv2.BORDER_REFLECT)
-    y=fx.grade(np.maximum(x,0))*float(S(t/.7))*(1-float(S((t-9.45)/.5)))
+    y=fx.grade(np.maximum(x,0))*float(S(t/.7))*(1-float(S((t-9.45)/.5))*(BG is None))
     y=y[...,::-1]; i=int(round(t*30)); i=133 if 132<i<161 else 205 if 204<i<234 else i; o=O+f'ov/{i:03d}.png'
     if os.path.exists(o): a=cv2.imread(o,-1).astype(np.float32)/255; y=y*(1-a[...,3:])+a[...,:3]*a[...,3:]
     n=np.random.default_rng(int(t*30)).normal(0,.0035,(H,W,1)); return (np.clip(y+n,0,1)*255+.5).astype(np.uint8)

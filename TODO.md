@@ -329,6 +329,8 @@ Today's three welcome pages are thrown out. The new setup starts from a blank pa
   - gives a whole video of the right size and length
   - plays back on this PC
 - If none pass, first setup leaves old matches as they were recorded.
+- First run on a real Windows machine (a small server without a graphics card): AV1 at 1.5 times real time, H.266 at 0.16. Both videos were good, the whole test took 28 seconds, and everything it made was removed.
+- [ ] When AV1 works but Windows can't play it, offer a button that opens Microsoft's free AV1 Video Extension, then check again.
 - Picks **Forest** or **low performance mode** too. Saved for when themes are built.
 - Suggests a storage cap of at most half the free space, up to 100 GB. Used by first setup only.
 - Stops at once when a game starts. The test files are always removed. Nothing leaves the PC.
