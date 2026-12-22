@@ -5,6 +5,7 @@
 #include <cmath>
 #include <format>
 #include <fstream>
+#include <mutex>
 #include <vector>
 #include "audio_capture.h"
 #include "audio_encoder.h"
@@ -20,6 +21,8 @@
 #include "paths.h"
 #include "recorder.h"
 #include "crew.h"
+#include "cs2_adapter.h"
+#include "http.h"
 #include "server_link.h"
 #include <nlohmann/json.hpp>
 #include "ui/gfx.h"
@@ -98,6 +101,50 @@ bool write_test_mkv(const fs::path& mkv, Report& rep, bool* had_video) {
 
 // The GPU scaler: a 400x200 picture, red left and blue right, drawn into 200x100,
 // and a wide one into a square (bars top and bottom). Reads the pixels back.
+// CS2 Game State Integration: POST two game states to our listener the way CS2
+// does and check a headshot kill comes out as a marker.
+bool cs2_listener_works(std::string* why) {
+  Cs2Adapter ad;
+  std::mutex mu;
+  std::vector<Marker> got;
+  ad.start([] { return int64_t{5000}; }, [&](const Marker& m) { std::lock_guard lk(mu); got.push_back(m); }, {});
+  const std::string token = cs2_token();
+  auto post = [&](int kills, int hs) {
+    nlohmann::json st = {
+        {"provider", {{"appid", 730}, {"steamid", "1"}}},
+        {"map", {{"name", "de_mirage"}, {"phase", "live"}, {"round", 1}, {"mode", "competitive"}}},
+        {"round", {{"phase", "live"}}},
+        {"player", {{"steamid", "1"}, {"team", "CT"}, {"state", {{"round_kills", kills}, {"round_killhs", hs}}},
+                    {"match_stats", {{"kills", kills}, {"deaths", 0}, {"assists", 0}, {"mvps", 0}, {"score", 0}}}}},
+        {"auth", {{"token", token}}}};
+    HttpRequest r;
+    r.method = "POST";
+    r.host = L"127.0.0.1";
+    r.port = cs2::kPort;
+    r.path = "/";
+    r.body = st.dump();
+    r.plain_http = true;
+    r.timeout_ms = 2000;
+    return http(r).status;
+  };
+  int status = 0;
+  for (int i = 0; i < 20 && (status = post(0, 0)) != 200; ++i) Sleep(100);  // the listener starts on its own thread
+  if (status != 200) { *why = std::format("listener didn't answer (HTTP {})", status); ad.stop(); return false; }
+  post(1, 1);
+  for (int i = 0; i < 20; ++i) {
+    { std::lock_guard lk(mu); if (!got.empty()) break; }
+    Sleep(50);
+  }
+  ad.stop();
+  std::lock_guard lk(mu);
+  if (got.size() != 1 || got[0].label != "Headshot") {
+    *why = std::format("{} markers, first \"{}\"", got.size(), got.empty() ? "" : got[0].label);
+    return false;
+  }
+  if (got[0].time_ms != 4750) { *why = std::format("marker at {} ms, wanted 4750", got[0].time_ms); return false; }
+  return true;
+}
+
 bool scaler_works(std::string* why) {
   GpuDevice gpu;
   if (!gpu.create()) { *why = "no Direct3D 11 device"; return false; }
@@ -202,6 +249,11 @@ int run_selftest() {
     std::string why;
     const bool ok = scaler_works(&why);
     rep.check(ok, "GPU scales 1440p-style frames down to the template size" + (ok ? std::string() : ": " + why), false);
+  }
+  {
+    std::string why;
+    const bool ok = cs2_listener_works(&why);
+    rep.check(ok, "CS2 game state turns into a headshot marker" + (ok ? std::string() : ": " + why));
   }
   for (const char* e : {"h264_nvenc", "hevc_nvenc", "av1_nvenc", "h264_mf", "hevc_mf", "aac"})
     rep.check(avcodec_find_encoder_by_name(e) != nullptr, std::string("encoder built in: ") + e);

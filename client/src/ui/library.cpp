@@ -6,6 +6,7 @@
 #include <cmath>
 #include <format>
 #include <map>
+#include "gl/packs.h"
 #include "gl/log.h"
 #include "gl/util.h"
 #include "../guard.h"
@@ -103,7 +104,10 @@ UINT32 marker_color(const Marker& m) {
   if (l == "Death" || l == "Defeat") return kRed;
   if (l == "Victory") return kGreen;
   if (l == "Assist") return kBlue;
-  if (l.find("kill") != std::string::npos || l == "Kill" || l == "Pentakill" || l == "First blood" || l == "Ace")
+  if (l == "Round won") return kGreen;
+  if (l == "Round lost") return kMuted;
+  if (l.find("kill") != std::string::npos || l == "Kill" || l == "Pentakill" || l == "First blood" || l == "Ace" ||
+      l == "Headshot" || l == "3K" || l == "4K" || l == "MVP")
     return kCyan;
   return kGold;  // objectives
 }
@@ -114,8 +118,15 @@ std::wstring kda_text(const json& st) {
 
 std::wstring result_text(const json& st) {
   auto r = js(st, "result");
-  return r == "Win" ? L"WIN" : r == "Lose" ? L"LOSS" : L"";
+  return r == "Win" ? L"WIN" : r == "Lose" ? L"LOSS" : r == "Tie" ? L"DRAW" : L"";
 }
+
+// What a match is called on its card: the champion in League, the map in CS2.
+std::wstring headline(const json& st) {
+  if (auto c = js(st, "champion"); !c.empty()) return w(c);
+  return w(js(st, "map_name"));
+}
+bool shows_kda(const json& st) { return !headline(st).empty() && st.contains("kills"); }
 
 fs::path thumb_of(const std::wstring& folder, const Session& s) {
   auto t = js(s.extra, "thumb");
@@ -888,7 +899,7 @@ void LibraryWindow::fetch_crew_async() {
 }
 
 std::wstring LibraryWindow::game_title(const std::string& id) const {
-  if (id == "lol") return L"League of Legends";
+  if (auto* p = packs::find(id)) return w(p->name);
   for (auto& g : groups_)
     if (g.id == id) return g.name;
   return id.empty() ? L"A game" : w(id);
@@ -1228,10 +1239,10 @@ void LibraryWindow::paint_game() {
     auto res = js(st, "result");
     wins += res == "Win";
     losses += res == "Lose";
-    if (!js(st, "champion").empty()) {
+    if (shows_kda(st)) {
       ++with_stats;
       k += ji(st, "kills"); d += ji(st, "deaths"); a += ji(st, "assists");
-      champs[js(st, "champion")]++;
+      champs[narrow(headline(st))]++;
     }
   }
   std::vector<std::pair<std::wstring, std::wstring>> chips;
@@ -1242,7 +1253,7 @@ void LibraryWindow::paint_game() {
     chips.push_back({L"Average KDA", std::format(L"{:.1f} / {:.1f} / {:.1f}", k / (double)with_stats, d / (double)with_stats,
                                                  a / (double)with_stats)});
     auto fav = std::max_element(champs.begin(), champs.end(), [](auto& x, auto& y) { return x.second < y.second; });
-    chips.push_back({L"Most played", std::format(L"{} ({})", w(fav->first), fav->second)});
+    chips.push_back({g->id == "cs2" ? L"Most played map" : L"Most played", std::format(L"{} ({})", w(fav->first), fav->second)});
   }
   float cx = ban.left + 26;
   for (auto& [label, value] : chips) {
@@ -1292,7 +1303,7 @@ void LibraryWindow::paint_game() {
     cv_.fill(lc, kNight, 0.8f, 6);
     cv_.text(len, lc, 12.5f, kText, 1, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_CENTER);
 
-    const std::wstring champ = w(js(e.stats, "champion"));
+    const std::wstring champ = shows_kda(e.stats) ? headline(e.stats) : L"";
     cv_.text(champ.empty() ? w(e.s.game_name) : champ, {x0 + 14, y0 + pic_h + 10, x0 + cw - 120, y0 + pic_h + 36}, 16, kText,
              1, DWRITE_FONT_WEIGHT_SEMI_BOLD);
     if (!champ.empty())
@@ -1381,11 +1392,12 @@ void LibraryWindow::paint_match() {
   cv_.text(L"\u2039  " + (g ? g->name : std::wstring(L"Back")), back, 14, hover_id_ == H_BACK ? kCyan : kMuted);
   cv_.hit({kPad, y, kPad + 40 + cv_.text_width(g ? g->name : L"Back", 14), y + 30}, H_BACK);
   y += 36;
-  const std::wstring champ = w(js(st, "champion"));
+  const std::wstring champ = shows_kda(st) ? headline(st) : L"";
   std::wstring title = champ.empty() ? w(e->s.game_name) : champ;
   auto res = js(st, "result");
   if (res == "Win") title += L" \u2014 Victory";
   if (res == "Lose") title += L" \u2014 Defeat";
+  if (res == "Tie") title += L" \u2014 Draw";
   {
     // Keep: protects the match from the storage cap and from compression.
     const float right = W - kPad - 340 - 24;
@@ -1611,6 +1623,19 @@ void LibraryWindow::paint_match() {
     cv_.text(std::format(L"{:.2f} KDA", ratio), {rx + 20, cy, rx + right_w - 20, cy + 40}, 15, ratio >= 3 ? kCyan : kMuted,
              1, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_TRAILING);
     cy += 50;
+    if (st.contains("map")) {  // Counter-Strike 2
+      if (st.contains("rounds_won"))
+        row(L"Score", std::format(L"{} \u2013 {}", ji(st, "rounds_won"), ji(st, "rounds_lost")));
+      if (auto kills = ji(st, "kills"))
+        row(L"Headshots", std::format(L"{}  ({}%)", ji(st, "headshots"), ji(st, "headshots") * 100 / kills));
+      row(L"MVPs", std::to_wstring(ji(st, "mvps")));
+      auto side = js(st, "team");
+      if (!side.empty()) row(L"Last side", side == "CT" ? L"Counter-Terrorists" : L"Terrorists");
+      auto mode = js(st, "mode");
+      if (!mode.empty()) row(L"Mode", mode == "competitive" ? L"Competitive" : mode == "premier" ? L"Premier"
+                                      : mode == "casual" ? L"Casual" : mode == "deathmatch" ? L"Deathmatch"
+                                      : mode == "scrimcomp2v2" ? L"Wingman" : w(mode));
+    } else {
     if (auto tk = ji(st, "team_kills"))
       row(L"Kill participation", std::format(L"{}%", (ji(st, "kills") + ji(st, "assists")) * 100 / tk));
     const double mins = std::max(1.0, (ji(st, "game_time_s") ? ji(st, "game_time_s") : e->s.duration_ms() / 1000) / 60.0);
@@ -1619,6 +1644,7 @@ void LibraryWindow::paint_match() {
     row(L"Level", std::to_wstring(ji(st, "level")));
     auto mode = js(st, "mode");
     if (!mode.empty()) row(L"Mode", mode == "CLASSIC" ? L"Summoner's Rift" : mode == "ARAM" ? L"ARAM" : w(mode));
+    }
   }
   row(L"Length", w(format_duration(e->s.duration_ms())));
   row(L"Size on disk", gb(e->bytes));

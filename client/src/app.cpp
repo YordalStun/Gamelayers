@@ -17,7 +17,8 @@
 #include "ffmpeg.h"
 #include "gl/version.h"
 #include "hotkeys.h"
-#include "league_adapter.h"
+#include <algorithm>
+#include "game_adapter.h"
 #include "paths.h"
 #include "recorder.h"
 #include "selftest.h"
@@ -139,7 +140,13 @@ class App {
   ui::WelcomeWindow welcome_;
 
   std::unique_ptr<Recorder> rec_;
-  std::unique_ptr<LeagueAdapter> league_;
+  std::unique_ptr<GameAdapter> adapter_;  // the game pack's events, while it records
+  // Games that stay open between matches (CS2): listens while the game is open
+  // and not recording, so recording starts when a match does.
+  std::unique_ptr<GameAdapter> watch_;
+  DWORD watch_pid_ = 0;
+  std::wstring watch_name_;  // a copy: settings can replace cfg_.games
+  int64_t watch_since_ = 0;
   Found current_;
   HANDLE game_proc_ = nullptr;
   std::atomic<int> finishing_{0};
@@ -219,6 +226,10 @@ int App::run(HINSTANCE inst, bool start_in_tray) {
   check_server();
   sync_.start(hwnd_, paths::recordings(cfg_));
   archive_.start(hwnd_, cfg_);
+  // Game packs that need setting up before their game starts (CS2's cfg file).
+  if (std::any_of(cfg_.games.begin(), cfg_.games.end(), [](auto& g) { return g.id == "cs2" && g.enabled; }))
+    if (auto msg = guarded("setting up game packs", [] { return prepare_packs(); }, std::wstring()); !msg.empty())
+      notify(L"Counter-Strike 2 is ready", msg);
 
   MSG msg;
   while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
@@ -259,7 +270,7 @@ LRESULT App::handle(UINT m, WPARAM wp, LPARAM lp) {
         } else {
           library_.show();
           notify(L"Game Layers is running",
-                 L"It records League automatically and stays in the tray (next to the clock) when you close this window.");
+                 L"It records League and CS2 automatically and stays in the tray (next to the clock) when you close this window.");
         }
       }
       return 0;
@@ -407,7 +418,14 @@ void App::detect() {
     // Stop when the game exits (or its window goes away for good).
     if (game_proc_ && WaitForSingleObject(game_proc_, 0) == WAIT_OBJECT_0) stop_recording("game closed");
     else if (!IsWindow(current_.hwnd)) stop_recording("game window closed");
+    else if (adapter_ && adapter_->records_per_match() && adapter_->match_over()) stop_recording("match over");
     return;
+  }
+  if (watch_ && !find_pid_alive(watch_pid_)) {
+    watch_->stop();
+    watch_.reset();
+    watch_name_.clear();
+    update_status();
   }
   if (paused_) return;
   // A game the user stopped by hand records again from its next launch.
@@ -422,6 +440,27 @@ void App::detect() {
     RECT r;
     GetClientRect(h, &r);
     if (r.right < 640 || r.bottom < 360) continue;  // splash or loading stub
+    if (pack_records_per_match(g.id)) {
+      // Wait in the menus; record from the moment a map loads.
+      if (!watch_ || watch_pid_ != pid) {
+        if (watch_) watch_->stop();
+        watch_ = make_adapter(g.id);
+        watch_->start([] { return int64_t{0}; }, {}, {});
+        watch_pid_ = pid;
+        watch_name_ = widen(g.name);
+        watch_since_ = steady_ms();
+        log_info("{} is open: waiting for a match", g.name);
+        update_status();
+      }
+      // No game state after a minute (the game was already running when its
+      // config file went in): record the whole session instead.
+      const bool silent = !watch_->connected() && steady_ms() - watch_since_ > 60'000;
+      if (!watch_->in_match() && !silent) return;
+      if (silent) log_warn("{}: no game state yet, recording without match detection", g.name);
+      watch_->stop();
+      watch_.reset();
+      watch_name_.clear();
+    }
     start_recording({&g, pid, h});
     return;
   }
@@ -469,11 +508,10 @@ void App::start_recording(const Found& f) {
   game_proc_ = OpenProcess(SYNCHRONIZE, FALSE, f.pid);
   archive_.set_in_game(true);  // never compress while you play
   library_.stop_playback();
-  if (f.game->id == "lol") {
-    league_ = std::make_unique<LeagueAdapter>();
+  if ((adapter_ = make_adapter(f.game->id))) {
     Recorder* r = rec_.get();
     HWND w = hwnd_;
-    league_->start([r] { return r->elapsed_ms(); },
+    adapter_->start([r] { return r->elapsed_ms(); },
                    [r, w](const Marker& m) {
                      r->add_marker(m);
                      PostMessageW(w, WM_MARKER, 0, reinterpret_cast<LPARAM>(new Marker(m)));
@@ -489,8 +527,8 @@ void App::stop_recording(const char* why) {
   if (!rec_) return;
   log_info("stopping recording: {}", why);
   archive_.set_in_game(false);
-  if (league_) league_->stop();
-  league_.reset();
+  if (adapter_) adapter_->stop();
+  adapter_.reset();
   if (game_proc_) CloseHandle(game_proc_);
   game_proc_ = nullptr;
   ++finishing_;
@@ -534,8 +572,8 @@ void App::update_presence() {
   std::string state = "idle", key;
   if (rec_ && rec_->recording()) {
     state = "in_game";
-    if (league_) {
-      key = league_->match_key();
+    if (adapter_) {
+      key = adapter_->match_key();
       if (!key.empty()) rec_->set_extra("match_key", key);
     }
   } else if (find_pid("LeagueClientUx.exe")) {
@@ -587,9 +625,12 @@ void App::update_status() {
   ui::LibraryStatus st;
   if (rec_ && rec_->recording()) {
     st.recording = L"\u25cf " + widen(rec_->status_line());
-    if (league_) st.recording += league_->connected() ? L" \u00b7 League events on" : L" \u00b7 waiting for League events";
+    if (adapter_)
+      st.recording += adapter_->connected() ? L" \u00b7 " + adapter_->short_name() + L" events on"
+                                            : L" \u00b7 waiting for " + adapter_->short_name() + L" events";
   } else if (finishing_ > 0) st.recording = L"Saving recording\u2026";
   else if (paused_) st.recording = L"Auto-recording paused";
+  else if (watch_) st.recording = watch_name_ + L" is open \u00b7 recording starts with your next match";
   else st.recording = L"Watching for games";
   if (!(rec_ && rec_->recording()))
     if (auto a = archive_.status(); !a.empty()) st.recording += L" \u00b7 " + widen(a);

@@ -13,7 +13,7 @@ HttpResult http(const HttpRequest& r) {
   WinHttpSetTimeouts(s, r.timeout_ms, r.timeout_ms, r.timeout_ms, r.timeout_ms);
   HINTERNET c = WinHttpConnect(s, r.host.c_str(), (INTERNET_PORT)r.port, 0);
   HINTERNET q = c ? WinHttpOpenRequest(c, widen(r.method).c_str(), widen(r.path).c_str(), nullptr, WINHTTP_NO_REFERER,
-                                       WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE)
+                                       WINHTTP_DEFAULT_ACCEPT_TYPES, r.plain_http ? 0 : WINHTTP_FLAG_SECURE)
                   : nullptr;
   auto done = [&] {
     if (q) WinHttpCloseHandle(q);

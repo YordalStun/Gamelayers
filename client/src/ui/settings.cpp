@@ -11,6 +11,7 @@
 #include "../guard.h"
 #include "../hotkeys.h"
 #include "../paths.h"
+#include "gl/packs.h"
 #include "gl/log.h"
 #include "gl/util.h"
 
@@ -600,7 +601,10 @@ void SettingsWindow::paint() {
       heading(L"GAME PACKS");
       for (int i = 0; i < (int)cfg_.games.size(); ++i) {
         const auto& g = cfg_.games[i];
-        toggle(H_GAME, i, w(g.name), L"Records " + w(g.process) + L" with automatic markers", g.enabled);
+        const auto* pk = packs::find(g.id);
+        toggle(H_GAME, i, w(g.name),
+               L"Records " + w(g.process) + (pk ? L" \u00b7 markers from " + w(pk->events) : L" with automatic markers"),
+               g.enabled);
       }
       heading(L"EVERYTHING ELSE");
       toggle(H_TOGGLE, K_OTHER_GAMES, L"Record other games too",

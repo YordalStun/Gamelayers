@@ -209,8 +209,8 @@ void WelcomeWindow::paint() {
     cv_.text(L"Welcome to Game Layers", {px + 72, y, px + cw, y + 40}, 28, kText, 1, DWRITE_FONT_WEIGHT_BOLD);
     cv_.text(build_, {px + 74, y + 38, px + cw, y + 58}, 12.5f, kMuted);
     y += 92;
-    feature(kCyan, L"Records League of Legends by itself",
-            L"It starts when a match loads and stops when it ends. Kills, deaths, objectives and multikills are marked on the timeline.");
+    feature(kCyan, L"Records League of Legends and Counter-Strike 2 by itself",
+            L"It starts when a match loads and stops when it ends. Kills, headshots, deaths, objectives, rounds and multikills are marked on the timeline.");
     feature(kViolet, L"Any other game too",
             L"Full-screen games without a game pack are recorded and named for you. Mark moments with " +
                 widen(cfg_.hotkey_marker) + L".");

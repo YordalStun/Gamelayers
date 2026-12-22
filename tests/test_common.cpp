@@ -66,10 +66,11 @@ TEST("json: a missing or broken file reads as an empty object, never null") {
   CHECK(parse_object(R"({"a":"b"})").value("a", "") == "b");
 }
 
-TEST("config: defaults include League and decided badge settings") {
+TEST("config: defaults include the game packs and decided badge settings") {
   auto c = Config::defaults();
-  CHECK_EQ(c.games.size(), size_t{1});
+  CHECK_EQ(c.games.size(), size_t{2});
   CHECK_EQ(c.games[0].process, std::string("League of Legends.exe"));
+  CHECK_EQ(c.games[1].process, std::string("cs2.exe"));
   CHECK(c.badge_enabled);
   CHECK(c.badge_sound);
   CHECK_EQ(c.storage_cap_gb, 100);

@@ -1,12 +1,13 @@
 #include "gl/config.h"
 #include "gl/log.h"
+#include "gl/packs.h"
 
 namespace gl {
 using nlohmann::json;
 
 Config Config::defaults() {
   Config c;
-  c.games = {GameEntry{"lol", "League of Legends", "League of Legends.exe", true}};
+  packs::add_missing(c);
   return c;
 }
 
@@ -64,6 +65,7 @@ Config config_from_json(const json& j) {
       if (!e.id.empty() && !e.process.empty()) c.games.push_back(e);
     }
   }
+  packs::add_missing(c);  // settings saved before a pack existed (CS2) still get it
   json a = j.value("audio", json::object());
   get(a, "mic_device", c.mic_device); get(a, "discord_track", c.discord_track); get(a, "aac_kbps", c.aac_kbps);
   get(a, "mic_mono", c.mic_mono);

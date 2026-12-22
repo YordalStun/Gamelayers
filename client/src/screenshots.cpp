@@ -116,7 +116,8 @@ void make_demo(const fs::path& root) {
   SYSTEMTIME now;
   GetLocalTime(&now);
   int n = 0;
-  auto add = [&](const std::string& game, const std::string& name, const Demo* d, int day_ago, int mins) {
+  auto add = [&](const std::string& game, const std::string& name, const Demo* d, int day_ago, int mins,
+                 const nlohmann::json* cs = nullptr) {
     FILETIME ft;
     SystemTimeToFileTime(&now, &ft);
     ULARGE_INTEGER u{{ft.dwLowDateTime, ft.dwHighDateTime}};
@@ -158,6 +159,26 @@ void make_demo(const fs::path& root) {
                           {"wards", 18}, {"level", 16}, {"team", "ORDER"}, {"team_kills", d->k + d->a + 6},
                           {"mode", "CLASSIC"}, {"game_time_s", mins * 60}, {"result", d->res}};
     }
+    if (cs) {  // Counter-Strike 2: rounds, headshots, bomb
+      const char* cl[] = {"Headshot", "Kill", "Death", "Round won", "Round lost", "Bomb planted", "Assist", "Kill", "Round won"};
+      for (int i = 0; i < 22; ++i) {
+        Marker m;
+        m.id = std::format("cs2_{}", i);
+        m.time_ms = 45'000 + (int64_t)(rng() % (uint32_t)(mins * 60'000 - 70'000));
+        m.label = cl[rng() % 9];
+        m.weight = (m.label == "Kill" || m.label == "Headshot") ? "high" : "normal";
+        m.source = MarkerSource::Api;
+        s.add_marker(m);
+      }
+      Marker ace;
+      ace.id = "cs2_99";
+      ace.time_ms = mins * 40'000;
+      ace.label = "4K";
+      ace.weight = "high";
+      ace.source = MarkerSource::Api;
+      s.add_marker(ace);
+      s.extra["stats"] = *cs;
+    }
     s.highlights = build_highlights(s.markers, s.duration_ms(), 30'000, 10'000);
     const fs::path dir = root / widen(s.id);
     fs::create_directories(dir / L"frames", ec);
@@ -176,6 +197,16 @@ void make_demo(const fs::path& root) {
     ++n;
   };
   for (auto& d : lol) add("lol", "League of Legends", &d, d.day_ago, d.mins);
+  const nlohmann::json cs2[] = {
+      {{"map", "de_mirage"}, {"map_name", "Mirage"}, {"mode", "premier"}, {"team", "CT"}, {"kills", 24}, {"deaths", 15},
+       {"assists", 6}, {"mvps", 5}, {"headshots", 13}, {"score", 58}, {"rounds_won", 13}, {"rounds_lost", 9}, {"result", "Win"}},
+      {{"map", "de_inferno"}, {"map_name", "Inferno"}, {"mode", "competitive"}, {"team", "T"}, {"kills", 17}, {"deaths", 19},
+       {"assists", 4}, {"mvps", 2}, {"headshots", 7}, {"score", 40}, {"rounds_won", 10}, {"rounds_lost", 13}, {"result", "Lose"}},
+      {{"map", "de_ancient"}, {"map_name", "Ancient"}, {"mode", "premier"}, {"team", "CT"}, {"kills", 21}, {"deaths", 12},
+       {"assists", 8}, {"mvps", 4}, {"headshots", 11}, {"score", 55}, {"rounds_won", 13}, {"rounds_lost", 6}, {"result", "Win"}}};
+  add("cs2", "Counter-Strike 2", nullptr, 0, 41, &cs2[0]);
+  add("cs2", "Counter-Strike 2", nullptr, 1, 46, &cs2[1]);
+  add("cs2", "Counter-Strike 2", nullptr, 5, 35, &cs2[2]);
   add("deeprockgalactic", "Deep Rock Galactic", nullptr, 3, 48);
   add("deeprockgalactic", "Deep Rock Galactic", nullptr, 6, 62);
 }
@@ -226,6 +257,16 @@ int run_screenshots(HINSTANCE inst, const fs::path& out) {
   lib.show();
   pump(800);
   saved += shoot(lib.hwnd(), out / L"1-library-home.png");
+  lib.show_game("cs2");
+  saved += shoot(lib.hwnd(), out / L"2b-library-cs2.png");
+  {
+    std::string newest;
+    for (auto& e : fs::directory_iterator(root, ec))
+      if (e.path().filename().wstring().ends_with(L"_cs2") && narrow(e.path().filename().wstring()) > newest)
+        newest = narrow(e.path().filename().wstring());
+    lib.open_match(newest);
+  }
+  saved += shoot(lib.hwnd(), out / L"2c-library-cs2-match.png");
   lib.show_game("lol");
   saved += shoot(lib.hwnd(), out / L"2-library-game.png");
   {
@@ -284,7 +325,7 @@ int run_screenshots(HINSTANCE inst, const fs::path& out) {
   }
   ShowWindow(wel.hwnd(), SW_HIDE);  // hidden without finishing: nothing is saved
   fs::remove_all(root, ec);
-  return saved == 17 ? 0 : 1;
+  return saved == 19 ? 0 : 1;
 }
 
 }  // namespace gl
