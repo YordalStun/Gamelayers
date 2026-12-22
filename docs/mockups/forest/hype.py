@@ -1,11 +1,12 @@
-# Big moments (pentakill, ace) inside the normal badge: same small rounded shape, same size, same place.
-# Kept simple: five small claw marks count the kills, the word lands on the fifth, embers glow along the bottom.
+# Big moments (quadra kill, pentakill, ace) inside the normal badge: same small rounded shape, same size, same place.
+# Kept simple: small claw marks count the kills (four for a quadra), the word lands on the last one, embers glow along the bottom.
 import sys,math,cv2,numpy as np
 from PIL import Image,ImageDraw,ImageFont
 import extras as X
 W,H=1520,480; CX,CY=760,224; HW,HH=600,112; RX=260        # drawn at twice the size for a 760 x 240 patch at the top of a 1280 x 720 game
-ss=X.ss; TS=[.20,.30,.40,.50,.60]; T5=.66; HOLD=3.2; OUT=.45
-KIND={'penta':dict(word='PENTAKILL',px=146,sp=4,tint=(.75,1.15,.85),ramp=[(0,0,0),(.03,.13,.01),(.09,.58,.10),(.30,.97,.55),(.88,1.,1.)],rim=(.30,.95,.55),top=(.94,1.,1.),mid=(.50,.86,1.),low=(.04,.34,.72),dark=(.05,.10,.05)),
+ss=X.ss; TSA=[.20,.30,.40,.50,.60]; HOLD=3.2; OUT=.45
+KIND={'quad':dict(word='QUADRA KILL',px=138,sp=3,n=4,pow=.72,tint=(1.15,.95,.70),ramp=[(0,0,0),(.13,.08,.01),(.62,.40,.07),(1.,.84,.38),(1.,1.,.90)],rim=(1.,.80,.35),top=(1.,1.,.98),mid=(1.,.90,.70),low=(0,0,0),dark=(0,0,0)),
+      'penta':dict(word='PENTAKILL',px=146,sp=4,tint=(.75,1.15,.85),ramp=[(0,0,0),(.03,.13,.01),(.09,.58,.10),(.30,.97,.55),(.88,1.,1.)],rim=(.30,.95,.55),top=(.94,1.,1.),mid=(.50,.86,1.),low=(.04,.34,.72),dark=(.05,.10,.05)),
       'ace':dict(word='ACE',px=146,sp=14,tint=(.62,.80,1.35),ramp=[(0,0,0),(.01,.03,.30),(.03,.30,1.),(.25,.75,1.),(.85,.98,1.)],rim=(.15,.55,1.),top=(.94,.98,1.),mid=(.46,.79,1.),low=(.02,.06,.70),dark=(.03,.05,.14))}
 R=np.random.default_rng(7)
 def tile(n=512,octs=((8,1.),(16,.55),(32,.32),(64,.18),(128,.09)),seed=1):
@@ -29,25 +30,25 @@ def base(k):        # everything that does not change from frame to frame
     a=np.asarray(im,np.float32)/255; ys=np.where(a.max(1)>.5)[0]; a=np.roll(a,CY-22-(ys[0]+ys[-1])//2,0); ys=np.where(a.max(1)>.5)[0]; t0,t1=ys[0],ys[-1]; tw=x-x0; tc=(x0+tw/2,(t0+t1)/2)
     v=np.clip((yy-t0)/(t1-t0),0,1)[...,None]; c=np.array(K['top'])*(1-v)+np.array(K['mid'])*v; sh=cv2.GaussianBlur(np.roll(a,5,0),(0,0),5)*.7; T=add(np.zeros((H,W,4),np.float32),(0,0,0),sh); T=X.on4(T,np.concatenate([c*a[...,None],a[...,None]],-1).astype(np.float32))
     F2=ImageFont.truetype('assets/font/barlow-condensed-latin-800-normal.woff',38); im=Image.new('L',(W,H),0); dr=ImageDraw.Draw(im); x=x0+2
-    for q in '5 KILLS  /  HIGHLIGHT SAVED': dr.text((x,CY+58),q,font=F2,fill=255,anchor='lm'); x+=F2.getlength(q)+3
+    for q in f"{K.get('n',5)} KILLS  /  HIGHLIGHT SAVED": dr.text((x,CY+58),q,font=F2,fill=255,anchor='lm'); x+=F2.getlength(q)+3
     st=np.asarray(im,np.float32)/255; sub=add(np.zeros((H,W,4),np.float32),(.74,.80,.78),st); lo=X.mark(W,H,280,CY,160); _c[k]=(body.astype(np.float32),ring,T,a,sub.astype(np.float32),lo.astype(np.float32),tc); return _c[k]
 def claw(i,p,grow):   # one small claw mark; p = how far it has been drawn
     x=1082+i*43; u=np.linspace(0,max(.02,p),40); g=np.random.default_rng(20+i); c=np.stack([x+30-60*u+6*np.sin(u*math.pi),CY-66+132*u],1); wd=7.2*grow*np.sin(math.pi*np.clip(u/max(p,.02),0,1)**.8)**.7*(1+.22*(g.random(40)-.5)); n=np.array([.91,.41]); return np.r_[c+n*wd[:,None],(c-n*wd[:,None])[::-1]]
 CS=[[(R.uniform(.1,1),R.uniform(-.8,.8),R.uniform(160,420),R.uniform(.14,.28)) for _ in range(6)] for _ in range(5)]; EM=[(R.uniform(-1,1),R.uniform(0,1.8),R.uniform(28,55),R.uniform(0,6.28),R.uniform(1.6,2.8)) for _ in range(16)]
 def patch(q,k):     # returns (solid layer, light to add), premultiplied, twice the size
-    K=KIND[k]; body,ring,T,ta,sub,lo,tc=base(k); b=q-T5; L=np.zeros((H,W,4),np.float32); G=np.zeros((H,W),np.float32); en=min(1,q/.16)*(1 if q<HOLD else max(0,1-(q-HOLD)/OUT))
-    L=add(L,(0,0,0),cv2.GaussianBlur(np.roll(PILL,8,0),(0,0),12)*.38); L=X.on4(L,np.concatenate([body*PILL[...,None],PILL[...,None]],-1)*.94); n=sum(q>z for z in TS)/5; E=ring*(.22+.20*n+(.40*math.exp(-b*5) if b>0 else 0))
+    K=KIND[k]; body,ring,T,ta,sub,lo,tc=base(k); N=K.get('n',5); O=5-N; pw=K.get('pow',1.); TS=TSA[:N]; T5=TS[-1]+.06; b=q-T5; L=np.zeros((H,W,4),np.float32); G=np.zeros((H,W),np.float32); en=min(1,q/.16)*(1 if q<HOLD else max(0,1-(q-HOLD)/OUT))
+    L=add(L,(0,0,0),cv2.GaussianBlur(np.roll(PILL,8,0),(0,0),12)*.38); L=X.on4(L,np.concatenate([body*PILL[...,None],PILL[...,None]],-1)*.94); n=sum(q>z for z in TS)/N*pw; E=ring*(.22+.20*n+(.40*pw*math.exp(-b*5) if b>0 else 0))
     # five small claw marks on the right: the kill count
     tear=np.zeros((H,W),np.float32)
     for i,z in enumerate(TS):
         if q<=z: continue
-        a=q-z; P=claw(i,min(1,a/.06),1+.30*math.exp(-a*14)); poly(P,tear); m=(P[:40]+P[40:][::-1])/2; m=np.r_[m,m[::-1]]; hot=poly((P-m)*.66+m); E=np.maximum(E,hot*(.56+.55*math.exp(-a*6)+(.22*math.exp(-b*5) if b>0 else 0)))
+        a=q-z; P=claw(i+O,min(1,a/.06),1+.30*math.exp(-a*14)); poly(P,tear); m=(P[:40]+P[40:][::-1])/2; m=np.r_[m,m[::-1]]; hot=poly((P-m)*.66+m); E=np.maximum(E,hot*(.56+.55*math.exp(-a*6)+(.22*math.exp(-b*5) if b>0 else 0)))
         for u,vx,vv,lf in CS[i]:
             f=max(0,a-u*.05)/lf
-            if 0<f<1: dx,dy=-.45+vx*.9,.75+.5*vx; d=vv*lf*(1-(1-f)**2)*.5; x=1082+i*43+30-60*u+dx*d; y=CY-66+132*u+dy*d*.5; ln=.05*vv*(1-f)+3; line(G,x,y,x-dx*ln,y-dy*ln*.5,.9*(1-f),2)
+            if 0<f<1: dx,dy=-.45+vx*.9,.75+.5*vx; d=vv*lf*(1-(1-f)**2)*.5; x=1082+(i+O)*43+30-60*u+dx*d; y=CY-66+132*u+dy*d*.5; ln=.05*vv*(1-f)+3; line(G,x,y,x-dx*ln,y-dy*ln*.5,.9*(1-f),2)
     L=add(L,(0,0,0),np.clip(cv2.GaussianBlur(cv2.dilate(tear,np.ones((5,5))),(0,0),1.4),0,1)*.75)
     # embers glowing low along the bottom edge
-    lev=.45*n if b<0 else .62+.38*math.exp(-b*2.2); up=np.clip((yy-(CY+34))/80,0,1); wx=xx+(noi(N2,xx*.9,yy*.8+q*130)-.5)*40; fn=.60*noi(N1,wx*1.5,yy*.9+q*210)+.40*noi(N2,wx*3.2,yy*1.8+q*320); fi=ss(up*lev*1.15-fn*.62,.0,.55)*PILL*up*.46
+    lev=.45*n if b<0 else (.62+.38*math.exp(-b*2.2))*pw; up=np.clip((yy-(CY+34))/80,0,1); wx=xx+(noi(N2,xx*.9,yy*.8+q*130)-.5)*40; fn=.60*noi(N1,wx*1.5,yy*.9+q*210)+.40*noi(N2,wx*3.2,yy*1.8+q*320); fi=ss(up*lev*1.15-fn*.62,.0,.55)*PILL*up*.46
     L=X.on4(L,lo); E=np.maximum(E*(1-lo[...,3]),fi*(1-.95*sub[...,3]*(b>0)))
     # the word lands on the fifth kill: one short, solid hit
     s=q-(T5-.07); tl=np.zeros((H,W),np.float32)

@@ -246,10 +246,12 @@ The user picks the archive codec and quality in settings:
 - [ ] Settings pages all stay at the same spot in the forest: no camera move between them.
 - [ ] Forest splash. The current splash stays as the default for every other theme.
 - [ ] Forest in-game badge: same size, place and timing as the current one, with a vine, moss and ferns growing around it.
-- [ ] Big moments get their own badge animation: your own **Pentakill** (League) and **Ace** (League and Counter-Strike 2).
+- [ ] Big moments get their own badge animation: your own **Quadra kill** and **Pentakill** (League) and **Ace** (League and Counter-Strike 2).
   - Style: gamer, not cute, but kept simple. The normal dark badge, same small shape, size and place.
   - Five small claw marks on the right count up the kills, the word lands on the fifth, and embers glow low along the bottom.
   - Pentakill: green. Ace: orange. About 3.7 seconds.
+  - Quadra kill: one step below. Four claw marks, cold blue, softer hit, lower embers.
+  - If a quadra turns into a pentakill while its badge is still up, the pentakill takes over straight away.
   - Turned down: flowers (too cute), a big banner (too big), thorns and full fire (too much).
   - No fast full-screen flashing: the bright part stays under a quarter of the screen.
   - A League ace is not always five kills by one player, so its small text must not say "5 kills".
