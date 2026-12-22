@@ -2,6 +2,8 @@
 
 Status: **draft, waiting for approval.** Nothing in the client has changed yet.
 
+Themes and the list of every screen change are in [SCREENS.md](SCREENS.md).
+
 ## What happens
 
 The forest is always there. The Library sits at one spot in it and Settings at another, and only the pages change.
