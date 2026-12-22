@@ -9,7 +9,7 @@ The plan is in `TODO.md`, section 6.5. These scripts draw the drafts.
 3. "Welcome aboard" and two cards, **Recommended** and **Custom**. Everything is on screen by 4 seconds.
 4. The logo turns slightly while it waits, so its layers show their depth.
 5. The leaves swing as each layer passes, then settle. A light breeze keeps them moving.
-6. Choosing a card sends the logo past the camera, and the walk begins.
+6. Choosing a card starts the walk. The logo comes apart, and its three pieces fly past on the left, on the right and overhead.
 
 On the very first start this takes the place of the splash. Low performance mode and "animations off" show the finished picture straight away.
 
@@ -47,5 +47,6 @@ Each screen stands in the forest a couple of metres past its stop. It comes into
 | `film.py` | Timing, and putting it all together |
 | `sound2.py` | Birds, a soft low breath for each walk, warm notes on arrival |
 | `chain.sh` | Runs it all |
+| `jumps.py` | Finds sudden jumps between two pictures |
 
 In the app this becomes one short video per walk plus a still picture per stop, with the real buttons on top.

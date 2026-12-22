@@ -21,7 +21,8 @@ def where(k,t):
     if u>=1:
         g=idle(t); d={'a':0,'b':1,'c':2}[k]*GAP; zz=ZE-d*math.cos(g); x=LX-d*math.sin(g)*FP/ZE      # turns around the back layer
     if t>PRESS:
-        d={'c':0.,'b':.09,'a':.18}[k]; v=max(0.,t-PRESS-d)/.62; z0={'a':ZE,'b':ZE-GAP,'c':ZE-2*GAP}[k]; zz=z0-(z0-.17)*min(1.,v)**1.9; on=float(1-S((v-.60)/.95));      # it fills the view, then melts away x=LX+S((t-PRESS)/.7)*(48-42.)/96*0; y=mix(LY,H*.47,float(S((t-PRESS)/.65))); yaw=0.
+        d={'c':0.,'b':.10,'a':.20}[k]; v=min(1.,max(0.,t-PRESS-d)/.92); z0=zz; zz=z0-(z0-.16)*v**1.55; ex,ey=dict(c=(-.92,.10),b=(.98,.02),a=(-.12,.95))[k]; e=v**2.3; X=mix((x-W/2)/FP*z0,ex,e); Y=mix((H/2-LY)/FP*z0,ey,e)      # each layer flies past you on its own side
+        x,y=W/2+X/zz*FP,H/2-Y/zz*FP; yaw=yaw+dict(c=.35,b=-.35,a=0.)[k]*float(S(v/.6)); on=float(S((zz-.17)/.12))
     return x,y,zz,yaw,on
 def pos(x,y,zz): return p+(f+(x-W/2)/FP*r+(H/2-y)/FP*U)*zz
 def SHEEN(t,x): return 1+.9*np.exp(-(((xx-x)+(yy-LY)*.45-mix(-260,260,(t-2.62)/.75))/34)**2)*(2.5<t<3.5)      # one glint crosses the finished logo
@@ -31,11 +32,11 @@ def put(img,k,t,gain):      # one layer, hidden by whatever tree is in front of 
         x,y,zz,yaw,on=where(k,t+((m+.5)/n-.5)*.5/30*1.0)
         if on<=0 or zz<.14: continue
         c=pos(x,y,zz); cr=[c+(r*math.cos(yaw)+f*math.sin(yaw))*HS*a+U*HS*b for a,b in((-1,1),(1,1),(1,-1),(-1,-1))]; pt=[((q-p)@r/((q-p)@f)*FP+W/2,H/2-(q-p)@U/((q-p)@f)*FP) for q in cr]
-        if min((q-p)@f for q in cr)<.06: continue
+        if min((q-p)@f for q in cr)<.03: continue
         src=SPR['b' if k=='b' else k]; M=cv2.getPerspectiveTransform(np.float32([[0,0],[768,0],[768,768],[0,768]]),np.float32(pt)); w=abs(pt[1][0]-pt[0][0]); 
         def wp(s,w=w):
             sm=max(0.,768/max(w,6)/2.2-.5); s=cv2.GaussianBlur(s,(0,0),sm) if sm>.3 else s; return cv2.warpPerspective(s,M,(W,H),flags=cv2.INTER_LINEAR)
-        L=wp(src); lock=float(S((t-LAY['b']['t1']+.12)/.3))
+        L=wp(src); lock=float(S((t-LAY['b']['t1']+.12)/.3)*(1-S((t-PRESS-.02)/.22)))
         if k=='b': L[...,:3]*=.6; L*=mix(.75,.45,lock); L=L+wp(SPR['r'])*np.array([2.2,2.2,2.2,1.],np.float32)*(1-lock)
         else: L[...,:3]*=gain; L[...,:3]*=SHEEN(t,x)[...,None]
         vis=S((ZD-zz)/.35+.5) if zz>.6 else 1.; A+=L*(np.asarray(vis,np.float32)[...,None] if np.ndim(vis) else 1.)*on/n
@@ -80,7 +81,7 @@ def frame(t):
         X,Y,Z,yaw,on=where(k,t)
         if on>0: x=x+light(pos(X,Y,max(Z,.5)-.12),LAY[k]['col'],on*(mix(1.15,.34,float(S((t-2.3)/1.3)))+1.0*fl+F1[k]*1.4+.7*pr)*(min(1.,Z/.9)))
     x,_=sway(x,t); wk=float(S((t-PRESS)/.40)) if BG else 0.
-    if wk>0: x=mix(x,BG(t),wk)+(light(pos(LX,LY,max(.5,ZE-2.2*(t-PRESS))),(.62,.5,1.),.5*(1-float(S((t-PRESS-.5)/.9)))) if t<PRESS+1.4 else 0)
+    if wk>0: x=mix(x,BG(t),wk)+(light(pos(LX,LY,max(.5,ZE-2.2*(t-PRESS))),(.62,.5,1.),.5*(1-float(S((t-PRESS-.15)/.6)))) if t<PRESS+.75 else 0)
     m=motes(t)*(1-wk); lm=cv2.GaussianBlur(x.mean(-1),(0,0),8); x=x+(m*np.clip(lm*2.2,0,1.1))[...,None]*np.array([1.,.84,.55],np.float32)
     txt=float(S((t-2.2)/.8))*(1-float(S((t-PRESS)/.4))); x=x*(1-(1-SHADE[...,None])*txt)
     g=mix(1.35,.86,float(S((t-2.2)/.9)))+.7*fl+.5*pr+.6*(F1['a']+F1['b'])

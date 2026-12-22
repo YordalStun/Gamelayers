@@ -23,7 +23,7 @@ o+=note(A,146.83,.085,.9,p=-.2)+note(B,220.,.085,1.0,p=.2)
 for f,a,p in((73.42,.13,0),(146.83,.10,-.3),(220.,.085,.3),(293.66,.075,-.15),(369.99,.055,.2),(440.,.03,-.35)): o+=note(C,f,a,2.3,att=.03,p=p)      # a warm open chord as the sun comes up
 for i,(f,at) in enumerate(((587.33,3.05),(739.99,3.17))): o+=note(at,f,.018,.7,att=.02,p=(-.4,.4)[i])      # the two cards
 o+=note(6.36,440,.010,.25,att=.01,p=-.3)      # pointing at a card
-P=8.0; o+=note(P-.02,293.66,.05,.5,p=0)+note(P+.02,587.33,.03,.6)+thump(P,.22)+swell(P,P+.62,90,320,.13,0,0)+swell(P+.12,P+.8,60,210,.12,-.2,.2)
+P=8.0; o+=note(P-.02,293.66,.05,.5,p=0)+note(P+.02,587.33,.03,.6)+thump(P,.22)+swell(P,P+.78,85,270,.095,0,-.85)+swell(P+.10,P+.90,75,235,.095,0,.85)+swell(P+.20,P+.95,62,190,.085,0,0)
 def air(at,end,a,f0=95,f1=150):      # walking on: a soft low breath that comes and goes, no hiss
     u=np.clip((t-at)/(end-at),0,1); e=np.sin(np.pi*u)**2; f=f0+(f1-f0)*u; ph=2*np.pi*np.cumsum(f)/SR; return pan((np.sin(ph)+.5*np.sin(1.503*ph+.4)+.3*np.sin(2.01*ph+1))*e*a,0)
 def tap(at): return note(at-.02,392.,.030,.16,att=.006)+note(at,587.33,.018,.22,att=.008)      # pressing a button

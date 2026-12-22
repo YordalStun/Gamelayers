@@ -47,13 +47,15 @@ def beams(i,k):
     if not os.path.exists(f):
         _,z,(p,r,U,ff),_l=still(i); g=fx.march(z,p,r,U,ff,cam.LENS*(16/9)/(OW/OH),cam.SUN,fx.GOB,fx.SH,fx.SC['r'],fx.SC['U'],fx.SC['f'],fx.SC['p'],float(fx.SC['scale']),fx.NZ,k*.5,64,60.,fx.JIT,.25); s=OH/720; g=cv2.GaussianBlur(g,(0,0),1.3*s)*.75+cv2.GaussianBlur(g,(0,0),3.5*s)*.25; np.save(f+f'.{os.getpid()}.npy',g.astype(np.float16)); os.replace(f+f'.{os.getpid()}.npy',f)
     return np.load(f).astype(np.float32)
+_V=1-S((np.arange(0,END+1,.01)-RUN0-.1)/.7)*(1-S((np.arange(0,END+1,.01)-RUN1+.1)/.7)); _TW=np.cumsum(_V)*.01      # the forest comes to rest while the PC test runs
 def hold(i,t):
+    t=float(np.interp(t,np.arange(len(_TW))*.01,_TW)) if i==1 else t
     c,z,b,lf=still(i); k=int(t/.5); w=float(S(t/.5-k)); g=beams(i,k)*(1-w)+beams(i,k+1)*w; x=c+np.array(fx.P['glow'],np.float32)*(g*fx.P['ray']*wc.glare(STOP[i]))[...,None]; q=2*math.pi/8
     return cv2.remap(x.astype(np.float32),xx-lf*np.sin(q*3*t+op.PH1*2+xx*.006),yy+lf*.6*np.sin(q*2*t+op.PH2+xx*.004),cv2.INTER_LINEAR,borderMode=cv2.BORDER_REFLECT)
 def ground(t):      # the forest at any moment, before colouring
     for i,(a,b,c) in enumerate(SEG):
         if t<b:
-            x=wc.walk(where(t-.25/FPS),where(t+.25/FPS),t); k=float(S((t-b+.4)/.4)); return x*(1-k)+hold(i+1,t)*k if k>0 else x
+            x=wc.walk(where(t-.25/FPS),where(t+.25/FPS),t); k=float(S((t-b+.4)/.4)); k=k if k>0 else float(1-S((t-a)/.25)) if i else 0.; return x*(1-k)+hold(i+1 if t>b-.4 else i,t)*k if k>0 else x
         if t<c: return hold(i+1,t)
     return hold(5,t)
 _P={}
