@@ -44,7 +44,7 @@ Every page has its own spot in one forest (`spots.py`), and every change is hidd
 | Match to Settings | Rising up out of the ferns | 1.45 s | 1.0 s |
 | Crew to Settings | A gust of leaves | 1.3 s | 1.0 s |
 
-The splash and badge drafts are in `extras.py` (`extras.py splash`, or `extras.py movie badge <seconds> <file>`). The quadra kill, pentakill and ace drafts are in `hype.py` (`hype.py movie quad|penta|ace <seconds> <file>`); the flower versions still in `extras.py` were turned down as too cute. Their letters use Barlow Condensed (SIL Open Font Licence, in `assets/font/`). The badge, quadra kill, pentakill and ace drafts are still waiting for approval.
+The splash and badge drafts are in `extras.py` (`extras.py splash`, or `extras.py movie badge <seconds> <file>`). The quadra kill, pentakill and ace drafts are in `hype.py` (`hype.py movie quad|penta|ace <seconds> <file>`); the flower versions still in `extras.py` were turned down as too cute. Their letters use Barlow Condensed (SIL Open Font Licence, in `assets/font/`). All of them are approved.
 
 To make them again: `build3.py`, `render2.py plate 760 12 ...` for the still pictures, `render2.py move 600 8 <move> 24 0 24 mv` for each camera move (and `lib_crew 96 16 84 mv2` for the fast part), `pages.py run <name> 0/1`, then `clip.sh <name>`. The approval page is `review/index.html`.
 
@@ -74,6 +74,8 @@ Windows pop-ups (sign-in, delete, errors), the tray menu, and the in-game marker
 ## Sound
 
 `sound.py` mixes one 28 second loop per screen and the sound for each transition. `ambvid.py` makes the longer listening clips. The badges are silent on purpose: no sound in a game.
+
+The mixes are approved and saved in `sound/`: `bed_*` are the screen loops, the rest are the transitions and the splash.
 
 All recordings are marked public domain on the Internet Archive (radio aporee maps). No credit is required, but these are the people who made them:
 

@@ -239,6 +239,8 @@ The user picks the archive codec and quality in settings:
 - Logo: **A4, a play button built from layers**. Mockup in `docs/mockups/brand.html`.
 
 ### 6.3 Themes (to build)
+**The Forest theme pack design is approved** (22 Dec 2026): page transitions, splash, in-game badge, Quadra kill, Pentakill, Ace, and the sounds. Nothing below is built in the app yet.
+
 - [ ] New **Themes** page in Settings. The theme picker and the **animations on/off** switch both live there.
 - [ ] **Forest** is the default theme. The plain dark look stays as a second theme.
 - [ ] Each theme sets the page backgrounds, the page transitions, the splash and the in-game badge.
