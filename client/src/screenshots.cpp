@@ -315,6 +315,26 @@ int run_screenshots(HINSTANCE inst, const fs::path& out) {
     set.show(cfg, p);
     saved += shoot(set.hwnd(), out / names[p]);
   }
+  // The PC test card: asking, running, and a sample result.
+  {
+    BenchResult r;
+    r.gpu = "Sample graphics card";
+    r.hw_encoder = true;
+    r.screen_w = 2560; r.screen_h = 1440;
+    r.ram_gb = 16; r.disk_mb_s = 500; r.disk_free_gb = 400;
+    r.steps = {{"baron", 2560, 1440, 60, 16000, 96, false}, {"dragon", 1920, 1080, 60, 10000, 240, true, 0, 3.1, true}};
+    decide(r);
+    set.show(cfg, 0);
+    set.set_bench({ui::BenchView::Ask, 0, L"", {}});
+    saved += shoot(set.hwnd(), out / L"4b-settings-pc-test-ask.png");
+    set.set_bench({ui::BenchView::Running, 0.46, L"Recording 1080p at 60 fps", {}});
+    saved += shoot(set.hwnd(), out / L"4c-settings-pc-test-running.png");
+    Config other = cfg;
+    apply_template(other, quality_templates()[1]);
+    set.show(other, 0);
+    set.set_bench({ui::BenchView::Done, 1, L"", r});
+    saved += shoot(set.hwnd(), out / L"4d-settings-pc-test-result.png");
+  }
   ShowWindow(set.hwnd(), SW_HIDE);
 
   ui::WelcomeWindow wel;
@@ -325,7 +345,7 @@ int run_screenshots(HINSTANCE inst, const fs::path& out) {
   }
   ShowWindow(wel.hwnd(), SW_HIDE);  // hidden without finishing: nothing is saved
   fs::remove_all(root, ec);
-  return saved == 19 ? 0 : 1;
+  return saved == 22 ? 0 : 1;
 }
 
 }  // namespace gl

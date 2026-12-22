@@ -33,6 +33,7 @@ class VideoEncoder {
   AVCodecContext* ctx() const { return ctx_; }
   const std::string& name() const { return name_; }
   bool hardware_frames() const { return hw_; }
+  bool hardware() const { return hw_ || mf_hw_; }  // the graphics card does the encoding
   int width() const { return s_.width; }
   int height() const { return s_.height; }
 
@@ -52,6 +53,7 @@ class VideoEncoder {
   AVPacket* pkt_ = nullptr;
   std::string name_;
   bool hw_ = false;
+  bool mf_hw_ = false;
 };
 
 // Encoder names to try for a codec, best first.

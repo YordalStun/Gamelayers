@@ -13,6 +13,7 @@ add_library(gl_common STATIC
   src/match.cpp
   src/util.cpp
   src/audio_match.cpp
+  src/benchmark.cpp
 )
 add_dependencies(gl_common gl_version)
 target_include_directories(gl_common PUBLIC include ${GL_GEN_DIR})

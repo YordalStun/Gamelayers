@@ -21,6 +21,7 @@
 #include "game_adapter.h"
 #include "paths.h"
 #include "recorder.h"
+#include "benchmark.h"
 #include "selftest.h"
 #include "server_link.h"
 #include "sync.h"
@@ -43,6 +44,7 @@ constexpr UINT WM_TRAY = WM_APP + 1;
 constexpr UINT WM_MARKER = WM_APP + 2;     // lParam: Marker* (owned by receiver)
 constexpr UINT WM_FINISHED = WM_APP + 3;   // lParam: Session* (owned by receiver)
 constexpr UINT WM_SHOW_LIBRARY = WM_APP + 4;
+constexpr UINT WM_BENCH = WM_APP + 6;      // lParam: ui::BenchView* (owned by receiver)
 constexpr UINT WM_SERVER = WM_APP + 5;     // lParam: ServerState* (owned by receiver)
 enum { HK_MARKER = 1, HK_TOGGLE, HK_LIBRARY };
 enum { MENU_LIBRARY = 100, MENU_MARK, MENU_PAUSE, MENU_RECORDINGS, MENU_ABOUT, MENU_IMPORT, MENU_SIGNIN, MENU_QUIT, MENU_SETTINGS, MENU_NEVER, MENU_CREW };
@@ -126,6 +128,7 @@ class App {
   void forget_server();
   void never_record_current();
   void selftest_from_ui();
+  void start_benchmark();
 
   HINSTANCE inst_ = nullptr;
   HWND hwnd_ = nullptr;
@@ -150,6 +153,7 @@ class App {
   Found current_;
   HANDLE game_proc_ = nullptr;
   std::atomic<int> finishing_{0};
+  std::atomic<bool> benching_{false}, bench_cancel_{false};  // the PC test from Settings
   bool paused_ = false;
   DWORD ignore_pid_ = 0;  // a game the user stopped by hand: don't restart until it exits
   GameEntry other_;       // the game without a game pack being recorded (Found points here)
@@ -198,6 +202,9 @@ int App::run(HINSTANCE inst, bool start_in_tray) {
   settings_.on_sign_in = [this] { sign_in(); };
   settings_.on_forget_server = [this] { forget_server(); };
   settings_.on_selftest = [this] { selftest_from_ui(); };
+  settings_.on_bench_start = [this] { start_benchmark(); };
+  settings_.on_bench_stop = [this] { bench_cancel_ = true; };
+  if (auto last = load_benchmark()) settings_.set_bench({ui::BenchView::Idle, 0, L"", *last});
   welcome_.create(inst, widen(build_label()));
   welcome_.on_import_setup = [this] { import_setup(); };
   welcome_.on_finish = [this](const Config& c) {
@@ -236,10 +243,12 @@ int App::run(HINSTANCE inst, bool start_in_tray) {
     TranslateMessage(&msg);
     DispatchMessageW(&msg);
   }
+  bench_cancel_ = true;
   if (rec_ && rec_->recording()) stop_recording("app closing");
   sync_.stop();
   archive_.stop();
   while (finishing_ > 0) Sleep(100);  // let MP4 conversion finish
+  while (benching_) Sleep(20);        // the PC test stops at once and removes its file
   Shell_NotifyIconW(NIM_DELETE, &nid_);
   return 0;
 }
@@ -312,6 +321,11 @@ LRESULT App::handle(UINT m, WPARAM wp, LPARAM lp) {
       std::unique_ptr<ServerState> st(reinterpret_cast<ServerState*>(lp));
       if (st) server_ = *st;
       update_status();
+      return 0;
+    }
+    case WM_BENCH: {
+      std::unique_ptr<ui::BenchView> v(reinterpret_cast<ui::BenchView*>(lp));
+      if (v) settings_.set_bench(*v);
       return 0;
     }
     case WM_SHOW_LIBRARY: library_.show(); return 0;
@@ -495,6 +509,7 @@ void App::never_record_current() {
 }
 
 void App::start_recording(const Found& f) {
+  bench_cancel_ = true;  // a game started: the PC test makes way
   rec_ = std::make_unique<Recorder>();
   std::string err;
   if (!rec_->start({*f.game, f.hwnd, f.pid}, cfg_, &err)) {
@@ -694,6 +709,32 @@ void App::selftest_from_ui() {
   }).detach();
 }
 
+// The PC test, asked for in Settings. Works on a thread of its own and reports by message.
+void App::start_benchmark() {
+  auto post = [w = hwnd_](ui::BenchView v) {
+    auto* p = new ui::BenchView(std::move(v));
+    if (!PostMessageW(w, WM_BENCH, 0, reinterpret_cast<LPARAM>(p))) delete p;
+  };
+  if (rec_ && rec_->recording()) {
+    BenchResult busy;
+    busy.error = "A game is being recorded right now";
+    post({ui::BenchView::Done, 1, L"", busy});
+    return;
+  }
+  if (benching_.exchange(true)) return;
+  bench_cancel_ = false;
+  post({ui::BenchView::Running, 0, L"Getting ready", {}});
+  std::thread([this, post, cfg = cfg_, mon = MonitorFromWindow(library_.hwnd(), MONITOR_DEFAULTTOPRIMARY)] {
+    guarded("PC test", [&] {
+      const BenchResult r = run_benchmark(
+          cfg, mon, [&](double done, const std::string& t) { post({ui::BenchView::Running, done, widen(t), {}}); }, &bench_cancel_);
+      save_benchmark(r);
+      post({ui::BenchView::Done, 1, L"", r});
+    });
+    benching_ = false;
+  }).detach();
+}
+
 void App::about() {
   std::wstring msg = L"Game Layers\n" + widen(version_full()) + L"\n\nFFmpeg " + widen(av_version_info()) +
                      L"\nRecordings: " + paths::recordings(cfg_).wstring() + L"\nLogs: " + paths::logs().wstring() +
@@ -817,6 +858,15 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
       Log::init(paths::logs(), "screenshots");
       int rc = run_screenshots(inst, argv[i + 1]);
       std::printf("screenshots %s\n", rc == 0 ? "saved" : "FAILED");
+      Log::shutdown();
+      return rc;
+    }
+    if (a == L"--benchmark") {
+      attach_console();
+      SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+      CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+      Log::init(paths::logs(), "benchmark-run");
+      int rc = run_benchmark_cli();
       Log::shutdown();
       return rc;
     }

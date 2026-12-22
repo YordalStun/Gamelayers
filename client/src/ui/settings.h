@@ -3,10 +3,19 @@
 #include <functional>
 #include <string>
 #include <vector>
+#include "gl/benchmark.h"
 #include "gl/config.h"
 #include "ui/canvas.h"
 
 namespace gl::ui {
+
+// The "Find my best quality" card: asks first, then shows the test and its result.
+struct BenchView {
+  enum State { Idle, Ask, Running, Done } state = Idle;
+  double done = 0;       // 0..1 while it runs
+  std::wstring text;     // what it's doing
+  BenchResult result;    // when Done, or the last saved one when Idle
+};
 
 // Settings, drawn like the Library. Every change is saved at once and
 // handed to the app through on_changed (no Save button to forget).
@@ -18,12 +27,16 @@ class SettingsWindow {
   std::function<void()> on_forget_server;
   std::function<void()> on_selftest;       // run the self-test, show the result
 
+  std::function<void()> on_bench_start;    // the user said yes to the PC test
+  std::function<void()> on_bench_stop;
+
   std::function<void()> on_close;          // Esc, when shown inside the Library
   // parent: show inside that window (the Library) rather than as a window of its own.
   void create(HINSTANCE inst, const std::wstring& build_text, HWND parent = nullptr);
   void show(const Config& cfg, int page = 0);
   void set_server_text(const std::wstring& s, bool configured);
   void set_cfg(const Config& c) { cfg_ = c; if (hwnd_) InvalidateRect(hwnd_, nullptr, FALSE); }
+  void set_bench(const BenchView& v) { bench_ = v; if (hwnd_) InvalidateRect(hwnd_, nullptr, FALSE); }
   HWND hwnd() const { return hwnd_; }
 
  private:
@@ -49,6 +62,7 @@ class SettingsWindow {
   float mouse_x_ = -1, mouse_y_ = -1, scroll_ = 0, content_h_ = 0;
   bool tracking_ = false;
   std::wstring saved_note_;
+  BenchView bench_;
   struct Mic { std::wstring id, name; };
   std::vector<Mic> mics_;
 };

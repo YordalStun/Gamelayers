@@ -141,6 +141,17 @@ jobs:
             if ($p.ExitCode -ne 0) { throw "self-test failed with exit code $($p.ExitCode)" }
           } else { Write-Host "Client not built yet" }
 
+      - name: PC test (--benchmark) records, picks a quality and cleans up
+        if: success() || failure()
+        shell: pwsh
+        run: |
+          if (-not (Test-Path ./client/GameLayers.exe)) { Write-Host "Client not built yet"; exit 0 }
+          $env:PATH = "$env:SystemRoot\system32;$env:SystemRoot;$env:SystemRoot\System32\Wbem"
+          $p = Start-Process ./client/GameLayers.exe -ArgumentList "--benchmark" -PassThru -NoNewWindow
+          if (-not $p.WaitForExit(120000)) { Stop-Process -Id $p.Id -Force; throw "the PC test didn't finish in 2 minutes" }
+          Get-Content "$env:LOCALAPPDATA\GameLayers\logs\benchmark.log" -ErrorAction SilentlyContinue
+          if ($p.ExitCode -ne 0) { throw "PC test failed with exit code $($p.ExitCode)" }
+
       - name: Client starts normally and keeps running
         if: success() || failure()
         shell: pwsh

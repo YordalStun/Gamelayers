@@ -135,6 +135,7 @@ bool VideoEncoder::try_open(const std::string& codec_name, bool hw, std::string*
   }
 
   int r = avcodec_open2(ctx_, codec, nullptr);
+  mf_hw_ = !hw && r >= 0;  // opened with hw_encoding on
   if (r < 0 && !hw) {
     // No hardware MFT on this PC: let Media Foundation pick the software one.
     avcodec_free_context(&ctx_);
@@ -228,7 +229,7 @@ void VideoEncoder::close() {
   if (sws_) { sws_freeContext(sws_); sws_ = nullptr; }
   staging_.Reset();
   canvas_.Reset();
-  hw_ = false;
+  hw_ = mf_hw_ = false;
   name_.clear();
 }
 

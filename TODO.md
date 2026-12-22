@@ -294,6 +294,30 @@ The user picks the archive codec and quality in settings:
 - [ ] Full-quality render: go-ahead given on 22 December 2026. Backgrounds and moving water first, then the final videos.
 - [ ] Forest and Deep Sea final videos go on their approval pages.
 
+### 6.5 First setup (being designed, screen by screen)
+Today's three welcome pages are thrown out. The new setup starts from a blank page and has to look amazing.
+
+- [ ] **Screen 1: Welcome aboard.** The logo's layers fly in through the forest and lock together, the sun comes up, and two routes appear: **Recommended** and **Custom**. Forest is selected from the start.
+- [ ] **Recommended route:** asks if it may run a quick video performance test. Only runs it after a yes. The result sets quality, video format, storage cap and theme. After a no, it uses the normal defaults.
+- [ ] **Custom route:** the user makes each choice, theme included.
+- [ ] The remaining screens: agreed one at a time.
+
+### 6.6 PC test (built, waiting for a try on a real gaming PC)
+- Records a short made-up moving scene, at the screen's own size, with the app's real scaler, encoder and file writer. Takes about 10 to 30 seconds.
+- Starts at the best quality the screen can use and steps down until one passes. To pass, a quality must:
+  - run at least 2 times faster than it needs to, because a game uses the same PC
+  - miss at most 1% of frames in a real-time recording
+  - use at most 20% of the processor
+  - write at most a quarter of what the drive can handle
+  - leave a video that opens with the right size and length
+- Picks **Forest** or **low performance mode** too. Saved for when themes are built.
+- Suggests a storage cap of at most half the free space, up to 100 GB. Used by first setup only.
+- Stops at once when a game starts. The test files are always removed. Nothing leaves the PC.
+- [x] In Settings, Recording: a card that asks first, shows progress with a Stop button, then offers the result.
+- [x] `GameLayers.exe --benchmark` writes `logs\benchmark.log`. The build runs it on a real Windows machine every time.
+- [ ] Try it on a PC with an NVIDIA card, and on a weaker one, then check the limits above still make sense.
+- [ ] Use it in the Recommended route.
+
 ---
 
 ## 7. Game packs (decided)

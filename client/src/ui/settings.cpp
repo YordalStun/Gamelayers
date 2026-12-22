@@ -7,6 +7,7 @@
 #include <shobjidl.h>
 #include <windowsx.h>
 #include <algorithm>
+#include <cmath>
 #include <format>
 #include "../guard.h"
 #include "../hotkeys.h"
@@ -25,7 +26,7 @@ enum Key {
   K_NONE, K_QUALITY, K_FPS, K_ENCODER, K_CODEC, K_BITRATE, K_MIC, K_DISCORD, K_MIC_MONO, K_AAC, K_HK_MARK, K_HK_TOGGLE,
   K_HK_LIB, K_BADGE, K_SOUND, K_PRE, K_POST, K_OTHER_GAMES, K_DIR, K_CAP, K_RETENTION, K_ARCHIVE_ON,
   K_ARCHIVE_CODEC, K_ARCHIVE_WINDOW, K_START_WIN, K_SERVER_CONNECT, K_SERVER_SIGNIN, K_SERVER_FORGET, K_SELFTEST,
-  K_OPEN_LOGS, K_OPEN_DATA, K_RES
+  K_OPEN_LOGS, K_OPEN_DATA, K_RES, K_BENCH_ASK, K_BENCH_YES, K_BENCH_NO, K_BENCH_STOP, K_BENCH_USE
 };
 const wchar_t* kPages[] = {L"Recording", L"Audio", L"Hotkeys & markers", L"Games", L"Storage", L"Crew Clips", L"About"};
 constexpr int kPageCount = 7;
@@ -413,6 +414,11 @@ void SettingsWindow::click(float x, float y) {
             on_forget_server();
           break;
         case K_SELFTEST: if (on_selftest) on_selftest(); break;
+        case K_BENCH_ASK: bench_.state = BenchView::Ask; break;
+        case K_BENCH_NO: bench_.state = BenchView::Idle; break;
+        case K_BENCH_YES: if (on_bench_start) on_bench_start(); break;
+        case K_BENCH_STOP: bench_.text = L"Stopping"; if (on_bench_stop) on_bench_stop(); break;
+        case K_BENCH_USE: apply_recommended(cfg_, bench_.result, false); changed(); break;
         case K_OPEN_LOGS: ShellExecuteW(hwnd_, L"open", paths::logs().c_str(), nullptr, nullptr, SW_SHOWNORMAL); break;
         case K_OPEN_DATA: ShellExecuteW(hwnd_, L"open", paths::app_data().c_str(), nullptr, nullptr, SW_SHOWNORMAL); break;
       }
@@ -519,6 +525,62 @@ void SettingsWindow::paint() {
       cv_.text(L"Pick your quality", {cx, y, cx + cw, y + 30}, 19, kText, 1, DWRITE_FONT_WEIGHT_BOLD);
       cv_.text(L"Lowest to highest. Open Advanced for the full set of encoder options.", {cx, y + 30, cx + cw, y + 52}, 13.5f, kMuted);
       y += 64;
+      // Not sure which one? The PC test records a short made-up match and picks.
+      {
+        const auto st = bench_.state;
+        const bool has = !bench_.result.template_id.empty();
+        const QualityTemplate* cur = matching_template(cfg_);
+        const bool in_use = has && cur && bench_.result.template_id == cur->id;
+        const std::wstring detail = widen(bench_details(bench_.result));
+        const float hh = st == BenchView::Idle ? 72.f : st == BenchView::Ask ? 128.f : st == BenchView::Running ? 96.f
+                         : 98.f + 18.f * std::ceil(cv_.text_width(detail, 13) / (cw - 44));
+        D2D1_RECT_F r{cx, y, cx + cw, y + hh};
+        cv_.fill(r, kPanel, 1, 14);
+        cv_.hgrad({r.left, r.top + 14, r.left + 3, r.bottom - 14}, kCyan, kViolet, 1, 1.5f);
+        cv_.stroke(r, 0xFFFFFF, 0.08f, 14);
+        const float lx = r.left + 22, rx = r.right - 18;
+        auto btn = [&](float right, float top, const std::wstring& t, int key, bool accent) {
+          const float bw = cv_.text_width(t, 13.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 36;
+          pill({right - bw, top, right, top + 34}, t, H_BUTTON, key, accent);
+          return right - bw - 10;
+        };
+        if (st == BenchView::Idle) {
+          cv_.text(L"Not sure? Let your PC decide", {lx, r.top + 13, rx - 170, r.top + 37}, 15, kText, 1, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+          cv_.text(has ? L"Last test: " + widen(bench_headline(bench_.result)) : std::wstring(L"A short test finds the best quality it can handle."),
+                   {lx, r.top + 37, rx - 170, r.top + 58}, 13, kMuted);
+          btn(rx, r.top + 19, has ? L"Test again" : L"Test my PC", K_BENCH_ASK, !has);
+        } else if (st == BenchView::Ask) {
+          cv_.text(L"Is it OK to run a quick video test?", {lx, r.top + 13, rx, r.top + 37}, 15, kText, 1, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+          cv_.para(L"It records a short made-up video, which takes about 10 to 30 seconds and keeps your graphics card busy. "
+                   L"The video is deleted straight after, and nothing leaves your PC. Close any game first.",
+                   {lx, r.top + 38, rx, r.top + 78}, 13, kMuted);
+          const float left = btn(rx, r.bottom - 46, L"Yes, test my PC", K_BENCH_YES, true);
+          btn(left, r.bottom - 46, L"Not now", K_BENCH_NO, false);
+        } else if (st == BenchView::Running) {
+          cv_.text(L"Testing your PC", {lx, r.top + 13, rx - 110, r.top + 37}, 15, kText, 1, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+          cv_.text(bench_.text, {lx, r.top + 37, rx - 110, r.top + 58}, 13, kMuted);
+          btn(rx, r.top + 17, L"Stop", K_BENCH_STOP, false);
+          D2D1_RECT_F bar{lx, r.bottom - 24, rx, r.bottom - 18};
+          cv_.fill(bar, 0xFFFFFF, 0.10f, 3);
+          const float full = bar.right - bar.left, len = std::max(6.f, full * (float)std::clamp(bench_.done, 0.0, 1.0));
+          cv_.hgrad({bar.left, bar.top, bar.left + len, bar.bottom}, kCyan, kViolet, 1, 3);
+        } else {
+          cv_.text(widen(bench_headline(bench_.result)), {lx, r.top + 13, rx, r.top + 37}, 15,
+                   has && !bench_.result.struggles ? kGreen : kGold, 1, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+          cv_.para(detail, {lx, r.top + 39, rx, r.bottom - 48}, 13, kMuted);
+          float left = rx;
+          if (in_use) {
+            cv_.text(L"In use", {rx - 90, r.bottom - 46, rx - 4, r.bottom - 12}, 13.5f, kGreen, 1, DWRITE_FONT_WEIGHT_SEMI_BOLD,
+                     DWRITE_TEXT_ALIGNMENT_TRAILING);
+            left = rx - 90;
+          } else if (has) {
+            for (auto& t : quality_templates())
+              if (bench_.result.template_id == t.id) left = btn(rx, r.bottom - 46, L"Use " + widen(t.name), K_BENCH_USE, true);
+          }
+          btn(left, r.bottom - 46, L"Test again", K_BENCH_ASK, false);
+        }
+        y += hh + 18;
+      }
       cv_.text(L"QUALITY TEMPLATE", {cx, y, cx + cw, y + 20}, 12, kMuted, 1, DWRITE_FONT_WEIGHT_SEMI_BOLD);
       y += 28;
       const auto& tpl = quality_templates();

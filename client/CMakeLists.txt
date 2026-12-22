@@ -16,6 +16,7 @@ add_executable(GameLayers WIN32
   src/crew.cpp
   src/cs2_adapter.cpp
   src/audio_capture.cpp
+  src/benchmark.cpp
   src/audio_encoder.cpp
   src/capture_wgc.cpp
   src/scaler.cpp
