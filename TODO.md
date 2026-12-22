@@ -242,11 +242,14 @@ The user picks the archive codec and quality in settings:
 **The Forest theme pack design is approved** (22 Dec 2026): page transitions, splash, in-game badge, Quadra kill, Pentakill, Ace, and the sounds. Nothing below is built in the app yet.
 
 - [ ] New **Themes** page in Settings. The theme picker and the **animations on/off** switch both live there.
-- [ ] **Forest** is the default theme. The plain dark look stays as a second theme.
+- [ ] Three themes to start with:
+  - **Forest**, the default.
+  - **Deep Sea** (6.4).
+  - **Low performance mode**: the look the app has today, with today's splash and badge. No moving backgrounds, page changes or theme sounds, so it is the lightest on the PC.
 - [ ] Each theme sets the page backgrounds, the page transitions, the splash and the in-game badge.
 - [ ] Forest transitions between all main pages, each one different. Drafts and list: `docs/mockups/forest/SCREENS.md`.
 - [ ] Settings pages all stay at the same spot in the forest: no camera move between them.
-- [ ] Forest splash. The current splash stays as the default for every other theme.
+- [ ] Forest splash. The current splash stays for low performance mode and any theme without its own.
 - [ ] Forest in-game badge: same size, place and timing as the current one, with a vine, moss and ferns growing around it.
 - [ ] Big moments get their own badge animation: your own **Quadra kill** and **Pentakill** (League) and **Ace** (League and Counter-Strike 2).
   - Style: gamer, not cute, but kept simple. The normal dark badge, same small shape, size and place.
