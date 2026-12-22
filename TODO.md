@@ -103,6 +103,19 @@ The user picks the archive codec and quality in settings:
 - Originals are kept **14 days** by default (user-configurable).
 - Highlights and sessions marked "keep" are never removed automatically.
 
+### 3.4 Discord export (to build, one open question)
+- The user selects any time range in a recording (any length) and exports it as a clip that fits Discord's upload limit of **8 MB**.
+- The client picks the video bitrate from the clip length and the size budget, so the file lands under 8 MB. Target: about 95% of the limit, to leave room for the container.
+- Resolution and frame rate drop as the clip gets longer, to keep the file under the limit.
+- Output is an MP4 that plays in Discord's preview.
+- **Length limit reality:** 8 MB is about 1 minute at good quality, and a 10-minute clip drops to a very low resolution. A 1-hour clip can only be a very low-quality preview. The app should warn the user before export and show the expected quality.
+- **Open question (conflicts with the audio rule):** the 8 MB budget is too small to keep five separate AAC tracks at good quality for longer clips. So one of these must be chosen:
+  1. **Keep the audio tracks as they are**, but the clip gets much lower video quality. Five tracks may use a noticeable share of the budget.
+  2. **Pick which layers to include** (for example mic and game only), and keep those tracks untouched. Unselected layers are left out of the export.
+  3. **Mix the layers down to one track** for the export. This changes the audio, so it conflicts with the rule that layers are never mixed.
+- The export is a **new file**. The original recording and its five tracks are never changed.
+- **Acceptance:** any clip length exports to under 8 MB, the original stays untouched, and the user sees the expected quality before export.
+
 ---
 
 ## 4. Friend groups, sync and multi-cam
@@ -229,7 +242,16 @@ The user picks the archive codec and quality in settings:
 - Packs are published only by the project owner. Integrity is checked with **checksums only** (signing was declined). Known risk: a compromised download server could swap a pack. Packs are data only, so the damage is limited to wrong markers.
 - Packs update without an app update.
 - Packs are specified in `GAME_PACKS.md`.
-- First packs: **Valorant** (template matching), **League of Legends** (API adapter), **Counter-Strike 2** (GSI adapter).
+- First packs: **Valorant** (template matching), **League of Legends** (API adapter), **Counter-Strike 2** (API adapter).
+
+### 7.1 Counter-Strike 2 API support (to build)
+- Uses Valve's **Game State Integration (GSI)**: the app writes a config file into the CS2 cfg folder, and CS2 sends game state as JSON to a listener on `127.0.0.1` that the app runs.
+- Markers from GSI events: kills (with headshot and multi-kill flags), round wins and losses, bomb planted and defused, and match end.
+- The adapter is built into the app (`cs2_gsi`). The pack only maps events to labels, colours and weights (see `GAME_PACKS.md` section 6).
+- The listener accepts local connections only. It never sends data anywhere else.
+- Each event is keyed by its ID, so the same event is never recorded twice.
+- **Acceptance:** a CS2 match produces kill, round and bomb markers that match the scoreboard, with no duplicates after a reconnect.
+- **Check before shipping:** Valve's terms for GSI use.
 - Discord is supported from the desktop app only.
 
 ---
