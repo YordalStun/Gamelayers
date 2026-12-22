@@ -275,6 +275,14 @@ The user picks the archive codec and quality in settings:
   - Test at the minimum size, 1080p, ultrawide, a tall narrow window, and 125% and 150% Windows scaling.
 - [ ] Full-quality forest renders. Drafts are approved; start only when told to.
 
+### 6.4 Second theme pack: Deep Sea (idea, not approved)
+- Each page sits deeper underwater, and moving between pages means diving or rising.
+- Library: sunlit shallows. Game: a coral reef. Match: a dark, quiet shipwreck. Crew: friends around a glowing volcanic vent. Settings: calm open water.
+- Page changes hide behind bubbles, sunbeams, drifting jellyfish, a passing fish shoal and a silt cloud. Each one different, as in Forest.
+- Sound: muffled water, a different loop per page. Same sound rules as Forest: only when the window is in use, never in a game.
+- Badges: the same small dark badge. Shark bite marks count the kills for Quadra, Pentakill and Ace.
+- Next step: rough drafts for approval, after the Forest render.
+
 ---
 
 ## 7. Game packs (decided)
