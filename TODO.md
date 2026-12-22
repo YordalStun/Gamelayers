@@ -283,6 +283,7 @@ The user picks the archive codec and quality in settings:
 - Badges: the same small dark badge. Coral and a small fish on the normal one. Shark teeth count the kills for Quadra, Pentakill and Ace.
 - The app's purple-black panels become deep navy in this theme.
 - Drafts, scripts and sources: `docs/mockups/deepsea/README.md`.
+- Approval page: https://claude.ai/artifact/KMJjtSWiXknN9KmKjSHz53 (private to the owner).
 - Next step: approval, draft by draft. No full-quality render until then.
 
 ---
