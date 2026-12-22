@@ -60,7 +60,9 @@ nav h3{font:500 14px/1.3 Figtree,sans-serif;color:var(--soft);margin:16px 0 6px}
 <nav aria-label="All drafts"><div id="list" class="list"></div><button id="copy">Copy my answers</button><textarea id="out" readonly aria-label="Your answers"></textarea></nav>
 </div></main>
 <script>{
-const G=[["Sound of each screen",[
+const G=[["Window",[
+["resize","Resizing the window","The forest fills every window shape without stretching, and your game cards re-flow using the app's own layout rules.","A mock-up of the Library, not the real app. The game cards use stand-in pictures. No sound."]]],
+["Sound of each screen",[
 ["a_crew","Crew: campfire","A real campfire crackling close by, with faint crickets behind it.","The warmest and most present of the five.",1],
 ["a_lib","Library: birds and breeze","Morning birdsong in the woods with a light breeze.","The screen you see most, so it stays light.",1],
 ["a_game","Game: small stream","Deeper in the woods: a small stream, with one bird that keeps coming back.","A little fuller than the Library.",1],
@@ -88,10 +90,10 @@ const st=i=>S[i]?.status??(A.find(a=>a[0]===i)[4]?'yes':''),word={yes:'Approved'
 $('list').innerHTML=G.map(g=>`<h3>${g[0]}</h3>`+g[1].map(a=>`<button class="row" id="r-${a[0]}"><img src="p/${a[0]}.jpg" alt="" loading="lazy"><span>${a[1]}<br><small></small></span></button>`).join('')).join('');
 const calm=matchMedia('(prefers-reduced-motion: reduce)').matches;
 // Sound plays only while this window is the one in use. Click away or switch tab: it fades out at once and comes back when you return.
-let want=false,lev=0,tick=0;const quiet=new Set(['badge','quad','penta','ace']);
+let want=false,lev=0,tick=0;const quiet=new Set(['resize','badge','quad','penta','ace']);
 function mix(){const id=A[cur][0],now=$('old').ariaPressed==='true',slow=$('slow').ariaPressed==='true',here=document.hasFocus()&&!document.hidden,none=quiet.has(id)||now,on=want&&here&&!slow&&!none,to=on?(+$('vol').value/100)**1.6:0;
 $('snd').ariaPressed=want;$('snd').textContent=want?'Turn sound off':'Turn sound on';
-$('sndmsg').textContent=none?(now?"Today's splash has no sound.":'Silent on purpose: the forest makes no sound in a game.'):!want?'Sound is off. These drafts have sound now.':slow?'No sound in slow motion.':!here?'Paused the sound because you clicked away. Click the page to bring it back.':'Sound is on. Click another window and it stops.';
+$('sndmsg').textContent=none?(id==='resize'?'No sound in this clip.':now?"Today's splash has no sound.":'Silent on purpose: the forest makes no sound in a game.'):!want?'Sound is off. These drafts have sound now.':slow?'No sound in slow motion.':!here?'Paused the sound because you clicked away. Click the page to bring it back.':'Sound is on. Click another window and it stops.';
 clearInterval(tick);if(document.hidden){lev=0;v.volume=0;v.muted=true;return}if(on)v.muted=false;tick=setInterval(()=>{const d=to-lev;lev=Math.abs(d)<.02?to:lev+d*(d<0?.42:.10);v.volume=lev;if(lev===to){clearInterval(tick);if(!to)v.muted=true}},16)}
 for(const e of ['focus','blur','pageshow','pagehide'])addEventListener(e,()=>setTimeout(mix));document.addEventListener('visibilitychange',mix);
 function paint(){let y=0,n=0;for(const a of A){const s=st(a[0]),r=$('r-'+a[0]);r.dataset.s=s;r.querySelector('small').textContent=word[s];s==='yes'?y++:s==='no'&&n++}
