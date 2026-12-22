@@ -2,11 +2,13 @@
 
 The second theme pack. Every page is a place under water, each deeper than the last. It uses the same rules as Forest: the in-game badge keeps its size and place, sound plays only while the window is in use, and never in a game.
 
+While any video plays in the app, every theme sound is muted.
+
 | Page | Place | Sound |
 |---|---|---|
 | Library | Sunlit shallows, ripples of light on sand | Soft deep water, a few bubbles |
 | Game | Coral reef with anthias and chromis | Soft water, bubbles |
-| Match | Shipwreck | Low hum, creaking hull. Silent while a match video plays |
+| Match | Shipwreck | Low hum, creaking hull |
 | Crew | Black smoker vents with tube worms | Deep rumble, slow bubbles |
 | Settings | Kelp forest with sea nettles | Quiet water, a far-off whale |
 

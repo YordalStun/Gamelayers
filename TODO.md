@@ -267,7 +267,9 @@ The user picks the archive codec and quality in settings:
   - Library: birds and breeze. Game: small stream. Match: owl and crickets. Crew: crackling campfire. Settings: soft wind.
   - Sound plays only while the app window is the one in use. It fades out as soon as you click away, minimise or switch window, and fades back in when you return.
   - **Never any ambience while a game is running**, even if the app window is in front.
-  - Match: the ambience goes silent while a match video plays.
+  - **While a video plays, every other sound from the app is muted**: ambience, page-change sounds and the marker chime. This covers any video in the app (match, highlight or clip editor) and every theme.
+    - Other sounds fade out as the video starts, and fade back in when it is paused, ends or is closed.
+    - Only one video plays at a time. Other programs, such as music or voice chat, are left alone.
   - Sound on/off and a volume slider sit next to the theme picker. Sound is separate from the animations switch.
   - To decide: the marker chime is an existing setting that plays in game. Keep it as an option, or remove it.
 - [ ] Animations off: pages change instantly on a still background.

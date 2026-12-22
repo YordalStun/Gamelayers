@@ -73,7 +73,7 @@ Windows pop-ups (sign-in, delete, errors), the tray menu, and the in-game marker
 
 ## Sound
 
-`sound.py` mixes one 28 second loop per screen and the sound for each transition. `ambvid.py` makes the longer listening clips. The badges are silent on purpose: no sound in a game.
+`sound.py` mixes one 28 second loop per screen and the sound for each transition. `ambvid.py` makes the longer listening clips. The badges are silent on purpose: no sound in a game. While any video plays in the app, every theme sound is muted.
 
 The mixes are approved and saved in `sound/`: `bed_*` are the screen loops, the rest are the transitions and the splash.
 
