@@ -21,6 +21,8 @@ class GameAdapter {
   virtual bool connected() const = 0;
   // Same for everyone in the match, so friends' recordings line up. Empty if unknown.
   virtual std::string match_key() const { return {}; }
+  // For presence (who's in a match together); usually the match key.
+  virtual std::string presence_key() const { return match_key(); }
   // For the status line: "League events on" / "waiting for CS2 events".
   virtual std::wstring short_name() const = 0;
   // Games that stay open between matches (CS2): record one match at a time.

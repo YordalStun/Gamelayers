@@ -573,8 +573,8 @@ void App::update_presence() {
   if (rec_ && rec_->recording()) {
     state = "in_game";
     if (adapter_) {
-      key = adapter_->match_key();
-      if (!key.empty()) rec_->set_extra("match_key", key);
+      if (auto mk = adapter_->match_key(); !mk.empty()) rec_->set_extra("match_key", mk);
+      key = adapter_->presence_key();
     }
   } else if (find_pid("LeagueClientUx.exe")) {
     state = "queue";  // in the League client: lobby, queue or champ select

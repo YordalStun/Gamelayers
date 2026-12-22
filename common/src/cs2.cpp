@@ -13,8 +13,8 @@ std::string gsi_config(int port, const std::string& token) {
       "{{\n"
       "  \"uri\" \"http://127.0.0.1:{}/\"\n"
       "  \"timeout\" \"1.1\"\n"
-      "  \"buffer\" \"0.1\"\n"
-      "  \"throttle\" \"0.25\"\n"
+      "  \"buffer\" \"0.0\"\n"
+      "  \"throttle\" \"0.1\"\n"
       "  \"heartbeat\" \"10.0\"\n"
       "  \"auth\"\n"
       "  {{\n"
@@ -107,6 +107,37 @@ const json& obj(const json& o, const char* k) {
 }
 }  // namespace
 
+std::string anchor_key(const Anchor& a) {
+  return std::format("cs2|{}|{}|r{}|{}|{}", a.map, a.mode, a.round, a.unix_ms, a.rec_ms);
+}
+
+std::optional<Anchor> parse_anchor_key(const std::string& key) {
+  std::vector<std::string> f;
+  size_t p = 0;
+  for (;;) {
+    size_t q = key.find('|', p);
+    f.push_back(key.substr(p, q == std::string::npos ? std::string::npos : q - p));
+    if (q == std::string::npos) break;
+    p = q + 1;
+  }
+  if (f.size() != 6 || f[0] != "cs2" || f[1].empty() || f[3].size() < 2 || f[3][0] != 'r') return std::nullopt;
+  Anchor a;
+  a.map = f[1];
+  a.mode = f[2];
+  try {
+    a.round = std::stoi(f[3].substr(1));
+    a.unix_ms = std::stoll(f[4]);
+    a.rec_ms = std::stoll(f[5]);
+  } catch (...) {
+    return std::nullopt;
+  }
+  return a;
+}
+
+std::string presence_key(const std::string& map, const std::string& mode) {
+  return map.empty() ? std::string() : std::format("cs2|{}|{}", map, mode);
+}
+
 Marker Tracker::make(const std::string& label, const std::string& weight, const json& detail) {
   Marker m;
   m.id = std::format("cs2_{}", next_id_++);
@@ -121,6 +152,7 @@ Marker Tracker::make(const std::string& label, const std::string& weight, const 
 
 void Tracker::reset_match(const std::string& map) {
   map_ = map;
+  mode_.clear();
   have_totals_ = false;
   kills_ = deaths_ = assists_ = mvps_ = 0;
   round_kills_ = round_hs_ = headshots_ = 0;
@@ -210,6 +242,8 @@ Tracker::Out Tracker::feed(const json& st, const std::string& token) {
       out.markers.push_back(make(won ? "Round won" : "Round lost", "normal", {{"event", "round"}, {"win_team", win}}));
     }
   }
+  if (map_phase == "live" && rphase == "live" && round_phase_ == "freezetime" && map_round >= 0)
+    out.round_went_live = map_round;
   if (rphase == "freezetime" || (rphase == "live" && round_phase_ == "over")) best_multi_this_round_ = 0;
   if (!rphase.empty()) round_phase_ = rphase;
   if (!bomb.empty() || rphase == "freezetime") bomb_ = bomb;
@@ -218,6 +252,7 @@ Tracker::Out Tracker::feed(const json& st, const std::string& token) {
   // The scoreboard and, at the end, the result.
   const int64_t ct = i_of(obj(map, "team_ct"), "score"), t = i_of(obj(map, "team_t"), "score");
   const std::string mode = s_of(map, "mode");
+  if (!mode.empty()) mode_ = mode;
   json s = stats_;
   s["map"] = map_name;
   s["map_name"] = map_display_name(map_name);

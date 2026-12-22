@@ -1,6 +1,7 @@
 #include "testing.h"
 #include "gl/config.h"
 #include "gl/cs2.h"
+#include "gl/match.h"
 #include "gl/packs.h"
 
 using namespace gl;
@@ -147,4 +148,35 @@ TEST("packs: CS2 joins settings saved before it existed") {
   CHECK(!packs::add_missing(c));
   CHECK(packs::find("cs2") != nullptr);
   CHECK(Config::defaults().games.size() == 2);
+}
+
+TEST("cs2: the round going live is the shared moment") {
+  cs2::Tracker tr;
+  tr.feed(state("warmup", 0, "live", 0, 0, 0, 0, 0, 0), "tok");
+  CHECK(tr.feed(state("live", 0, "freezetime", 0, 0, 0, 0, 0, 0), "tok").round_went_live == -1);
+  CHECK(tr.feed(state("live", 0, "live", 0, 0, 0, 0, 0, 0), "tok").round_went_live == 0);
+  CHECK(tr.feed(state("live", 0, "live", 0, 0, 0, 0, 0, 0), "tok").round_went_live == -1);
+  CHECK(tr.mode() == "competitive");
+}
+
+TEST("match: CS2 friends in one match are found and lined up by the shared moment") {
+  // You started recording 12 s before your friend, and your PC clock is 2.5 s fast.
+  cs2::Anchor me{"de_mirage", "premier", 0, 1'766'400'002'500, 75'000};
+  cs2::Anchor friend_{"de_mirage", "premier", 0, 1'766'400'000'000, 63'000};
+  const auto a = cs2::anchor_key(me), b = cs2::anchor_key(friend_);
+  auto back = cs2::parse_anchor_key(a);
+  CHECK(back && back->rec_ms == 75'000 && back->map == "de_mirage" && back->round == 0);
+  CHECK(same_match(a, b));
+  CHECK(shared_moment_offset(a, b) == 12'000);  // their 0:51 is your 1:03
+  cs2::Anchor other = friend_;
+  other.map = "de_inferno";
+  CHECK(!same_match(a, cs2::anchor_key(other)));
+  other = friend_;
+  other.unix_ms += 600'000;  // the next match on Mirage, ten minutes later
+  CHECK(!same_match(a, cs2::anchor_key(other)));
+  CHECK(!same_match(a, "lol-0123456789abcdef"));
+  CHECK(same_match("lol-1", "lol-1"));
+  CHECK(!shared_moment_offset("lol-1", "lol-1"));
+  CHECK(!cs2::parse_anchor_key("cs2|de_mirage|premier"));
+  CHECK(cs2::presence_key("de_mirage", "premier") == "cs2|de_mirage|premier");
 }

@@ -10,6 +10,7 @@ add_library(gl_common STATIC
   src/league.cpp
   src/cs2.cpp
   src/packs.cpp
+  src/match.cpp
   src/util.cpp
   src/audio_match.cpp
 )

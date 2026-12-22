@@ -27,6 +27,22 @@ std::vector<std::string> steam_libraries(const std::string& vdf_text);
 // Where CS2 keeps its cfg folder, inside one Steam library.
 std::string cfg_dir_in_library(const std::string& library);
 
+// Lining up friends' recordings of one match. CS2 has no match id, so we use a
+// moment everyone in the match sees at once: a round going live after the
+// buy time. The key records the map, mode, which round, when it happened on
+// this PC's clock (to find the same match) and where it is in the recording
+// (to line the videos up without trusting either PC's clock).
+struct Anchor {
+  std::string map, mode;
+  int round = 0;           // 0-based, as CS2 counts
+  int64_t unix_ms = 0;     // this PC's clock when the round went live
+  int64_t rec_ms = 0;      // recording time when the round went live
+};
+std::string anchor_key(const Anchor& a);         // "cs2|de_mirage|premier|r0|1766400000000|65000"
+std::optional<Anchor> parse_anchor_key(const std::string& key);
+// For presence ("who's in a match together"): map and mode only.
+std::string presence_key(const std::string& map, const std::string& mode);
+
 // "de_mirage" -> "Mirage", "cs_office" -> "Office", "ar_shoots" -> "Shoots".
 std::string map_display_name(const std::string& map);
 
@@ -40,6 +56,7 @@ class Tracker {
   struct Out {
     std::vector<Marker> markers;  // time_ms is left at 0: the caller stamps it
     bool stats_changed = false;
+    int round_went_live = -1;     // this state is the moment round N's buy time ended
   };
   // `state` is one POST body. Returns nothing for a body with the wrong token.
   Out feed(const nlohmann::json& state, const std::string& token = {});
@@ -49,6 +66,8 @@ class Tracker {
   bool seen_state() const { return seen_; }
   // The last state had a map loaded (warmup, live or the scoreboard), not the menus.
   bool on_map() const { return on_map_; }
+  const std::string& map() const { return map_; }
+  const std::string& mode() const { return mode_; }
 
  private:
   Marker make(const std::string& label, const std::string& weight, const nlohmann::json& detail);
@@ -58,6 +77,7 @@ class Tracker {
   int next_id_ = 0;
   std::string me_;
   std::string map_;
+  std::string mode_;
   std::string team_;
   bool have_totals_ = false;
   int64_t kills_ = 0, deaths_ = 0, assists_ = 0, mvps_ = 0;

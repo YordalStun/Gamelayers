@@ -86,6 +86,11 @@ void Cs2Adapter::start(ElapsedFn elapsed, MarkerFn on_marker, StatsFn on_stats) 
   token_ = cs2_token();
   tracker_ = cs2::Tracker{};
   on_map_ = was_on_map_ = false;
+  {
+    std::lock_guard lk(mu_);
+    match_key_.clear();
+    presence_key_.clear();
+  }
   left_map_ms_ = 0;
   last_state_ms_ = 0;
   stop_ = false;
@@ -101,6 +106,16 @@ bool Cs2Adapter::connected() const {
   // CS2 sends a heartbeat every 10 s even when nothing happens.
   const int64_t last = last_state_ms_;
   return last && steady_ms() - last < 25'000;
+}
+
+std::string Cs2Adapter::match_key() const {
+  std::lock_guard lk(mu_);
+  return match_key_;
+}
+
+std::string Cs2Adapter::presence_key() const {
+  std::lock_guard lk(mu_);
+  return presence_key_;
 }
 
 bool Cs2Adapter::match_over() const {
@@ -119,6 +134,17 @@ void Cs2Adapter::handle(const std::string& body, int64_t received_ms) {
   if (map) was_on_map_ = true;
   if (on_map_ && !map) left_map_ms_ = steady_ms();
   on_map_ = map;
+  {
+    std::lock_guard lk(mu_);
+    presence_key_ = map ? cs2::presence_key(tracker_.map(), tracker_.mode()) : std::string();
+    // The first round that goes live while we record is the moment friends'
+    // recordings are lined up on. Kept for the rest of the match.
+    if (out.round_went_live >= 0 && match_key_.empty() && received_ms > 0) {
+      cs2::Anchor a{tracker_.map(), tracker_.mode(), out.round_went_live, unix_ms() - (elapsed_() - received_ms), received_ms};
+      match_key_ = cs2::anchor_key(a);
+      log_info("cs2: match key {}", match_key_);
+    }
+  }
   // Game state arrives ~0.1-0.3 s after it happens (CS2 buffers and throttles).
   const int64_t at = std::max<int64_t>(0, received_ms - 250);
   for (auto& m : out.markers) {

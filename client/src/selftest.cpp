@@ -109,11 +109,11 @@ bool cs2_listener_works(std::string* why) {
   std::vector<Marker> got;
   ad.start([] { return int64_t{5000}; }, [&](const Marker& m) { std::lock_guard lk(mu); got.push_back(m); }, {});
   const std::string token = cs2_token();
-  auto post = [&](int kills, int hs) {
+  auto post = [&](int kills, int hs, const char* rphase = "live") {
     nlohmann::json st = {
         {"provider", {{"appid", 730}, {"steamid", "1"}}},
         {"map", {{"name", "de_mirage"}, {"phase", "live"}, {"round", 1}, {"mode", "competitive"}}},
-        {"round", {{"phase", "live"}}},
+        {"round", {{"phase", rphase}}},
         {"player", {{"steamid", "1"}, {"team", "CT"}, {"state", {{"round_kills", kills}, {"round_killhs", hs}}},
                     {"match_stats", {{"kills", kills}, {"deaths", 0}, {"assists", 0}, {"mvps", 0}, {"score", 0}}}}},
         {"auth", {{"token", token}}}};
@@ -135,7 +135,16 @@ bool cs2_listener_works(std::string* why) {
     { std::lock_guard lk(mu); if (!got.empty()) break; }
     Sleep(50);
   }
+  // The next round going live is the moment friends' recordings line up on.
+  post(1, 0, "freezetime");
+  post(1, 0, "live");
+  std::string key;
+  for (int i = 0; i < 20 && (key = ad.match_key()).empty(); ++i) Sleep(50);
   ad.stop();
+  if (key.rfind("cs2|de_mirage|competitive|r1|", 0) != 0 || !key.ends_with("|5000")) {
+    *why = "match key \"" + key + "\"";
+    return false;
+  }
   std::lock_guard lk(mu);
   if (got.size() != 1 || got[0].label != "Headshot") {
     *why = std::format("{} markers, first \"{}\"", got.size(), got.empty() ? "" : got[0].label);
@@ -253,7 +262,7 @@ int run_selftest() {
   {
     std::string why;
     const bool ok = cs2_listener_works(&why);
-    rep.check(ok, "CS2 game state turns into a headshot marker" + (ok ? std::string() : ": " + why));
+    rep.check(ok, "CS2 game state turns into a headshot marker and a match key" + (ok ? std::string() : ": " + why));
   }
   for (const char* e : {"h264_nvenc", "hevc_nvenc", "av1_nvenc", "h264_mf", "hevc_mf", "aac"})
     rep.check(avcodec_find_encoder_by_name(e) != nullptr, std::string("encoder built in: ") + e);

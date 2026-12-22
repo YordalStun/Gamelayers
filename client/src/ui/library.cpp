@@ -6,6 +6,7 @@
 #include <cmath>
 #include <format>
 #include <map>
+#include "gl/match.h"
 #include "gl/packs.h"
 #include "gl/log.h"
 #include "gl/util.h"
@@ -515,7 +516,7 @@ void LibraryWindow::click(float x, float y) {
         const auto& v = crew_.videos[h->arg];
         // In this match too? Watch it in sync with your own recording.
         for (auto& en : entries_)
-          if (!v.match_key.empty() && en.s.extra.value("match_key", "") == v.match_key) {
+          if (same_match(en.s.extra.value("match_key", ""), v.match_key)) {
             match_id_ = en.s.id;
             game_id_ = en.s.game_id;
             go(Page::Match);
@@ -914,13 +915,19 @@ std::vector<LibraryWindow::Angle> LibraryWindow::angles() const {
   if (key.empty() || !mine) return out;
   for (int i = 0; i < (int)crew_.videos.size(); ++i) {
     const auto& v = crew_.videos[i];
-    if (v.match_key != key || v.owner == crew_.me) continue;
-    const auto theirs = parse_utc_iso(v.start_utc);
-    if (!theirs) continue;
+    if (!same_match(key, v.match_key) || v.owner == crew_.me) continue;
     Angle a;
     a.video = i;
     a.name = w(v.owner) + (v.kind == "full" ? L" \u00b7 full" : L"");
-    a.offset_ms = *theirs - *mine + v.range_start_ms;
+    // CS2: lined up on a moment you both saw in the game, whatever your PC clocks say.
+    // League: by when each recording started.
+    if (auto shared = shared_moment_offset(key, v.match_key)) {
+      a.offset_ms = *shared + v.range_start_ms;
+    } else {
+      const auto theirs = parse_utc_iso(v.start_utc);
+      if (!theirs) continue;
+      a.offset_ms = *theirs - *mine + v.range_start_ms;
+    }
     std::error_code ec;
     const fs::path f = crew_cache_file(v.id);
     a.cached = fs::exists(f, ec) && (v.bytes <= 0 || (int64_t)fs::file_size(f, ec) == v.bytes);
@@ -1935,7 +1942,7 @@ void LibraryWindow::paint_crew() {
     tmp.id = v.session_id;
     tmp.started_utc = v.start_utc;
     bool shared = false;
-    for (auto& en : entries_) shared |= !v.match_key.empty() && en.s.extra.value("match_key", "") == v.match_key;
+    for (auto& en : entries_) shared |= same_match(en.s.extra.value("match_key", ""), v.match_key);
     const float tx = badge.right + 16;
     cv_.text(w(v.owner) + L" \u00b7 " + game_title(v.game_id), {tx, c.top + 12, c.right - 200, c.top + 36}, 15, kText, 1,
              DWRITE_FONT_WEIGHT_SEMI_BOLD);

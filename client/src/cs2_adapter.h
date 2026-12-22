@@ -21,6 +21,8 @@ class Cs2Adapter : public GameAdapter {
   bool records_per_match() const override { return true; }
   bool in_match() const override { return connected() && on_map_; }
   bool match_over() const override;
+  std::string match_key() const override;
+  std::string presence_key() const override;
 
  private:
   void run();
@@ -36,6 +38,8 @@ class Cs2Adapter : public GameAdapter {
   MarkerFn on_marker_;
   StatsFn on_stats_;
   cs2::Tracker tracker_;
+  mutable std::mutex mu_;
+  std::string match_key_, presence_key_;
 };
 
 struct Cs2Install {
