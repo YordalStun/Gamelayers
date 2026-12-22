@@ -235,8 +235,19 @@ The user picks the archive codec and quality in settings:
 - Start or stop recording, manual marker, open timeline.
 - Start with Windows (optional). App opens to the Library window, then a short splash of about 1 second.
 - Low-resource mode: lower frame rate or resolution when the PC is busy.
-- Minimal dark UI theme. Light theme later.
+- Minimal dark UI theme. Light theme later. Now part of 6.3 Themes.
 - Logo: **A4, a play button built from layers**. Mockup in `docs/mockups/brand.html`.
+
+### 6.3 Themes (to build)
+- [ ] New **Themes** page in Settings. The theme picker and the **animations on/off** switch both live there.
+- [ ] **Forest** is the default theme. The plain dark look stays as a second theme.
+- [ ] Each theme sets the page backgrounds, the page transitions, the splash and the in-game badge.
+- [ ] Forest transitions between all main pages, each one different. Drafts and list: `docs/mockups/forest/SCREENS.md`.
+- [ ] Settings pages all stay at the same spot in the forest: no camera move between them.
+- [ ] Forest splash. The current splash stays as the default for every other theme.
+- [ ] Forest in-game badge: same size, place and timing as the current one.
+- [ ] Animations off: pages change instantly on a still background.
+- [ ] Full-quality forest renders, only once the drafts are approved.
 
 ---
 

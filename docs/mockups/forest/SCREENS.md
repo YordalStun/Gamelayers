@@ -7,6 +7,7 @@ Based on the client at build 71 (`claude/hopeful-galileo-z2ffu9`). Nothing here 
 - Settings gets a **Themes** page.
 - **Forest** is the default theme.
 - The switch that turns animations off is on the same page.
+- The current splash stays as the default. Forest gets its own version of it, and of the in-game badge.
 
 ## Every screen change
 
@@ -27,6 +28,24 @@ Based on the client at build 71 (`claude/hopeful-galileo-z2ffu9`). Nothing here 
 | 9 | Match | Settings | Header button | Returns to the match |
 | 10 | Crew | Settings | Header button, or Set up Crew Clips | Returns to Crew |
 
+### Drafts (waiting for approval)
+
+Every page has its own spot in one forest (`spots.py`), and every change is hidden in a different way (`pages.py`).
+
+| Change | What hides it | In | Back |
+|---|---|---|---|
+| Library to Game | Walking in through leaves; the clicked game becomes the banner | 1.25 s | 0.85 s |
+| Game to Match | A cloud covers the sun, fireflies come out; the clicked match becomes the player | 1.35 s | 0.9 s |
+| Library to Crew | Three trees pass close by as evening falls | 1.5 s | 1.05 s |
+| Game to Crew | Mist | 1.6 s | Uses Library to Crew |
+| Match to Crew | Fireflies light the campfire | 1.6 s | Uses Library to Crew |
+| Crew to Match | The campfire burns the page away | 1.6 s | Uses Game to Match |
+| Game to Settings | Turning into the sun | 1.2 s | 0.9 s |
+| Match to Settings | Rising up out of the ferns | 1.45 s | 1.0 s |
+| Crew to Settings | A gust of leaves | 1.3 s | 1.0 s |
+
+The splash and badge drafts are in `extras.py`.
+
 ### Starting the app
 
 | # | From | To |
@@ -40,7 +59,7 @@ Based on the client at build 71 (`claude/hopeful-galileo-z2ffu9`). Nothing here 
 
 | # | Where | Change |
 |---|---|---|
-| 15 | Settings | Between its pages: Recording, Audio, Hotkeys & markers, Games, Storage, Crew Clips, About, and the new Themes |
+| 15 | Settings | No camera move: they all stay at the same spot. Between its pages: Recording, Audio, Hotkeys & markers, Games, Storage, Crew Clips, About, and the new Themes |
 | 16 | Settings | Advanced encoding opens and closes |
 | 17 | Match | Markers tab and Highlights & clips tab |
 | 18 | Match | Clip editor opens and closes |
