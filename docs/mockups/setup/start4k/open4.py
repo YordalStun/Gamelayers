@@ -28,7 +28,9 @@ _L=cam.LENS*16/9/(1280/768)
 def march(d,t): g=fx.march(d.astype(np.float32),p,r,U,f,_L,cam.SUN,fx.GOB,fx.SH,fx.SC['r'],fx.SC['U'],fx.SC['f'],fx.SC['p'],float(fx.SC['scale']),fx.NZ,t,48,60.,fx.JIT,.25); s=768/720; return cv2.GaussianBlur(g,(0,0),1.3*s)*.75+cv2.GaussianBlur(g,(0,0),3.5*s)*.25
 TINT=F3(.9,1.,.85)
 def leaves(n,t):      # the real leaves for this very frame, and how they take the light
-    e=fx.load(O+f'{LV}/{n:03d}.exr'); c=e['Combined']; m=e['Mist.Z']; AL=np.clip(c[...,3],0,1).astype(np.float32); m=np.where(AL>.02,m,1.).astype(np.float32); m=np.where(AL>.93,m,cv2.erode(m,np.ones((3,3),np.uint8))); on=AL>.02; d=np.where(on,np.clip(m,1e-4,1)**2*80,Dg).astype(np.float32); c=np.minimum(c[...,:3],12.).astype(np.float32); A3=AL[...,None]
+    e=fx.load(O+f'{LV}/{n:03d}.exr'); c=e['Combined'].astype(np.float32); m=e['Mist.Z']
+    if BIG: q_=cv2.GaussianBlur(np.minimum(c,12.),(0,0),.75); c=np.where((q_[...,3:]>.02)&(q_[...,3:]<.985),q_,c)      # smooth outlines, sharp insides
+    AL=np.clip(c[...,3],0,1).astype(np.float32); m=np.where(AL>.02,m,1.).astype(np.float32); m=np.where(AL>.93,m,cv2.erode(m,np.ones((3,3),np.uint8))); on=AL>.02; d=np.where(on,np.clip(m,1e-4,1)**2*80,Dg).astype(np.float32); c=np.minimum(c[...,:3],12.).astype(np.float32); A3=AL[...,None]
     Tl=np.exp(-d*KM)[...,None]; base=BASE0*(1-A3)+c*Tl; amb=AMB0*(1-A3)+AIR*(1-Tl)*A3; b=(soft(LUM0*(1-AL)+c.mean(-1),14)+.02)[...,None]; dl=np.where(on,d,1e6).astype(np.float32)
     if BIG: q=int(Q); dl=dl.reshape(768,q,1280,q).min((1,3))
     return AL,d,base,amb,np.clip(C0/b,0,2.5)*TINT,np.clip(c/np.maximum(A3,.05)/b,0,2.5)*TINT,march(np.where(dl<1e5,dl,.26),t)
@@ -49,7 +51,7 @@ def where(k,t):
     return x,y,zz,yaw,on
 def pos(x,y,zz): return p+(f+(x-640)/F1K*r+(384-y)/F1K*U)*zz
 def put(img,k,t,gain,AL,d):      # one layer, hidden by whatever tree or leaf is in front of it, with real camera blur
-    s0=where(k,t-.5/30); s1=where(k,t+.5/30); mv=Q*max(abs(s0[0]-s1[0]),abs(F1K*HS*(1/s0[2]-1/s1[2]))); n=1 if mv<=1.2*Q else int(np.clip(mv/6,5,47)); J=[]
+    s0=where(k,t-.5/30); s1=where(k,t+.5/30); mv=Q*max(abs(s0[0]-s1[0]),abs(F1K*HS*(1/s0[2]-1/s1[2]))); n=1 if mv<=1.2 else int(np.clip(mv/1.6,5,90)); J=[]
     for m in range(n):
         x,y,zz,yaw,on=where(k,t+((m+.5)/n-.5)*.5/30)
         if on<=0: continue
