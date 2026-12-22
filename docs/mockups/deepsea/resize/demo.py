@@ -26,7 +26,7 @@ def frame(i):
     t,z,T,w,h,a,b,n,back,k=info(i); ch=h-31; rig.size(w,ch)
     for p in(a,b): rig.WIDE[p]=lambda T,p=p:wide(p,T)
     o=rig.rest(a,T) if k<=0 else rig.rest(b,T) if k>=1 else rig.at(n,k,T,back)[0]; o=(np.clip(o,0,1)*255+.5).astype(np.uint8)
-    tb=np.empty((31,w,3),np.uint8); tb[:]=ui.TB[15,500]; tb[:,:400]=ui.TB[:,:400]; tb[:,-140:]=ui.TB[:,-140:]; o=np.vstack([tb,o]); g=np.linspace(0,1,1080)[:,None,None]; D=np.broadcast_to(np.array([46,38,32])*(1-g)+np.array([27,22,18])*g,(1080,1920,3)).astype(np.uint8).copy(); y=0 if h>=1080 else 50; x=(1920-w)//2; D[y:y+h,x:x+w]=o
+    tb=np.empty((31,w,3),np.uint8); tb[:]=ui.TB[15,500]; tb[:,:400]=ui.TB[:,:400]; tb[:,-140:]=ui.TB[:,-140:]; o=np.vstack([tb,o]); g=np.linspace(0,1,1080)[:,None,None]; D=np.broadcast_to(np.array([46,38,32])*(1-g)+np.array([27,22,18])*g,(1080,1920,3)).astype(np.uint8).copy(); y=0 if h>=1080 else 50; x=(1920-max(z[1][0],z[2][0]))//2; D[y:y+h,x:x+w]=o
     c=cv2.imread(f'rsz/cap/{Z.index(z)}.png',-1).astype(np.float32); m=c[...,3:]/255; y0=1080-c.shape[0]; D[y0:]=(D[y0:]*(1-m)+c[...,:3]*m).astype(np.uint8)
     if z[4] and z[3]-.2<t<z[4]+.3:      # the mouse holding the corner
         P=np.array([[-13,-13],[-3,-13],[-6.5,-9.5],[9.5,6.5],[13,3],[13,13],[3,13],[6.5,9.5],[-9.5,-6.5],[-13,-3]],np.float32)*1.15+[x+w,y+h]; q=(P*16).astype(np.int32); cv2.fillPoly(D,[q],(255,255,255),cv2.LINE_AA,4); cv2.polylines(D,[q],True,(20,20,20),1,cv2.LINE_AA,4)

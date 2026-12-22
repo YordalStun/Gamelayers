@@ -1,4 +1,4 @@
-# Deep Sea theme pack (second drafts, not approved)
+# Deep Sea theme pack (second drafts, full-quality render running)
 
 The second theme pack. Every page is a place under water, each deeper than the last. It uses the same rules as Forest: the in-game badge keeps its size and place, sound plays only while the window is in use, and never in a game.
 
@@ -43,6 +43,7 @@ The first drafts looked too much like a cartoon, and the sound had a crackle and
 4. `ui.py` lays the real client screens on top. `screens.py`, `moves.py` and `extras_sea.py` make the clips. `sound.py` makes the sound.
 5. `all.sh` runs step 4, `mux.sh` joins picture and sound. `review/index.html` is the approval page.
 6. `resize/` draws the page changes at other window sizes and checks them for jumps.
+7. `hqs.sh` renders the full-quality stills at 2560 x 1440 and `hql.sh` turns them into moving water at 30 pictures a second. Both can be stopped and started. Run `HQ=1 python waves.py` first.
 
 `extras_sea.py` and `sound.py` reuse files from `../forest`.
 

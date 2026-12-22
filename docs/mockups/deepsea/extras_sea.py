@@ -32,6 +32,8 @@ def woods(t,w,h):       # the reef, drifting slowly closer
 X.woods=woods
 CU={k:[png(p) for p in sorted(glob.glob(f'{SEA}/sp2/cut/{k}*.png'))] for k in('stag','fan','tubes','anem','blade','brain','table')}
 for k in CU: CU[k]=[a[max(0,np.where(a[...,3].max(1)>.05)[0][0]-2):int(np.where(a[...,3].max(1)>.05)[0][-1])+1] for a in CU[k]]
+def rich(a): c=a[...,:3]; g=c.mean(-1,keepdims=True); a[...,:3]=np.clip((g+(c-g)*1.75)*np.array([1.0,1.12,1.30],np.float32)*1.12,0,None).clip(0,a[...,3:]); return a      # brighter, so it still reads at badge size
+CU={k:[rich(a) for a in v] for k,v in CU.items()}
 # what grows where: distance round the edge, lean, height, kind, which; behind the pill, then in front
 BK=[(PER-22,-1.45,30,'fan',0),(PER-10,-1.10,36,'stag',0),(4,-.72,30,'stag',1),(15,-.40,23,'tubes',0),(PER/2+20,1.45,30,'tubes',1),(PER/2+8,1.10,37,'stag',2),(PER/2-6,.74,33,'fan',1),(PER/2-18,.42,22,'stag',3)]
 g_=np.random.default_rng(3); FR=[]

@@ -34,7 +34,7 @@ def smoke(x,D,a,q,t):      # what pours out of a deep vent: dark, billowing, lit
     h,w=D.shape; p,r,U,f,L=A.view(q,w,h); jj,ii=np.mgrid[0:h,0:w].astype(np.float32)
     for n,(X,Y,Z,H) in enumerate(TOP[[3,2,1,0]]):
         d=np.array([X,Y,Z])-p; z=d@f; cx=w/2+d@r/z*L; cy=h/2-d@U/z*L; u=L/z; v=(cy-jj)/u; hh=1.5+H; v1=np.clip(v/hh,0,1); sw=.10*np.sin(v*2.2-2*np.pi*t/LP*2+n)*v1+.22*v1*v1; W_=.055+.21*v1**.8; e=(ii-cx)/u-sw; s=round(LP*.34)*256/LP*t; e=e+.10*v1**.6*smp(N1,ii/u*190+n*60,jj/u*190+s)
-        n1=smp(N2,ii/u*150+n*90,jj/u*150+s); n2=smp(N2,ii/u*330+n*40,jj/u*330+s*2); b=np.clip(1-np.abs(e)/W_,0,1); b=np.where(v>-.02,b,0)*np.clip(1.30+.26*n1+.26*n2,.25,2.4)*(1-v1)**.8; al=np.clip(1-np.exp(-b*4.2),0,.96)*(D>z-.25); al=cv2.GaussianBlur(al.astype(np.float32),(0,0),.9*h/720)[...,None]
+        n1=smp(N2,ii/u*150+n*90,jj/u*150+s); n2=smp(N2,ii/u*330+n*40,jj/u*330+s*2); b=np.clip(1-np.abs(e)/W_,0,1); b=b*np.clip((v+.03)/.10,0,1)*np.clip(1.30+.26*n1+.26*n2,.25,2.4)*(1-v1)**.8; al=np.clip(1-np.exp(-b*4.2),0,.96)*(D>z-.25); al=cv2.GaussianBlur(al.astype(np.float32),(0,0),.9*h/720)[...,None]
         lit=np.clip(.45+.32*(smp(N2,ii/u*150+n*90-3,jj/u*150+s-3)-n1)+.20*n2-.35*np.clip((e)/W_,-1,1),0,1.4)      # light from the right picks out the billows
         g=np.exp(-np.maximum(v,0)*4.2)*np.clip(.6+.4*n1,0,2); c=np.stack([.030*lit+.42*g,.031*lit+.085*g,.033*lit+.012*g],-1)*np.exp(-v1*.6)[...,None]; x=x*(1-al)+np.maximum(c,.0008)*al
     return x

@@ -18,7 +18,7 @@ W=dict(lib=dict(k=(.135,.050,.040),lo=(.004,.058,.105),mid=(.011,.138,.220),hi=(
  set=dict(k=(.120,.044,.034),lo=(.002,.036,.078),mid=(.006,.100,.190),hi=(.030,.265,.40),net=1.,ray=.55,top=9.5,ex=1.30,sun=.8,spec=1.))
 _L={}
 def tables():
-    if not _L: _L.update(near=np.load('w_near.npy',mmap_mode='r'),deep=np.load('w_deep.npy',mmap_mode='r'),slope=np.load('w_slope.npy',mmap_mode='r'))
+    if not _L: _L.update(near=np.load(waves.PRE+'near.npy',mmap_mode='r'),deep=np.load(waves.PRE+'deep.npy',mmap_mode='r'),slope=np.load(waves.PRE+'slope.npy',mmap_mode='r'))
     return _L
 _F={}
 def lightmaps(t):
@@ -90,9 +90,9 @@ def water(k,e,q,t,LP=8.,glow=1.,extra=None):   # linear light, RGB
 def fb(a,s):      # wide soft blur, done small
     k=max(1,int(s/3)); h,w=a.shape[:2]
     return cv2.resize(cv2.GaussianBlur(cv2.resize(a,(max(1,w//k),max(1,h//k)),interpolation=cv2.INTER_AREA),(0,0),s/k),(w,h),interpolation=cv2.INTER_LINEAR)
-GR=np.random.default_rng(8).normal(size=(7,1100,1950)).astype(np.float32)
+GR=np.random.default_rng(8).normal(size=(7,1100,1950)).astype(np.float32) if not os.environ.get("HQ") else np.random.default_rng(8).normal(size=(4,1440,2560)).astype(np.float32)
 def grade(x,ex=1.1):
-    h,w=x.shape[:2]; s=h/720; x=x*ex; b=np.clip(x-.7,0,6); x=x+sum(fb(b.astype(np.float32),q*s)*k for q,k in((6,.25),(22,.18),(64,.14))); y=aces(x*.85); l=y.mean(-1,keepdims=True); y=l+(y-l)*1.02; yy,xx=np.mgrid[0:h,0:w]; return np.clip(y*(1-.28*np.clip(((xx/w-.5)**2+(yy/h-.5)**2)*1.9,0,1))[...,None],0,1)**(1/2.2)+GR[(int(abs(float(x[h//2,w//2,1]))*1e6))%7][:h,:w,None]*.0065
+    h,w=x.shape[:2]; s=h/720; x=x*ex; b=np.clip(x-.7,0,6); x=x+sum(fb(b.astype(np.float32),q*s)*k for q,k in((6,.25),(22,.18),(64,.14))); y=aces(x*.85); l=y.mean(-1,keepdims=True); y=l+(y-l)*1.02; yy,xx=np.mgrid[0:h,0:w]; return np.clip(y*(1-.28*np.clip(((xx/w-.5)**2+(yy/h-.5)**2)*1.9,0,1))[...,None],0,1)**(1/2.2)+GR[(int(abs(float(x[h//2,w//2,1]))*1e6))%len(GR)][:h,:w,None]*.0065
 if __name__=='__main__':
     import sys; R=[]
     for k in (sys.argv[2:] or 'lib game match crew set'.split()):

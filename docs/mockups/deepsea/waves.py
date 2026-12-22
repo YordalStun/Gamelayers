@@ -1,6 +1,7 @@
 # Real wave light: a 16 m square of sea that repeats, moving, period 10 s.  Light is bent through it and lands where it really would.
 import numpy as np,cv2,numba as nb,math,os,sys
-TILE=16.; N=768; M=384; FR=150; LP=10.; SUN=np.array([-.22,.40,.89]); SUN/=np.linalg.norm(SUN)
+PRE='w2_' if __import__('os').environ.get('HQ') else 'w_'      # HQ: 30 a second
+TILE=16.; N=768; M=384; FR=300 if __import__('os').environ.get('HQ') else 150; LP=10.; SUN=np.array([-.22,.40,.89]); SUN/=np.linalg.norm(SUN)
 def field(seed=4,rough=1.):
     g=np.random.default_rng(seed); K=[]
     while len(K)<150:
@@ -28,4 +29,4 @@ if __name__=='__main__':
     if len(sys.argv)>1: a,b,s=job(20); cv2.imwrite('t/cau.png',np.hstack([(np.clip(q.astype(np.float32)*.28,0,1)**(1/2.2)*255) for q in(a,b)])); print(a.max(),a.astype(float).std(),b.astype(float).std(),s.astype(float).std())
     else:
         with get_context('spawn').Pool(4) as p: R=p.map(job,range(FR),chunksize=5)
-        np.save('w_near.npy',np.stack([r[0] for r in R])); np.save('w_deep.npy',np.stack([r[1] for r in R])); np.save('w_slope.npy',np.stack([r[2] for r in R])); print('saved')
+        np.save(PRE+'near.npy',np.stack([r[0] for r in R])); np.save(PRE+'deep.npy',np.stack([r[1] for r in R])); np.save(PRE+'slope.npy',np.stack([r[2] for r in R])); print('saved')

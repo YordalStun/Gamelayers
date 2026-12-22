@@ -15,7 +15,7 @@ def uip(k):
     return _u[n]
 def fo(k,T):
     a=WIDE[k](T); s=max(ui.W/a.shape[1],ui.H/a.shape[0]); return cv2.warpAffine(a,np.array([[s,0,(ui.W-s*a.shape[1])/2],[0,s,(ui.H-s*a.shape[0])/2]],np.float32),(ui.W,ui.H),flags=cv2.INTER_LINEAR,borderMode=cv2.BORDER_REPLICATE)
-def page(k,o): a=uip(k); r=ui.back(k,o); r=r*(1-a[...,3:])+a[...,:3]; r[:76]=o[:76]; return r
+def page(k,o): a=uip(k); b=ui.back(k,o); r=b*(1-a[...,3:])+a[...,:3]; r[:77]=b[:77]; return r
 def head(o,h): a=uip('set' if h else 'lib')[:76]; b=cv2.GaussianBlur(o[:96],(0,0),6)[:76]; o[:76]=b*(1-a[...,3:])+a[...,:3]; return o
 moves.fo=fo; ui.page=page; ui.head=head
 def at(n,k,T,back=False):       # one moment of a page change; k 0..1

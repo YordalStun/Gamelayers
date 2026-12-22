@@ -275,7 +275,7 @@ The user picks the archive codec and quality in settings:
   - Test at the minimum size, 1080p, ultrawide, a tall narrow window, and 125% and 150% Windows scaling.
 - [ ] Full-quality forest renders. Drafts are approved; start only when told to.
 
-### 6.4 Second theme pack: Deep Sea (second drafts made, not approved)
+### 6.4 Second theme pack: Deep Sea (go-ahead given, full-quality render running)
 - Each page sits deeper underwater, and moving between pages means diving or rising.
 - Library: sunlit shallows. Game: a coral reef. Match: a dark, quiet shipwreck. Crew: friends around black smoker vents. Settings: a kelp forest.
 - It must look real, not like a cartoon: real species, real light through the water.
@@ -285,7 +285,8 @@ The user picks the archive codec and quality in settings:
 - The app's purple-black panels become deep navy in this theme.
 - Drafts, scripts and sources: `docs/mockups/deepsea/README.md`.
 - Approval page: https://claude.ai/artifact/KMJjtSWiXknN9KmKjSHz53 (private to the owner).
-- Next step: approval, draft by draft. No full-quality render until then.
+- [ ] Full-quality render: go-ahead given on 22 December 2026. Backgrounds and moving water first, then the final videos.
+- [ ] Forest and Deep Sea final videos go on their approval pages.
 
 ---
 
