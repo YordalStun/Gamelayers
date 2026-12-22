@@ -26,9 +26,9 @@ if k=='plate':      # plate <w> <spp> name=x,y,z,yaw,pitch:dusk:fire ...
         if 'x' in sys.argv[2:3]: pass
 else:               # move <w> <spp> <name> <frames> <part>/<parts>
     import os,path
-    m,N=sys.argv[4],int(sys.argv[5]); i0,st=map(int,sys.argv[6].split('/')); s.render.use_motion_blur=True; s.render.motion_blur_shutter=.45; c.rotation_mode='QUATERNION'
+    m,N=sys.argv[4],int(sys.argv[5]); i0,st,i1,dr=int(sys.argv[6]),1,int(sys.argv[7]),sys.argv[8]; s.render.use_motion_blur=True; s.render.motion_blur_shutter=.5; c.rotation_mode='QUATERNION'
     for i in range(-1,N+2): setcam(spots.move(m,float(path.ease(i/N)))); c.keyframe_insert('location',frame=i+1); c.keyframe_insert('rotation_quaternion',frame=i+1)
-    os.makedirs('mv/'+m,exist_ok=True)
-    for i in range(i0,N+1,st):
-        o=f'mv/{m}/{i:03d}.exr'
+    os.makedirs(dr+'/'+m,exist_ok=True)
+    for i in range(i0,i1+1,st):
+        o=f'{dr}/{m}/{i:03d}.exr'
         if not os.path.exists(o): light(spots.dusk(m,float(path.ease(i/N)))); s.frame_set(i+1); go(o)

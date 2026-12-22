@@ -46,6 +46,8 @@ Every page has its own spot in one forest (`spots.py`), and every change is hidd
 
 The splash and badge drafts are in `extras.py`.
 
+To make them again: `build3.py`, `render2.py plate 760 12 ...` for the still pictures, `render2.py move 600 8 <move> 24 0 24 mv` for each camera move (and `lib_crew 96 16 84 mv2` for the fast part), `pages.py run <name> 0/1`, then `clip.sh <name>`. The approval page is `review/index.html`.
+
 ### Starting the app
 
 | # | From | To |

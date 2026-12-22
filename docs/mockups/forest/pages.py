@@ -63,8 +63,17 @@ def place(n,T,dq=(0,0,0,0,0),fog=0.,fire=1.,light=None,fl=None,lean=0.):
     e=shift(ex(PL[n]),spots.P[n],q); l=1 if light is None else light; return lit(e,q,T,1.,1.,fog)
 def rest(n,T): o=place(n,T); return night(o,1.) if n=='match' else o     # forest as it sits behind a page
 MOV={}
-def move(k,u,T):     # rendered camera move, any point along it
-    N=24; f=u*N; i=int(round(np.clip(f,0,N))); a,b=[float(path.ease(v/N)) for v in(i,f)]; e=ex(f'mv/{k}/{i:03d}.exr'); q0,q1=spots.move(k,a),spots.move(k,b); return shift(e,q0,q1),q1,b
+def fit(e,h,w): return e if e['Combined'].shape[:2]==(h,w) else {k:cv2.resize(e[k],(w,h),interpolation=cv2.INTER_LINEAR) for k in('Combined','Mist.Z')}
+def move(k,u,T):     # rendered camera move, any point along it; eases into the page's own still picture at both ends
+    c=[]
+    for d,N in((f'mv/{k}',24),(f'mv2/{k}',96)):
+        if d not in HV: HV[d]=[int(f[:3]) for f in os.listdir(d)] if os.path.isdir(d) else []
+        if HV[d]: i=min(HV[d],key=lambda i:abs(i/N-u)); c.append((abs(i/N-u),f'{d}/{i:03d}.exr',i/N))
+    _,f,v=min(c); a,b=float(path.ease(v)),float(path.ease(u)); q0,q1=spots.move(k,a),spots.move(k,b); e=shift(ex(f),q0,q1); A,B=k.split('_')
+    for n,w in((A,1-ss(b,.0,.10)),(B,ss(b,.90,1.))):
+        if w>0: pl=shift(crewE(flick(T)) if n=='crew' else ex(PL[n]),spots.P[n],q1); h,x=pl['Combined'].shape[:2]; e=fit(e,h,x); e={g:e[g][...,:4]*(1-w)+pl[g][...,:4]*w if e[g].ndim==3 else e[g]*(1-w)+pl[g]*w for g in('Combined','Mist.Z')}
+    return e,q1,b
+HV={}
 # ---------- pages ----------
 def back(n,fo): return scrim(fo,1.) if n=='set' else calm(fo,.55) if n in('match','crew') else calm(fo,1.)
 def page(n,fo,dx=0,dy=0,s=1.,cx=W/2,cy=H/2,al=1.,dim=True):   # returns the page over the forest, whole frame
@@ -76,10 +85,12 @@ def page(n,fo,dx=0,dy=0,s=1.,cx=W/2,cy=H/2,al=1.,dim=True):   # returns the page
 def over(o,pg,m): m=m[...,None] if np.ndim(m)==2 else m; r=o*(1-m)+pg*m; r[:HD]=o[:HD]; return r
 def head(o,k):
     n='set' if k else 'lib'; a=AL[n][:HD,:,None]; b=cv2.GaussianBlur(o[:HD+20],(0,0),6)[:HD]*.62; o[:HD]=b*(1-a)+UI[n][:HD]*a; return o
-def still(n,T): return head(page(n,rest(n,T)),n=='set')
+def still(n,T): fo=rest(n,T); return head(over(fo,page(n,fo),np.ones((H,W),np.float32)),n=='set')
 def crop(n,r): x0,y0,x1,y1=r; return UI[n][y0:y1,x0:x1]
+def cover(I,w,h,ay):      # fill the box without squashing; crop what doesn't fit
+    s=max(w/I.shape[1],h/I.shape[0]); return cv2.warpAffine(I,np.array([[s,0,0],[0,s,(h-I.shape[0]*s)*ay]],np.float32),(w,h),flags=cv2.INTER_AREA,borderMode=cv2.BORDER_REPLICATE)
 def card(o,a,ra,b,rb,k,al=1.,rad=14):     # the thing you clicked grows into the thing it opens
-    r=[ra[i]+(rb[i]-ra[i])*ease(k) for i in range(4)]; w,h=max(2,int(r[2]-r[0])),max(2,int(r[3]-r[1])); A=cv2.resize(crop(a,ra),(w,h),interpolation=cv2.INTER_AREA); B=cv2.resize(crop(b,rb),(w,h),interpolation=cv2.INTER_AREA); m=ss(k,.35,.8); I=A*(1-m)+B*m
+    r=[ra[i]+(rb[i]-ra[i])*ease(k) for i in range(4)]; w,h=max(2,int(r[2]-r[0])),max(2,int(r[3]-r[1])); A=cover(crop(a,ra),w,h,1.); B=cover(crop(b,rb),w,h,0.); m=ss(k,.46,.66); I=A*(1-m)+B*m
     M=np.array([[1,0,r[0]],[0,1,r[1]]],np.float32); im=cv2.warpAffine(I,M,(W,H)); d=np.maximum(np.maximum(r[0]+rad-xx,xx-(r[2]-rad)),0)**2+np.maximum(np.maximum(r[1]+rad-yy,yy-(r[3]-rad)),0)**2; mk=(1-ss(np.sqrt(d),rad-1,rad+.6))*al; sh=cv2.GaussianBlur(mk,(0,0),16); o=over(o*(1-.35*sh[...,None]*math.sin(math.pi*np.clip(k,0,1))),im,mk); return o
 G2=np.random.default_rng(8)
 # 2 Library > Game: walk in. The game you clicked flies up into its banner while you push through the leaves.
@@ -123,16 +134,16 @@ def post(i,q):
     if z[8]<.12: return np.full(H,9e3),0.                       # already behind the camera (gone off to the right)
     z=np.maximum(z,.12); sx=W/2+(Q@rr)/z*L0; sy=H/2-(Q@U)/z*L0; k=np.argsort(sy); return np.interp(np.arange(H),sy[k],sx[k]),r/float(z[14])*L0
 def lib_crew(p,T):
-    e,q,u=move('lib_crew',p,T); fk=flick(T); l=1-.93*u; fo=lit(e,q,T,l,1-.75*u); fo=sparks(flames(fo,q,T,ss(u,.15,.6)),q,T,ss(u,.3,.8)); o=fo
+    e,q,u=move('lib_crew',p,T); fk=flick(T); l=1-.93*u; fo=lit(e,q,T,l,1-.75*u); z=cv2.resize(zof(e).astype(np.float32),(W,H)); near=1-ss(z,1.9,2.3); fo=over(sparks(flames(fo,q,T,ss(u,.15,.6)),q,T,ss(u,.3,.8)),fo,near); o=fo
     if p<=0: return still('lib',T)
     if p>=1: return still('crew',T)
-    c0,r0=post(0,q); c2,r2=post(2,q); z=cv2.resize(zof(e).astype(np.float32),(W,H)); near=1-ss(z,1.5,2.0)
+    c0,r0=post(0,q); c2,r2=post(2,q)
     m=ss(xx,c0[:,None]-8,c0[:,None]+8)*(1-near)*(1-ss(p,.50,.60)); o=over(o,page('lib',fo),m) if m.max()>0 else o
     m=(1-ss(xx,c2[:,None]-8,c2[:,None]+8))*(1-near*(c2[:,None]<W+900)); m=m*(ss(p,.42,.5) if c2.mean()<W+900 else 1); o=over(o,page('crew',fo),m); return head(o,0)
 # 5 Game > Crew: mist rolls in from deep in the trees, swallows everything, and thins to a fire glowing in it.
 def fogsheet(t,s=1.): return .5+.23*smp(N3,xx*.20*s-t*46,yy*.30*s+t*5)+.10*smp(N1,xx*.33*s-t*85,yy*.45*s)+.018*smp(N2,xx*.5*s-t*120,yy*.6*s)
 def game_crew(p,T):
-    k=ss(p,.0,.5); g=ss(p,.46,.60); f1=.004+1.6*k**2.6; f2=.9*(1-ss(p,.5,1.))**2.2; fo=0
+    k=ss(p,.0,.5); g=ss(p,.46,.60); f1=1.6*k**2.6; f2=.9*(1-ss(p,.5,1.))**2.2; fo=0
     if g<1: fo=place('game',T,(0,.35*ease(p),0,0,0),fog=f1 if p>0 else 0)
     if g>0: b=place('crew',T,(0,-.40*(1-ease(p)),0,2.0*(1-ease(p)),0),fog=f2); fo=b if g>=1 else fo*(1-g)+b*g
     o=fo; F=fogsheet(p*1.5); fr=1.45-2.3*ss(p,.02,.52)
@@ -174,29 +185,30 @@ def streak(o,x0,y0,k):     # light pulled out in rays from the sun
     for s in(1.04,1.08,1.17,1.36): b=(b+cv2.warpAffine(b,M(s),(W//3,H//3),borderMode=cv2.BORDER_REPLICATE)*.98)/1.85
     return o+cv2.resize(b,(W,H),interpolation=cv2.INTER_CUBIC)*k
 def game_set(p,T):
-    k=math.exp(-((p-.47)/.20)**2); g=p>=.47; sx=W*(1.05-1.0*p) ; sy=H*.16
-    if not g: s=ss(p,0,.47)**1.6; fo=place('game',T,(.25*s,0,0,18*s,2*s))
-    else: s=(1-ss(p,.47,1.))**1.7; fo=place('set',T,(-.30*s,0,0,-17*s,2*s))
+    k=math.exp(-((p-.47)/.20)**2); g=ss(p,.38,.56); sx=W*(1.05-1.0*p) ; sy=H*.16
+    fo=0
+    if g<1: s=ss(p,0,.56)**1.6; fo=place('game',T,(.25*s,0,0,18*s,2*s))
+    if g>0: s=(1-ss(p,.38,1.))**1.7; b=place('set',T,(-.30*s,0,0,-17*s,2*s)); fo=b if g>=1 else fo*(1-g)+b*g
     o=fo; pa,pb=1-ss(p,.10,.36),ss(p,.60,.92)
     if pa>0: o=over(o,page('game',fo,dx=-520*ss(p,0,.47)**1.6),pa*np.ones((H,W),np.float32))
     if pb>0: o=over(o,page('set',fo,dx=190*(1-ss(p,.5,1))**2),pb*np.ones((H,W),np.float32))
     v=int(120*4*abs(ss(p+.012,0,1)-ss(p-.012,0,1))*k)|1; o=cv2.blur(o,(v,1)) if v>3 else o
     if k>.01:
-        o=streak(o,sx,sy,.42*k); r=np.sqrt((xx-sx)**2+((yy-sy)*1.1)**2); w=(np.exp(-(r/(110+330*k))**2)*.74*k+k**3*.24)[...,None]; o=1-(1-np.clip(o,0,1))*(1-np.clip(w*np.array([.60,.86,1.]),0,1))
+        o=streak(o,sx,sy,.42*k); r=np.sqrt((xx-sx)**2+((yy-sy)*1.1)**2); w=(np.exp(-(r/(110+330*k))**2)*.62*k+k**3*.19)[...,None]; o=1-(1-np.clip(o,0,1))*(1-np.clip(w*np.array([.60,.86,1.]),0,1))
     return head(o,p>.47)
 # 9 Match > Settings: rise up out of the ferns. The Match page sinks into the undergrowth, daylight comes back.
 def match_set(p,T):
-    e,q,u=move('match_set',p,T); a=lit(e,q,T); fo=night(a,1-ss(p,.12,.72)); o=fo; z=cv2.resize(zof(e).astype(np.float32),(W,H)); near=cv2.GaussianBlur(1-ss(z,.75,1.15),(0,0),1.)*ss(p,.0,.12)*(1-ss(p,.88,1.)); w=np.ones((H,W),np.float32)
+    e,q,u=move('match_set',p,T); a=lit(e,q,T); fo=night(a,1-ss(p,.12,.72)); o=fo; z=cv2.resize(zof(e).astype(np.float32),(W,H)); near=1-ss(z,.85+.5*p,1.25+.6*p); near=cv2.GaussianBlur(cv2.medianBlur((near*255).astype(np.uint8),13).astype(np.float32)/255,(0,0),1.3)*ss(p,.0,.12)*(1-ss(p,.88,1.)); w=np.ones((H,W),np.float32)
     if p<=0: return still('match',T)
     if p>=1: return still('set',T)
     dy=960*ease(min(1,p*1.12)); m=page('match',fo,dy=dy) if dy<H else None
     top=HD+dy
     if m is not None: o=over(o,m,ss(yy,top-34,top)*(1-near))
-    d2=-820*(1-ease(np.clip((p-.16)/.84,0,1))); bot=H+d2; o=over(o,page('set',fo,dy=d2),(1-ss(yy,bot-60,bot))*(1-near*(1-ss(p,.7,.95)))*ss(p,.2,.4)); return head(o,p>.5)
+    d2=-820*(1-ease(np.clip((p-.16)/.84,0,1))); bot=H+d2+70*ss(p,.75,.97); o=over(o,page('set',fo,dy=d2),(1-ss(yy,bot-60,bot))*(1-near*(1-ss(p,.7,.95)))*ss(p,.2,.4)); return head(o,p>.5)
 # 10 Crew > Settings: a gust. A wall of leaves crosses the window, pulls the flames over, and leaves Settings behind it.
 GU=[(G2.normal(0,.16),G2.uniform(-.05,1.08),G2.uniform(70,270)*(1.0 if G2.random()<.8 else 1.7),G2.integers(0,95),G2.uniform(-3,3),bool(G2.random()<.5),G2.uniform(0,6.28),G2.uniform(.55,1.1)) for _ in range(120)]; GU.sort(key=lambda a:a[2])
 def crew_set(p,T):
-    F=.05*np.sin(yy/H*7+1)+.03*np.sin(yy/H*17+p*9); fr=-.42+1.84*ss(p*.94+.03,0,1); m=1-ss(xx/W+F,fr-.10,fr+.10); fo=0
+    F=.05*np.sin(yy/H*7+1)+.03*np.sin(yy/H*17+p*9); fr=-.42+2.06*ss(p*.94+.03,0,1); m=1-ss(xx/W+F,fr-.10,fr+.10); fo=0
     if m.min()<1: a=place('crew',T,(0,0,0,-1.5*ease(p),0),lean=.55*ss(p,.02,.3)); o1=over(a,page('crew',a),1.) if False else over(a,page('crew',a),np.ones((H,W),np.float32))
     if m.max()>0: b=place('set',T,(-.12*(1-ease(p)),0,0,-1.5*(1-ease(p)),0)); o2=over(b,page('set',b),np.ones((H,W),np.float32))
     M=m[...,None]; o=o1 if m.max()<=0 else o2 if m.min()>=1 else o1*(1-M)+o2*M; L=np.zeros((H,W,4),np.float32)
@@ -234,4 +246,7 @@ if __name__=='__main__':
         c=int(sys.argv[3]); R+=[R[0]*0]*(-len(R)%c); cv2.imwrite(sys.argv[2],np.vstack([np.hstack(R[i:i+c]) for i in range(0,len(R),c)]))
     else:
         n=sys.argv[2]; a,s=map(int,sys.argv[3].split('/')); os.makedirs(f'pg/{n}',exist_ok=True); N=total(n); lo,hi=N*a//s,N*(a+1)//s
-        for i in range(lo,hi): cv2.imwrite(f'pg/{n}/{i:04d}.jpg',frame(n,i),[1,96])
+        kind=[k for k,d in seq(n) for _ in range(int(round(d*F)))]
+        for i in range(lo,hi):
+          if os.environ.get('HOLDS') and kind[i] in 'fr': continue
+          cv2.imwrite(f'pg/{n}/{i:04d}.jpg',frame(n,i),[1,96])
