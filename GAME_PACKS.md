@@ -201,7 +201,7 @@ Storing the pack and rule lets a bad rule be found and removed later.
 
 ## 8. Testing a pack
 
-Each pack ships with at least one test clip and an expected-marker file:
+Each pack ships with **at least 5 test clips**, each with an expected-marker file:
 
 ```json
 {
@@ -211,11 +211,11 @@ Each pack ships with at least one test clip and an expected-marker file:
     { "rule": "ace", "time_ms": 12340, "tolerance_ms": 500 },
     { "rule": "headshot", "time_ms": 45010, "tolerance_ms": 500 }
   ],
-  "max_false_positives": 0
+  "max_false_positives": 1
 }
 ```
 
-- A pack passes when every expected marker is found within its tolerance, and no more than `max_false_positives` extra markers are produced.
+- A pack passes when, across all its clips, at least **95%** of expected markers are found within their tolerance, and no clip produces more than `max_false_positives` (default **1**) extra markers.
 - Tests run on the Linux build machine under Wine for the logic, and on a Windows machine for real-clip matching.
 - A pack is not published until its tests pass.
 

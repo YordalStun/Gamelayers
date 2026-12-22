@@ -1,0 +1,289 @@
+#include "testing.h"
+#include <filesystem>
+#include "gl/config.h"
+#include "gl/games.h"
+#include "gl/highlights.h"
+#include "gl/json_safe.h"
+#include "gl/schedule.h"
+#include "gl/session.h"
+#include "gl/storage_policy.h"
+#include "gl/util.h"
+#include "gl/version.h"
+
+using namespace gl;
+using nlohmann::json;
+
+TEST("version: build stamp is present and serialises") {
+  auto b = this_build();
+  CHECK(!b.version.empty());
+  CHECK(b.build >= 0);
+  auto j = build_to_json(b);
+  auto back = build_from_json(j);
+  CHECK(back.has_value());
+  CHECK_EQ(back->build, b.build);
+  CHECK_EQ(back->version, b.version);
+  CHECK(version_full().find(std::to_string(b.build)) != std::string::npos);
+}
+
+TEST("version: compare builds") {
+  CHECK(compare_builds(57, 57) == BuildMatch::Same);
+  CHECK(compare_builds(55, 57) == BuildMatch::ClientOlder);
+  CHECK(compare_builds(58, 57) == BuildMatch::ClientNewer);
+  CHECK(!build_from_json(json{{"version", "0.1.0"}}).has_value());
+  CHECK(describe_match(BuildMatch::ClientOlder, 55, 57).find("Update the app") != std::string::npos);
+}
+
+TEST("util: iso time round trip") {
+  int64_t t = 1797740984000;
+  auto s = utc_iso(t);
+  auto back = parse_utc_iso(s);
+  CHECK(back.has_value());
+  CHECK_EQ(*back, t);
+  CHECK(!parse_utc_iso("nope").has_value());
+  CHECK_EQ(format_duration(2530000), std::string("42:10"));
+  CHECK_EQ(format_duration(3723000), std::string("1:02:03"));
+  CHECK_EQ(format_bytes(3328599654ull), std::string("3.1 GB"));
+}
+
+TEST("util: atomic write and read") {
+  auto dir = fs::temp_directory_path() / ("gl_test_" + random_hex(4));
+  auto f = dir / "a" / "b.json";
+  CHECK(atomic_write(f, "hello"));
+  CHECK(atomic_write(f, "world"));
+  CHECK_EQ(*read_file(f), std::string("world"));
+  CHECK(!fs::exists(f.string() + ".tmp"));
+  fs::remove_all(dir);
+}
+
+TEST("json: a missing or broken file reads as an empty object, never null") {
+  // Build 46 closed at start-up: no friend-server file gave null, and
+  // null.value() throws. parse_object must always give an object.
+  for (const char* t : {"", "null", "[1,2]", "{bad", "42"}) {
+    auto j = parse_object(t);
+    CHECK(j.is_object());
+    CHECK(j.value("server_url", "") == "");
+  }
+  CHECK(parse_object(R"({"a":"b"})").value("a", "") == "b");
+}
+
+TEST("config: defaults include the game packs and decided badge settings") {
+  auto c = Config::defaults();
+  CHECK_EQ(c.games.size(), size_t{2});
+  CHECK_EQ(c.games[0].process, std::string("League of Legends.exe"));
+  CHECK_EQ(c.games[1].process, std::string("cs2.exe"));
+  CHECK(c.badge_enabled);
+  CHECK(c.badge_sound);
+  CHECK_EQ(c.storage_cap_gb, 100);
+  CHECK_EQ(c.retention_days, 14);
+}
+
+TEST("config: round trip keeps unknown keys and fixes bad values") {
+  auto c = Config::defaults();
+  c.fps = 30;
+  c.unknown = {{"future_feature", {{"x", 1}}}};
+  auto j = config_to_json(c);
+  auto back = config_from_json(j);
+  CHECK_EQ(back.fps, 30);
+  CHECK(back.unknown.contains("future_feature"));
+  json bad = {{"recording", {{"fps", 9999}, {"quality", 5}}}, {"audio", {{"aac_kbps", 1}}}};
+  auto fixed = config_from_json(bad);
+  CHECK_EQ(fixed.fps, 60);
+  CHECK_EQ(fixed.quality, std::string("balanced"));
+  CHECK_EQ(fixed.aac_kbps, 160);
+}
+
+TEST("config: auto bitrate") {
+  CHECK_EQ(auto_bitrate_kbps("balanced", 1920, 1080, 60), 12500);
+  CHECK(auto_bitrate_kbps("high", 2560, 1440, 60) > auto_bitrate_kbps("balanced", 2560, 1440, 60));
+  CHECK_EQ(auto_bitrate_kbps("light", 640, 360, 30), 2500);
+}
+
+TEST("session: markers sorted, duplicates ignored, manual ids increase") {
+  Session s;
+  s.add_marker({"lol_2", 5000, MarkerSource::Api, "Kill", "high", {}});
+  s.add_marker({"lol_1", 1000, MarkerSource::Api, "Death", "normal", {}});
+  s.add_marker({"lol_2", 9999, MarkerSource::Api, "Kill", "high", {}});
+  CHECK_EQ(s.markers.size(), size_t{2});
+  CHECK_EQ(s.markers[0].id, std::string("lol_1"));
+  CHECK_EQ(s.next_manual_marker_id(), std::string("m_0001"));
+  s.add_marker({"m_0001", 3000, MarkerSource::Manual, "Marker", "high", {}});
+  CHECK_EQ(s.next_manual_marker_id(), std::string("m_0002"));
+}
+
+TEST("session: save, load, recovery state") {
+  Session s;
+  s.id = "2026-12-20_2114_lol";
+  s.game_id = "lol";
+  s.tracks = default_tracks();
+  s.files.push_back({"recording.mkv", 0, 60000, 2560, 1440});
+  s.add_marker({"m_0001", 1234, MarkerSource::Manual, "Marker", "high", {{"hotkey", true}}});
+  auto dir = fs::temp_directory_path() / ("gl_test_" + random_hex(4));
+  CHECK(save_session(dir / "session.json", s));
+  auto back = load_session(dir / "session.json");
+  CHECK(back.has_value());
+  CHECK_EQ(back->tracks.size(), size_t{5});
+  CHECK_EQ(back->tracks[2].source, std::string("discord"));
+  CHECK_EQ(back->markers[0].time_ms, int64_t{1234});
+  CHECK(back->markers[0].source == MarkerSource::Manual);
+  CHECK(needs_recovery(*back));
+  back->state = SessionState::Complete;
+  CHECK(!needs_recovery(*back));
+  CHECK_EQ(back->duration_ms(), int64_t{60000});
+  fs::remove_all(dir);
+}
+
+TEST("highlights: window, merge, clamp, normal markers ignored") {
+  std::vector<Marker> m = {
+      {"a", 100000, MarkerSource::Api, "Kill", "high", {}},
+      {"b", 115000, MarkerSource::Api, "Double kill", "high", {}},
+      {"c", 300000, MarkerSource::Api, "Death", "normal", {}},
+      {"d", 595000, MarkerSource::Api, "Baron", "high", {}},
+      {"e", 10000, MarkerSource::Manual, "Marker", "high", {}},
+  };
+  auto h = build_highlights(m, 600000, 30000, 10000);
+  CHECK_EQ(h.size(), size_t{3});
+  CHECK_EQ(h[0].start_ms, int64_t{0});      // clamped at start
+  CHECK_EQ(h[0].end_ms, int64_t{20000});
+  CHECK_EQ(h[1].start_ms, int64_t{70000});  // merged a + b
+  CHECK_EQ(h[1].end_ms, int64_t{125000});
+  CHECK_EQ(h[1].marker_ids.size(), size_t{2});
+  CHECK_EQ(h[2].end_ms, int64_t{600000});   // clamped at end
+}
+
+TEST("storage: oldest first, kept and recording never removed") {
+  std::vector<StoredSession> s = {
+      {"new", 30, 1, false, false, false},
+      {"old_kept", 30, 30, true, false, false},
+      {"old", 30, 20, false, false, false},
+      {"live", 30, 0, false, true, false},
+  };
+  auto p = plan_cleanup(s, 70);
+  CHECK_EQ(p.remove.size(), size_t{2});
+  CHECK_EQ(p.remove[0], std::string("old"));
+  CHECK_EQ(p.remove[1], std::string("new"));
+  CHECK(!p.still_over_cap);
+  auto q = plan_cleanup(s, 20);
+  CHECK(q.still_over_cap);
+  CHECK(plan_cleanup(s, 1000).remove.empty());
+  CHECK(original_may_be_deleted({"x", 1, 20, false, false, true}, 14));
+  CHECK(!original_may_be_deleted({"x", 1, 10, false, false, true}, 14));
+  CHECK(!original_may_be_deleted({"x", 1, 20, false, false, false}, 14));
+}
+
+TEST("schedule: windows and archive gate") {
+  CHECK_EQ(*parse_hhmm("01:30"), 90);
+  CHECK(!parse_hhmm("25:00").has_value());
+  CHECK(in_window(120, 60, 420));
+  CHECK(!in_window(500, 60, 420));
+  CHECK(in_window(30, 1320, 360));   // 00:30 inside 22:00-06:00
+  CHECK(!in_window(720, 1320, 360));
+  ArchiveGate g;
+  CHECK(archive_may_run(g, 10, 10, 120, false));
+  CHECK(!archive_may_run(g, 10, 10, 120, true));
+  CHECK(!archive_may_run(g, 30, 10, 120, false));
+  CHECK(!archive_may_run(g, 10, 10, 600, false));
+}
+
+TEST("thumbs: big plays first, spread to fill, in order, inside the video") {
+  std::vector<Marker> ms;
+  Marker a; a.id = "a"; a.time_ms = 600'000; a.weight = "high"; a.label = "Pentakill"; ms.push_back(a);
+  Marker b; b.id = "b"; b.time_ms = 601'000; b.weight = "high"; b.label = "Kill"; ms.push_back(b);  // too close to a
+  Marker c; c.id = "c"; c.time_ms = 900'000; c.weight = "normal"; ms.push_back(c);
+  auto t = pick_thumb_times(ms, 1'800'000, 8);
+  CHECK(t.size() == 8);
+  bool penta = false;
+  for (size_t i = 0; i < t.size(); ++i) {
+    CHECK(t[i].time_ms > 0 && t[i].time_ms < 1'800'000);
+    if (i) CHECK(t[i].time_ms > t[i - 1].time_ms);
+    if (t[i].label == "Pentakill") penta = true;
+    CHECK(t[i].label != "Kill");
+  }
+  CHECK(penta);
+  CHECK(pick_thumb_times({}, 1000, 8).empty());
+  CHECK(pick_thumb_times({}, 20'000, 4).size() == 4);
+}
+
+TEST("games: names for games without a game pack") {
+  CHECK(games::display_name("Deep Rock Galactic", "", "", "FSD-Win64-Shipping.exe") == "Deep Rock Galactic");
+  CHECK(games::display_name("", "", "", "DeepRock-Win64-Shipping.exe") == "DeepRock");
+  CHECK(games::display_name("BootstrapPackagedGame", "UnrealGame", "Hollow Knight", "x.exe") == "Hollow Knight");
+  CHECK(games::display_name("Unity Player", "", "Hollow Knight", "hollow_knight.exe") == "Hollow Knight");
+  CHECK(games::display_name("Celeste (64-bit)", "", "", "Celeste.exe") == "Celeste");
+  CHECK(games::display_name("", "", "", "") == "Game");
+  CHECK(games::slug("Deep Rock Galactic") == "deeprockgalactic");
+  CHECK(games::slug("!!!") == "game");
+  CHECK(games::is_never_a_game("Chrome.EXE"));
+  CHECK(games::is_never_a_game("LeagueClientUx.exe"));
+  CHECK(!games::is_never_a_game("League of Legends.exe"));
+  CHECK(!games::is_never_a_game("FSD-Win64-Shipping.exe"));
+}
+
+#include "gl/audio_match.h"
+
+namespace {
+gl::Envelope env_of(int seed, int len, int shift = 0) {
+  gl::Envelope e(len, -80.f);
+  unsigned x = (unsigned)seed * 2654435761u + 12345u;
+  for (int i = 0; i < len; ++i) {
+    x = x * 1103515245u + 12345u;
+    if ((x >> 16) % 3 == 0) e[i] = -60.f + (float)((x >> 8) % 50);
+  }
+  if (shift > 0) { e.insert(e.begin(), shift, -80.f); e.resize(len); }
+  return e;
+}
+}  // namespace
+
+TEST("audio match: finds tracks Windows lists backwards") {
+  std::vector<gl::Envelope> file, win;
+  for (int k = 0; k < 6; ++k) file.push_back(env_of(k + 1, 400));
+  for (int k = 5; k >= 0; --k) win.push_back(env_of(k + 1, 400, 1));  // reversed, a window late
+  auto m = gl::match_tracks(file, win);
+  CHECK_EQ((int)m.size(), 6);
+  for (int k = 0; k < 6; ++k) CHECK_EQ(m[k], 5 - k);
+}
+
+TEST("audio match: shuffled order and a silent track") {
+  std::vector<gl::Envelope> file;
+  for (int k = 0; k < 5; ++k) file.push_back(env_of(k + 7, 300));
+  file.push_back(gl::Envelope(300, -80.f));
+  const int perm[6] = {2, 0, 5, 1, 4, 3};  // win[perm[k]] = file[k]
+  std::vector<gl::Envelope> win(6);
+  for (int k = 0; k < 6; ++k) win[perm[k]] = file[k];
+  auto m = gl::match_tracks(file, win);
+  for (int k = 0; k < 6; ++k) CHECK_EQ(m[k], perm[k]);
+}
+
+TEST("audio match: identical tracks keep the plain order") {
+  std::vector<gl::Envelope> file{env_of(1, 200), env_of(1, 200), env_of(2, 200)};
+  auto m = gl::match_tracks(file, file);
+  CHECK_EQ(m[0], 0);
+  CHECK_EQ(m[1], 1);
+  CHECK_EQ(m[2], 2);
+}
+
+TEST("quality templates: lowest to highest, match and size") {
+  const auto& t = gl::quality_templates();
+  CHECK_EQ((int)t.size(), 5);
+  CHECK_EQ(std::string(t[0].name), std::string("Minion"));
+  CHECK_EQ(std::string(t[4].name), std::string("Elder Dragon"));
+  gl::Config c;
+  CHECK(gl::matching_template(c) && std::string(gl::matching_template(c)->id) == "dragon");  // new installs
+  gl::apply_template(c, t[3]);
+  CHECK_EQ(c.max_height, 1440);
+  CHECK(gl::matching_template(c) == &t[3]);
+  c.fps = 144;
+  CHECK(gl::matching_template(c) == nullptr);  // custom
+  CHECK(std::abs(gl::gb_per_hour(10000) - 4.5) < 0.01);
+  int w = 0, h = 0;
+  gl::recording_size(2560, 1440, 720, &w, &h);
+  CHECK_EQ(w, 1280); CHECK_EQ(h, 720);
+  gl::recording_size(1920, 1080, 1440, &w, &h);  // never scaled up
+  CHECK_EQ(w, 1920); CHECK_EQ(h, 1080);
+  gl::recording_size(3440, 1441, 1080, &w, &h);  // even sizes
+  CHECK(w % 2 == 0 && h == 1080);
+  // Old settings without max_height keep recording at the game's size.
+  auto old = gl::config_from_json(nlohmann::json{{"recording", {{"fps", 60}, {"bitrate_kbps", 0}}}});
+  CHECK_EQ(old.max_height, 0);
+  auto back = gl::config_from_json(gl::config_to_json(c));
+  CHECK_EQ(back.max_height, 1440);
+}

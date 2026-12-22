@@ -1,0 +1,252 @@
+name: Build
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+# Every binary is stamped "0.1.0 build N (commit)". N is the commit count, so the
+# client and server from the same run always share it. Artifacts carry it in their names.
+
+jobs:
+  windows:
+    name: Windows client + server (cross-compiled)
+    runs-on: ubuntu-24.04
+    outputs:
+      label: ${{ steps.pkg.outputs.label }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # full history: the build number is the commit count
+
+      - name: Install MinGW-w64
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends g++-mingw-w64-x86-64-posix mingw-w64-tools ninja-build zip nsis
+
+      - name: Cache FFmpeg and OpenSSL for Windows
+        uses: actions/cache@v4
+        with:
+          path: |
+            third_party/ffmpeg-win64
+            third_party/openssl-win64
+          key: win64-deps-${{ hashFiles('tools/build-ffmpeg-win64.sh', 'tools/build-openssl-win64.sh') }}
+
+      - name: Build FFmpeg (trimmed, LGPL) and OpenSSL
+        run: |
+          tools/build-openssl-win64.sh
+          tools/build-ffmpeg-win64.sh
+
+      - name: Build
+        run: |
+          cmake -S . -B build/win -G Ninja -DCMAKE_TOOLCHAIN_FILE=cmake/mingw-w64-x86_64.cmake
+          cmake --build build/win
+
+      - name: Package
+        id: pkg
+        run: |
+          tools/package.sh build/win out win64
+          cat out/label.env >> "$GITHUB_OUTPUT"
+          cat out/BUILD.txt
+
+      - name: Upload Windows app
+        uses: actions/upload-artifact@v4
+        with:
+          name: GameLayers-${{ steps.pkg.outputs.label }}-win64
+          path: out/GameLayers-${{ steps.pkg.outputs.label }}-win64/
+          if-no-files-found: warn
+
+      - name: Upload Windows installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: GameLayers-Setup-${{ steps.pkg.outputs.label }}
+          path: out/GameLayers-Setup-${{ steps.pkg.outputs.label }}.exe
+          if-no-files-found: error
+
+      - name: Upload Windows server
+        uses: actions/upload-artifact@v4
+        with:
+          name: GameLayersServer-${{ steps.pkg.outputs.label }}-win64
+          path: out/GameLayersServer-${{ steps.pkg.outputs.label }}-win64/
+
+      - name: Upload client symbols (to read crash.log offsets)
+        uses: actions/upload-artifact@v4
+        with:
+          name: symbols-${{ steps.pkg.outputs.label }}-win64
+          path: build/win/client/GameLayers.dbg
+          retention-days: 30
+
+      - name: Upload tests
+        uses: actions/upload-artifact@v4
+        with:
+          name: tests-${{ steps.pkg.outputs.label }}-win64
+          path: out/tests/
+          retention-days: 7
+
+  windows-test:
+    name: Run tests on real Windows
+    needs: windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: tests-${{ needs.windows.outputs.label }}-win64
+          path: tests
+      - uses: actions/download-artifact@v4
+        with:
+          name: GameLayersServer-${{ needs.windows.outputs.label }}-win64
+          path: server
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: GameLayers-${{ needs.windows.outputs.label }}-win64
+          path: client
+      - uses: actions/download-artifact@v4
+        with:
+          name: GameLayers-Setup-${{ needs.windows.outputs.label }}
+          path: setup
+      - name: Unit and server tests
+        shell: pwsh
+        run: |
+          ./tests/gl_tests.exe
+          if ($LASTEXITCODE -ne 0) { throw ("tests failed with exit code {0} (0x{0:X8})" -f $LASTEXITCODE) }
+      - name: Server starts and reports its build
+        if: success() || failure()
+        shell: pwsh
+        run: |
+          ./server/gl_server.exe --version
+          ./server/gl_server.exe --data "$env:RUNNER_TEMP\gls" --init --host localhost --port 8443
+          ./server/gl_server.exe --data "$env:RUNNER_TEMP\gls" --create-group Crew
+          ./server/gl_server.exe --data "$env:RUNNER_TEMP\gls" --add-user sam --group Crew --role owner
+          ./server/gl_server.exe --data "$env:RUNNER_TEMP\gls" --status
+      - name: Media Foundation (Windows Server has it off; every Windows 10/11 PC has it)
+        if: success() || failure()
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $f = Install-WindowsFeature Server-Media-Foundation
+          $f | Out-Host
+          if ($f.RestartNeeded -eq "Yes") { Write-Host "A restart is needed for Media Foundation; playback checks will be warnings" }
+
+      - name: Client self-test (no GPU on CI)
+        if: success() || failure()
+        shell: pwsh
+        run: |
+          if (Test-Path ./client/GameLayers.exe) {
+            # Like a fresh PC: no MinGW/Git runtimes on PATH (they hid a missing DLL before).
+            $env:PATH = "$env:SystemRoot\system32;$env:SystemRoot;$env:SystemRoot\System32\Wbem"
+            $p = Start-Process ./client/GameLayers.exe -ArgumentList "--selftest" -Wait -PassThru -NoNewWindow
+            Get-Content "$env:LOCALAPPDATA\GameLayers\logs\selftest.log" -ErrorAction SilentlyContinue
+            if ($p.ExitCode -ne 0) { throw "self-test failed with exit code $($p.ExitCode)" }
+          } else { Write-Host "Client not built yet" }
+
+      - name: Client starts normally and keeps running
+        if: success() || failure()
+        shell: pwsh
+        run: |
+          if (-not (Test-Path ./client/GameLayers.exe)) { Write-Host "Client not built yet"; exit 0 }
+          $env:PATH = "$env:SystemRoot\system32;$env:SystemRoot;$env:SystemRoot\System32\Wbem"
+          Remove-Item "$env:LOCALAPPDATA\GameLayers\logs\crash.log" -ErrorAction SilentlyContinue
+          $p = Start-Process ./client/GameLayers.exe -PassThru
+          Start-Sleep -Seconds 12
+          $alive = -not $p.HasExited
+          Write-Host "--- gamelayers.log"
+          Get-Content "$env:LOCALAPPDATA\GameLayers\logs\gamelayers.log" -ErrorAction SilentlyContinue
+          Write-Host "--- crash.log"
+          Get-Content "$env:LOCALAPPDATA\GameLayers\logs\crash.log" -ErrorAction SilentlyContinue
+          if (-not $alive) { throw "GameLayers.exe exited after start (exit code $($p.ExitCode), 0x{0:X8})" -f $p.ExitCode }
+          # Quit the way the installer does: --quit asks the running copy to close itself.
+          $q = Start-Process ./client/GameLayers.exe -ArgumentList "--quit" -Wait -PassThru -NoNewWindow
+          if (-not $p.WaitForExit(20000)) { Stop-Process -Id $p.Id -Force; throw "--quit didn't close the running copy" }
+          Write-Host "--quit closed the running copy (exit $($q.ExitCode))"
+
+      - name: Installer installs, starts, updates and uninstalls (per user, no admin)
+        if: success() || failure()
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem setup/*.exe | Select-Object -First 1
+          $dir = "$env:LOCALAPPDATA\Programs\Game Layers"
+          $key = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\GameLayers"
+          $p = Start-Process $setup.FullName -ArgumentList "/S" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "setup exited with $($p.ExitCode)" }
+          if (-not (Test-Path "$dir\GameLayers.exe")) { throw "GameLayers.exe not installed" }
+          if (-not (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Game Layers.lnk")) { throw "no Start menu shortcut" }
+          $reg = Get-ItemProperty $key
+          Write-Host "Installed: $($reg.DisplayName) $($reg.DisplayVersion), $($reg.EstimatedSize) KB"
+          & "$dir\GameLayers.exe" --version | Out-Host
+          # The installed copy starts and keeps running; installing again (an update) closes it first.
+          $app = Start-Process "$dir\GameLayers.exe" -PassThru
+          Start-Sleep -Seconds 8
+          if ($app.HasExited) { throw "installed copy exited after start ($($app.ExitCode))" }
+          $p = Start-Process $setup.FullName -ArgumentList "/S" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "update install exited with $($p.ExitCode)" }
+          if (-not $app.HasExited) { Stop-Process -Id $app.Id -Force; throw "the update didn't close the running copy" }
+          Write-Host "Update install closed the running copy and replaced it"
+          $u = Start-Process "$dir\Uninstall Game Layers.exe" -ArgumentList "/S" -Wait -PassThru
+          Start-Sleep -Seconds 3   # the uninstaller copies itself to TEMP and finishes from there
+          if (Test-Path "$dir\GameLayers.exe") { throw "uninstall left GameLayers.exe behind" }
+          if (Test-Path $key) { throw "uninstall left the Apps & features entry" }
+          Write-Host "Uninstalled cleanly"
+
+      - name: Screenshots of the Library and Settings (sample matches)
+        if: success() || failure()
+        shell: pwsh
+        run: |
+          if (-not (Test-Path ./client/GameLayers.exe)) { Write-Host "Client not built yet"; exit 0 }
+          $env:PATH = "$env:SystemRoot\system32;$env:SystemRoot;$env:SystemRoot\System32\Wbem"
+          $p = Start-Process ./client/GameLayers.exe -ArgumentList "--screenshots","$env:RUNNER_TEMP\shots" -Wait -PassThru -NoNewWindow
+          Get-Content "$env:LOCALAPPDATA\GameLayers\logs\screenshots.log" -ErrorAction SilentlyContinue
+          Get-ChildItem "$env:RUNNER_TEMP\shots" -ErrorAction SilentlyContinue | Out-Host
+          if ($p.ExitCode -ne 0) { throw "screenshots failed ($($p.ExitCode))" }
+
+      - name: Upload screenshots
+        if: success() || failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots
+          path: ${{ runner.temp }}/shots
+          if-no-files-found: ignore
+
+      - name: Client signs in and uploads to a real server (WinHTTP + device certificate)
+        if: success() || failure()
+        shell: pwsh
+        run: |
+          if (-not (Test-Path ./client/GameLayers.exe)) { Write-Host "Client not built yet"; exit 0 }
+          $d = "$env:RUNNER_TEMP\gls2"
+          ./server/gl_server.exe --data $d --init --host localhost --port 8443 | Out-Host
+          ./server/gl_server.exe --data $d --create-group Crew | Out-Host
+          $add = ./server/gl_server.exe --data $d --add-user sam --group Crew --role owner
+          $add | Out-Host
+          $pw = ($add | Select-String 'Temporary password: (\S+)').Matches[0].Groups[1].Value
+          $srv = Start-Process ./server/gl_server.exe -ArgumentList "--data",$d,"--port","8443" -PassThru -NoNewWindow
+          Start-Sleep -Seconds 3
+          $env:PATH = "$env:SystemRoot\system32;$env:SystemRoot;$env:SystemRoot\System32\Wbem"
+          $p = Start-Process ./client/GameLayers.exe -ArgumentList "--server-test","$d\setup\sam.gl-cert",$pw -Wait -PassThru -NoNewWindow
+          Get-Content "$env:LOCALAPPDATA\GameLayers\logs\server-test.log" -ErrorAction SilentlyContinue
+          Stop-Process -Id $srv.Id -ErrorAction SilentlyContinue
+          if ($p.ExitCode -ne 0) { throw "server test failed with exit code $($p.ExitCode)" }
+
+  linux-server:
+    name: Linux server
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Install
+        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends libssl-dev ninja-build
+      - name: Build and test
+        run: |
+          cmake -S . -B build/linux -G Ninja -DGL_CLIENT=OFF
+          cmake --build build/linux
+          ./build/linux/tests/gl_tests
+      - name: Package
+        id: pkg
+        run: |
+          tools/package.sh build/linux out linux-x64
+          cat out/label.env >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GameLayersServer-${{ steps.pkg.outputs.label }}-linux-x64
+          path: out/GameLayersServer-${{ steps.pkg.outputs.label }}-linux-x64/

@@ -1,0 +1,69 @@
+# Game Layers Windows client (GameLayers.exe). Cross-compiles with MinGW-w64.
+set(GL_FFMPEG_DIR "${CMAKE_SOURCE_DIR}/third_party/ffmpeg-win64" CACHE PATH "Trimmed FFmpeg build (tools/build-ffmpeg-win64.sh)")
+if(NOT EXISTS "${GL_FFMPEG_DIR}/include/libavcodec/avcodec.h")
+  message(FATAL_ERROR "FFmpeg not found in ${GL_FFMPEG_DIR}. Run tools/build-ffmpeg-win64.sh first.")
+endif()
+
+add_library(gl_ffmpeg INTERFACE)
+target_include_directories(gl_ffmpeg SYSTEM INTERFACE "${GL_FFMPEG_DIR}/include")
+foreach(lib avformat avcodec swscale swresample avutil)
+  target_link_libraries(gl_ffmpeg INTERFACE "${GL_FFMPEG_DIR}/lib/lib${lib}.dll.a")
+endforeach()
+
+add_executable(GameLayers WIN32
+  src/app.cpp
+  src/archive.cpp
+  src/crew.cpp
+  src/cs2_adapter.cpp
+  src/audio_capture.cpp
+  src/audio_encoder.cpp
+  src/capture_wgc.cpp
+  src/scaler.cpp
+  src/d3d.cpp
+  src/game_detect.cpp
+  src/hotkeys.cpp
+  src/http.cpp
+  src/league_adapter.cpp
+  src/multicam.cpp
+  src/muxer.cpp
+  src/paths.cpp
+  src/recorder.cpp
+  src/screenshots.cpp
+  src/selftest.cpp
+  src/server_link.cpp
+  src/sync.cpp
+  src/thumbs.cpp
+  src/video_encoder.cpp
+  src/ui/canvas.cpp
+  src/ui/gfx.cpp
+  src/ui/library.cpp
+  src/ui/overlay.cpp
+  src/ui/player.cpp
+  src/ui/prompt.cpp
+  src/ui/settings.cpp
+  src/ui/welcome.cpp
+  res/app.rc
+)
+add_dependencies(GameLayers gl_version)
+target_include_directories(GameLayers PRIVATE src)
+set_source_files_properties(res/app.rc PROPERTIES INCLUDE_DIRECTORIES "${GL_GEN_DIR};${CMAKE_CURRENT_SOURCE_DIR}/res")
+target_compile_options(GameLayers PRIVATE -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers)
+target_link_options(GameLayers PRIVATE -municode)
+target_link_libraries(GameLayers PRIVATE gl_common gl_ffmpeg
+  d3d11 dxgi d2d1 dwrite windowscodecs runtimeobject
+  mmdevapi ole32 oleaut32 uuid avrt ksuser winmm
+  winhttp version psapi mfplat mfplay mfreadwrite mfuuid propsys crypt32 comctl32 comdlg32 uxtheme dwmapi shcore shell32 user32 gdi32 advapi32 ws2_32)
+
+# FFmpeg DLLs next to the exe, so it runs straight from the build folder.
+add_custom_command(TARGET GameLayers POST_BUILD
+  COMMAND ${CMAKE_COMMAND} -E copy_if_different ${GL_FFMPEG_DIR}/bin/avcodec-62.dll ${GL_FFMPEG_DIR}/bin/avformat-62.dll
+          ${GL_FFMPEG_DIR}/bin/avutil-60.dll ${GL_FFMPEG_DIR}/bin/swresample-6.dll ${GL_FFMPEG_DIR}/bin/swscale-9.dll
+          $<TARGET_FILE_DIR:GameLayers>)
+
+# Ship a stripped exe, keep the symbols next to it (GameLayers.dbg, not shipped)
+# so offsets in a user's crash.log map to source lines.
+if(GL_STRIP)
+  add_custom_command(TARGET GameLayers POST_BUILD
+    COMMAND ${CMAKE_OBJCOPY} --only-keep-debug $<TARGET_FILE:GameLayers> $<TARGET_FILE_DIR:GameLayers>/GameLayers.dbg
+    COMMAND ${CMAKE_OBJCOPY} --strip-all $<TARGET_FILE:GameLayers>)
+endif()

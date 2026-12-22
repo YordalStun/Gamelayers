@@ -1,0 +1,80 @@
+#pragma once
+#include <windows.h>
+#include <d2d1.h>
+#include <dwrite.h>
+#include <wincodec.h>
+#include <wrl/client.h>
+#include <filesystem>
+#include <map>
+#include <string>
+#include <vector>
+#include "ui/gfx.h"
+
+namespace gl::ui {
+
+// A Direct2D drawing surface for one window, with the bits every custom
+// screen needs: rounded boxes, trimmed text, pictures from disk (cached),
+// and click targets recorded while drawing so hit-testing matches the paint.
+class Canvas {
+ public:
+  struct Hit {
+    D2D1_RECT_F r;
+    int id;
+    int arg;
+  };
+
+  bool begin(HWND hwnd);  // false if there's nothing to draw on
+  void end();             // recreates the target next time if the device was lost
+  void resize(UINT w, UINT h);
+  float width() const { return w_; }
+  float height() const { return h_; }
+  ID2D1RenderTarget* rt() { return rt_.Get(); }
+
+  void clear(UINT32 c);
+  void fill(D2D1_RECT_F r, UINT32 c, float a = 1.f, float radius = 0);
+  void stroke(D2D1_RECT_F r, UINT32 c, float a = 1.f, float radius = 0, float width = 1.f);
+  void line(D2D1_POINT_2F p0, D2D1_POINT_2F p1, UINT32 c, float a = 1.f, float width = 1.f);
+  void circle(D2D1_POINT_2F c, float r, UINT32 col, float a = 1.f);
+  // Vertical fade from `top_a` to `bottom_a` of colour c (for text over pictures).
+  void fade(D2D1_RECT_F r, UINT32 c, float top_a, float bottom_a);
+  void hgrad(D2D1_RECT_F r, UINT32 a, UINT32 b, float alpha = 1.f, float radius = 0);
+  // One line, trimmed with an ellipsis, vertically centred in r.
+  void text(const std::wstring& s, D2D1_RECT_F r, float size, UINT32 c, float a = 1.f,
+            DWRITE_FONT_WEIGHT w = DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT al = DWRITE_TEXT_ALIGNMENT_LEADING);
+  // Wrapping text, top-aligned.
+  void para(const std::wstring& s, D2D1_RECT_F r, float size, UINT32 c, float a = 1.f,
+            DWRITE_TEXT_ALIGNMENT al = DWRITE_TEXT_ALIGNMENT_LEADING);
+  float text_width(const std::wstring& s, float size, DWRITE_FONT_WEIGHT w = DWRITE_FONT_WEIGHT_NORMAL);
+
+  // Picture from a file, scaled to cover r (cropped), rounded corners. False if it can't load.
+  bool picture(const std::filesystem::path& file, D2D1_RECT_F r, float radius = 0, float opacity = 1.f);
+  void forget_pictures() { pics_.clear(); }
+
+  // Click targets, rebuilt every paint.
+  void hit(D2D1_RECT_F r, int id, int arg = 0) { hits_.push_back({r, id, arg}); }
+  const Hit* hit_at(float x, float y) const;
+  void push_clip(D2D1_RECT_F r) { rt_->PushAxisAlignedClip(r, D2D1_ANTIALIAS_MODE_ALIASED); clip_ = r; clipped_ = true; }
+  void pop_clip() { rt_->PopAxisAlignedClip(); clipped_ = false; }
+
+ private:
+  ID2D1SolidColorBrush* brush(UINT32 c, float a);
+  IDWriteTextFormat* format(float size, DWRITE_FONT_WEIGHT w, DWRITE_TEXT_ALIGNMENT al, bool wrap);
+  ID2D1Bitmap* load(const std::filesystem::path& file);
+
+  HWND hwnd_ = nullptr;
+  Microsoft::WRL::ComPtr<ID2D1HwndRenderTarget> rt_;
+  Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> brush_;
+  Microsoft::WRL::ComPtr<IWICImagingFactory> wic_;
+  std::map<std::wstring, Microsoft::WRL::ComPtr<IDWriteTextFormat>> formats_;
+  struct Pic { Microsoft::WRL::ComPtr<ID2D1Bitmap> bmp; bool failed = false; };
+  std::map<std::wstring, Pic> pics_;
+  std::vector<Hit> hits_;
+  float w_ = 0, h_ = 0;
+  D2D1_RECT_F clip_{};
+  bool clipped_ = false;
+};
+
+inline D2D1_RECT_F rect(float x, float y, float w, float h) { return {x, y, x + w, y + h}; }
+inline bool inside(D2D1_RECT_F r, float x, float y) { return x >= r.left && x < r.right && y >= r.top && y < r.bottom; }
+
+}  // namespace gl::ui

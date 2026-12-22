@@ -31,9 +31,10 @@ Related docs: `DESIGN.md` (architecture and decisions), `GAME_PACKS.md` (game pa
 ### 1.2 Recording pipeline
 - Capture the game window with WGC. Works for windowed, borderless and fullscreen.
 - Hardware-encode with NVENC. Live codec: **H.264** by default. **HEVC (H.265)** and **AV1** (RTX 40-series and newer only) under Advanced.
-- Default quality: **match the game's resolution**, 60 fps.
-- Save in 60-second segments so a crash loses at most the last segment.
-- **Acceptance:** a 1-hour session survives an app crash with at most the last segment lost.
+- Save each session as **one MKV file**, written in small chunks (about every 2 s) so a crash loses only the last few seconds.
+- When the game closes, convert (remux) the MKV to MP4 with no quality loss and all five audio tracks. The MKV is deleted only after the MP4 is checked.
+- A new file is started only if the game changes resolution mid-session.
+- **Acceptance:** a 1-hour session survives an app crash with at most the last 5 seconds lost, and the recovered MKV is converted to MP4 on the next start.
 
 ### 1.3 Audio layers (five tracks per file)
 
@@ -326,6 +327,17 @@ The user picks the archive codec and quality in settings:
 | Main window, timeline, multi-cam | not published yet | `docs/mockups/index.html` |
 
 **Open:** check the mockups visually for layout problems.
+
+---
+
+## 9. Also decided
+
+- **Recording file:** one MKV per session (crash-safe), converted to MP4 when the game closes. No 60 s segment files.
+- **Server OS:** probably Windows, but kept open. The server must build and run on both Windows and Linux.
+- **Server budget:** under $10/month (the 2 vCPU, 2 GB RAM, 100 GB VPS in `DESIGN.md` 8.1).
+- **Group size:** one group of 5 on 100 GB. Weekly upload cap 9 GB per friend (about 6 hours of play), plus a 10 GB reserve for full-quality requests.
+- **Admin login:** certificate plus a one-time code from an authenticator app.
+- **Pack release bar:** at least 5 test clips per game, 95% of expected markers found, at most 1 false marker per clip.
 
 ---
 

@@ -1,0 +1,60 @@
+#pragma once
+#include <windows.h>
+#include <cstdint>
+#include <filesystem>
+#include <string>
+#include <vector>
+
+struct IMFPMediaPlayer;
+struct IMFMediaSource;
+
+namespace gl::ui {
+
+// The audio streams of a media source, as stream indices, in the order the
+// tracks are stored in the file (Full mix, Mic, ...). Windows numbers streams
+// its own way, so a track must be found by its track ID, not its position.
+std::vector<unsigned long> audio_stream_order(IMFMediaSource* src);
+// The same, but checked by listening: each track as Windows decodes it is compared
+// with the file's own tracks (decoded by FFmpeg) so the right sound gets the right
+// name whatever order Windows lists them in. Remembered per file; slow the first time.
+std::vector<unsigned long> audio_streams_by_sound(const std::filesystem::path& file);
+IMFMediaSource* open_media_source(const std::wstring& file);  // nullptr if Windows can't open it
+bool media_foundation_ready();
+// Self-test: what Windows plays for audio track k (counted the player's way):
+// loudness and pitch of the first second. `order` gets Windows' stream numbers.
+bool windows_hears(const std::filesystem::path& file, int k, double* rms, double* hz, std::string* order);
+
+// Plays a recording inside the Library (Windows Media Foundation, so it uses
+// the GPU's video decoder). Plays the first audio track, the full mix.
+class VideoPlayer {
+ public:
+  ~VideoPlayer() { close(); }
+  // Paused at 0. `audio` picks which audio track plays (0 = the first, the full mix);
+  // the others are switched off so Windows can't choose a different one.
+  bool open(HWND parent, const std::filesystem::path& file, int audio = 0);
+  int audio_track() const { return audio_; }
+  void close();
+  bool is_open() const { return player_ != nullptr; }
+  const std::filesystem::path& file() const { return file_; }
+  void place(RECT r);          // in parent client pixels; hides if empty
+  void play();
+  void pause();
+  void toggle();
+  bool playing() const;
+  void seek(int64_t ms);       // also works before the file has finished opening
+  int64_t position_ms() const;
+  int64_t duration_ms() const;
+  void tick();                 // apply a pending seek once the file is ready
+  void repaint();
+
+ private:
+  IMFPMediaPlayer* player_ = nullptr;
+  HWND video_ = nullptr;
+  std::filesystem::path file_;
+  int64_t pending_seek_ = -1;
+  bool want_play_ = false;
+  bool was_playing_ = false;
+  int audio_ = 0;
+};
+
+}  // namespace gl::ui
