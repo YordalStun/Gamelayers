@@ -4,22 +4,25 @@ Status: **draft, waiting for approval.** Nothing in the client has changed yet.
 
 ## What happens
 
+The forest is always there. The Library sits at one spot in it and Settings at another, and only the pages change.
+
 | Time | Opening Settings |
 |---|---|
 | 0.0 s | Click. A real scanned leaf drops in at the top and casts a soft shadow on the page |
-| 0.1–1.75 s | It curves down in three swings without ever stopping. The forest appears along the leaf's own path, so the edge of the wipe always follows the leaf |
-| 1.5–3.5 s | The camera glides right, past a mossy trunk, from shade into the light. It overlaps the end of the fall, so there is no dead gap |
-| 2.8–3.4 s | Settings settles in over the forest: sidebar first, then the page |
+| 0.1–1.75 s | It curves down in three swings without ever stopping. Each swing clears part of the Library page off the forest behind it |
+| 1.5–3.5 s | The camera glides right, from shade into the light. A big mossy trunk passes in front, and Settings is already there behind it |
 
-Closing takes 0.95 s: Settings fades, and a gust of leaves blows the forest away from right to left.
+Closing takes 1.25 s: the camera glides back, the trunk covers Settings, and the Library appears on its other side. A few leaves are pulled along.
 
-The header stays on screen the whole time because both pages share it. Its background turns to glass over the forest.
+The header stays on screen the whole time because both pages share it. Only its labels change, while the trunk passes under them.
 
 ## How it would fit in the client
 
 - **Leaf:** a small see-through clip of the leaf turning on the spot. The client moves it along the path in `path.py`, in fractions of the window, so it works at any window size.
-- **Wipe:** a small mask worked out from the same path, drawn over the real, live page (not a screenshot).
-- **Forest:** one short clip for the camera move and one 8-second loop behind Settings, rendered at 16:9 and cropped to fill the window.
+- **Leaf wipe:** a small mask worked out from the same path, applied to the real, live page (not a screenshot).
+- **Trunk:** each camera frame comes with a small mask of the trunk, so the client can draw the live pages behind it.
+- **Forest:** one short clip for the camera move (played backwards to close) and two 8-second loops, one behind the Library and one behind Settings, rendered at 16:9 and cropped to fill the window.
+- **Library page:** it needs the same see-through treatment as Settings.
 - **Settings page:** today it paints a solid background in its own child window (`SettingsWindow::paint`). It needs to draw the forest frame first, then see-through panels on top.
 - **Playback:** the client already ships FFmpeg, so it can decode the clips. The window needs a 60 fps timer during the transition and 30 fps for the loop.
 - **Staying out of the way:**

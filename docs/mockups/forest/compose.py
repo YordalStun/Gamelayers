@@ -1,6 +1,5 @@
-# Puts it together over the real client screenshots. compose.py open|close|loop <step> <out.mp4> [frames,...]
+# Puts it together over the real client screenshots, as one continuous take.
 import numpy as np,cv2,sys,os,math,subprocess,fx,path,cam
-from concurrent.futures import ThreadPoolExecutor
 W,H=1028,749; HD=76; NAV=220
 lib=cv2.imread('shots/1-library-home.png'); sett=cv2.imread('shots/3d-settings-in-library.png')
 TB=lib[0:31,8:1036].copy(); LIB=lib[31:780,8:1036].astype(np.float32)/255; SET=sett[31:780,8:1036].astype(np.float32)/255
@@ -42,14 +41,6 @@ def sway(e,t):   # leaves stir: a tiny warp, stronger higher up, zero on trunks'
     return dict(e,Combined=cv2.remap(e['Combined'],x+a*np.sin(k*2*t+x*.013+y*.009),y+a*.6*np.sin(k*3*t+x*.011),cv2.INTER_CUBIC,borderMode=cv2.BORDER_REFLECT))
 def forest(u,t,name):
     e=sway(exr(name),t); x=fx.shade(e,u,t); x=motes(x,u,t,LOOP); y=fx.grade(x)[...,::-1].astype(np.float32); return cv2.resize(y,(W,H),interpolation=cv2.INTER_LANCZOS4)
-def scene(i):
-    t=(i-(path.N-1))/path.FPS           # time runs into the loop so the join is seamless
-    if i<path.FIRST: return forest(0.,t,'plate0.exr')
-    if i>=path.LAST: return forest(1.,t,'plate1.exr')
-    f=f'pan/{i:04d}.exr'
-    if not os.path.exists(f):
-        j=min((abs(k-i),k) for k in range(path.FIRST-2,path.LAST+6) if os.path.exists(f'pan/{k:04d}.exr'))[1]; f=f'pan/{j:04d}.exr'; return forest(path.us[j],t,f)
-    return forest(path.us[i],t,f)
 # ---- falling leaf sprite ----
 def sprite(f):
     a=cv2.imread(f'leafs/{int(np.clip(f,0,path.NLEAF-1)):04d}.png',-1).astype(np.float32)/255; a[...,:3]*=a[...,3:]; return a
@@ -61,43 +52,70 @@ def hero(img,t,SZ=345):   # sub-frame samples = real motion blur along the path
     l=acc/7; return img*(1-l[...,3:])+l[...,:3]
 def warp(sp,cx,cy,size,rot=0,flip=False):
     n=sp.shape[0]; k=size/n; c,s=math.cos(rot)*k,math.sin(rot)*k; fl=-1 if flip else 1; M=np.array([[c*fl,-s,cx-(c*fl-s)*n/2],[s*fl,c,cy-(s*fl+c)*n/2]],np.float32); return cv2.warpAffine(sp,M,(W,H),flags=cv2.INTER_LINEAR)
-def shift(im,dx,dy): return cv2.warpAffine(im,np.array([[1,0,dx],[0,1,dy]],np.float32),(W,H),flags=cv2.INTER_LINEAR,borderMode=cv2.BORDER_REPLICATE)
 def scrim(fo,k): # calm the forest behind text
     b=cv2.GaussianBlur(fo,(0,0),7); m=np.where(xx<NAV,.85,.45)[...,None]*k; return (fo*(1-m)+b*m)*(1-.36*k)
-def header(base,cov,k):  # header never leaves; its background just turns to glass where the forest is
-    k=float(k>.35); a=(LA*(1-k)+SA*k)[:HD,:,None]; ui=(LIB*(1-k)+SET*k)[:HD]; a=1-(1-a)*cov[:HD]; base[:HD]=base[:HD]*(1-a)+ui*a; return base
-def settings(fo,t0,t):   # page settles in: sidebar first, then content
-    kn=path.ease((t-t0)/.45); kc=path.ease((t-t0-.10)/.50); s=scrim(fo,kc); o=s
-    for k,l,r,dx,dy in((kn,0,NAV,-14*(1-kn),0),(kc,NAV,W,0,12*(1-kc))):
-        a=(shift(SA,dx,dy)*k)[...,None]; u=shift(SET,dx,dy); r_=o*(1-a)+u*a; z=np.zeros((H,W,1),np.float32); z[HD:,l:r]=1; o=o*(1-z)+r_*z
-    return o,kc
-def f_open(i):
-    t=i/path.FPS; m=wipe(t)[...,None] if t<path.FALL+.15 else np.ones((H,W,1),np.float32); fo=scene(i) if m.max()>.001 else np.zeros((H,W,3),np.float32)
-    page=LIB.copy(); 
-    if t<path.FALL:  # the leaf's shadow falls on the page, so it feels in front of the window
-        x,y=path.pos(t); sh=cv2.GaussianBlur(warp(sprite(round(t*60)),x*W+24,y*H+38,365)[...,3],(0,0),13)[...,None]; page*=1-.42*sh
-    if t>=path.UI0: o,k=settings(fo,path.UI0,t)
-    else: o,k=fo,0.
-    edge=4*m*(1-m); o=page*(1-m)+o*m+edge*np.array([.10,.20,.24])*.35   # a breath of sunlight along the edge
-    o=header(o,m,k); return hero(o,t)
-# closing: a gust from the right carries leaves off and the page comes back
-CL=.95; G=np.random.default_rng(21); GL=[(G.uniform(-.10,.16),G.uniform(.08,1.02),G.uniform(110,270),G.integers(0,150),G.uniform(-.5,.5),G.uniform(.9,1.15),bool(G.random()<.5),G.uniform(0,6)) for _ in range(15)]
-def f_close(i):
-    t=i/path.FPS; tt=t/CL; fo=forest(1.,t,'plate1.exr'); k=1-path.ease(t/.24); s=scrim(fo,k); a=(SA*k)[...,None]; o=s*(1-a)+SET*a if k>0 else fo
-    q=1.18-1.42*(tt*.45+.55*path.ease(tt)); fr=q+.10*(Y-.5)+.018*np.sin(Y*7+t*5); m=ss(X,fr-.055,fr+.055)[...,None]
-    o=o*(1-m)+LIB*m; o=header(o,1-m,k)
-    lay=np.zeros((H,W,4),np.float32)
-    for dx,y,sz,f0,r,sp,fl,ph in GL:
-        x=q+dx*(.6+.6*tt)-(sp-1)*tt; yy_=y-.16*tt+.035*math.sin(ph+tt*7)
-        if -.2<x<1.2: S=warp(sprite((f0+i*2.2)%path.NLEAF),x*W,yy_*H,sz,r+tt*1.4,fl); lay=lay*(1-S[...,3:])+S
-    lay=cv2.blur(cv2.blur(lay,(9,1)),(7,3)); return o*(1-lay[...,3:])+lay[...,:3]   # smooth motion blur along the wind
-def f_loop(i): t=i/30; fo=forest(1.,t,'plate1.exr'); return header(settings(fo,-9,0)[0],np.ones((H,W,1),np.float32),1.)
-def frame(mode,i):
-    o=dict(open=f_open,close=f_close,loop=f_loop,bare=lambda i:forest(1.,i/30,'plate1.exr'))[mode](i); return np.vstack([TB,(np.clip(o,0,1)*255+.5).astype(np.uint8)])
+# ---- the trunk is the curtain: pages change behind it ----
+TR=np.array([-2.05,-3.9]); TR_R=.42
+def trunk(name,u):
+    """Where the near trunk is: its centre line per row (px) and a soft matte of the trunk itself."""
+    p,r,U,f=cam.basis(u); L=cam.LENS*16/9*H; zz=np.linspace(-.4,7,60); q=np.stack([np.full(60,TR[0]),np.full(60,TR[1]),zz],1)-p; z=np.maximum(q@f,.05); sx=W/2+(q@r)/z*L; sy=H/2-(q@U)/z*L
+    o=np.argsort(sy); cx=np.interp(np.arange(H),sy[o],sx[o]); rp=TR_R/float(z[20])*L
+    m=cv2.resize(exr(name)['Mist.Z'],(W,H),interpolation=cv2.INTER_LINEAR); mt=math.sqrt((np.linalg.norm(TR-p[:2])+.2)/80); M=1-ss(m,mt+.018,mt+.055)
+    d=np.abs(xx-cx[:,None])/rp; M=M*(1-ss(d,1.7,2.3)); w=M.sum(1); mid=np.where(w>rp*.5,(M*xx).sum(1)/np.maximum(w,1e-3),cx); mid=cv2.blur(mid.astype(np.float32)[:,None],(1,81))[:,0]
+    mid=np.where((cx>-rp)&(cx<W+rp),mid,cx); return mid.astype(np.float32),M.astype(np.float32),rp
+def calm(fo,k): b=cv2.GaussianBlur(fo,(0,0),7); m=.45*k; return (fo*(1-m)+b*m)*(1-.26*k)
+def lay(fo,UI,A,mask,k=1.,s=None):      # a page of see-through panels over the forest, shown where mask=1
+    s=scrim(fo,1.) if s is None else s; a=A[...,None]; pg=s*(1-a)+UI*a; m=(mask*k)[...,None]; o=fo*(1-m)+pg*m; o[:HD]=fo[:HD]; return o
+def head(o,k): # header stays on top of everything; only its labels change
+    UI,A=(SET,SA) if k else (LIB,LA); a=A[:HD,:,None]; b=cv2.GaussianBlur(o[:HD+20],(0,0),6)[:HD]*.62; o[:HD]=b*(1-a)+UI[:HD]*a; return o
+def pick(u):   # nearest rendered camera frame
+    if u<=1e-4: return 'plate0.exr',0.
+    if u>=1-1e-4: return 'plate1.exr',1.
+    j=min((abs(path.us[k]-u),k) for k in HAVE)[1]; return f'pan/{j:04d}.exr',float(path.us[j])
+HAVE=[k for k in range(path.FIRST,path.LAST+1) if os.path.exists(f'pan/{k:04d}.exr')]
+def library(fo): return lay(fo,LIB,LA,np.ones((H,W),np.float32),s=calm(fo,1.))
+def f_lib(T): return head(library(forest(0.,T,'plate0.exr')),0)
+def f_set(T): fo=forest(1.,T,'plate1.exr'); return head(lay(fo,SET,SA,np.ones((H,W),np.float32)),1)
+def f_open(t,T):
+    n,u=pick(float(path.u_of(t))); fo=forest(u,T,n); o=fo; k=0
+    if t<path.FALL+.15:
+        m=wipe(t); pg=library(fo)
+        if t<path.FALL:   # the leaf's shadow falls on the page
+            x,y=path.pos(t); sh=cv2.GaussianBlur(warp(sprite(round(t*60)),x*W+24,y*H+38,365)[...,3],(0,0),13)[...,None]; pg=pg*(1-.42*sh*(1-m[...,None]))
+        o=pg*(1-m[...,None])+fo*m[...,None]
+    if u>0:
+        mid,M,rp=trunk(n,u); s=ss(xx,mid[:,None]-6,mid[:,None]+6); o=lay(o,SET,SA,s*(1-M)); k=mid[:HD].mean()<W*.72
+    return hero(head(o,k),t)
+CL=1.25; G=np.random.default_rng(21); GL=[(G.uniform(-.20,.20),G.uniform(.10,1.0),G.uniform(90,230),G.integers(0,150),G.uniform(-.5,.5),bool(G.random()<.5),G.uniform(0,6)) for _ in range(8)]
+def f_close(t,T):
+    tt=t/CL; n,u=pick(float(1-(.35*ss(tt,0,1)+.65*path.ease(tt)))); fo=forest(u,T,n); mid,M,rp=trunk(n,u); r=ss(xx,mid[:,None]-6,mid[:,None]+6)
+    if u>=1: r=np.ones_like(r); M=M*0
+    if u<=0: r=np.zeros_like(r); M=M*0
+    o=lay(fo,SET,SA,r*(1-M)); o=lay(o,LIB,LA,(1-r)*(1-M),s=calm(fo,1.)); o=head(o,mid[:HD].mean()<W*.72 if 0<u<1 else u>=1)
+    q=float(np.clip(mid.mean()/W,-.6,1.6)); L=np.zeros((H,W,4),np.float32)      # a few leaves are pulled along with it
+    for dx,y,sz,f0,ro,fl,ph in GL:
+        x=.5+(q-.5)*1.25+dx; yy_=y-.10*tt+.03*math.sin(ph+tt*7)
+        if -.2<x<1.2: S=warp(sprite((f0+t*130)%path.NLEAF),x*W,yy_*H,sz,ro-tt*1.3,fl); L=L*(1-S[...,3:])+S
+    b=max(1,int(26*ss(tt,.2,.5)*(1-ss(tt,.6,.95))))|1; L=cv2.blur(cv2.blur(L,(b,1)),(max(1,b//2)|1,1)); return o*(1-L[...,3:])+L[...,:3]
+# ---- one continuous take ----
+F=60; SEQ=[('lib',1.4),('open',path.END),('set',4.0),('close',CL),('lib',1.6)]
+def where(i):
+    a=0
+    for k,d in SEQ:
+        n=int(round(d*F))
+        if i<a+n: return k,(i-a)/F
+        a+=n
+TOTAL=sum(int(round(d*F)) for _,d in SEQ)
+def frame(i):
+    k,t=where(i); T=i/F
+    if k in('lib','set'): T=(i//2*2)/F
+    o=f_lib(T) if k=='lib' else f_set(T) if k=='set' else f_open(t,T) if k=='open' else f_close(t,T); return np.vstack([TB,(np.clip(o,0,1)*255+.5).astype(np.uint8)])
 if __name__=='__main__':
-    mode=sys.argv[1]
-    if len(sys.argv)>4:
-        F=[frame(mode,int(i)) for i in sys.argv[4].split(',')]; c=int(sys.argv[2]); F=[cv2.resize(f,None,fx=.5,fy=.5,interpolation=cv2.INTER_AREA) for f in F] if c>1 else F; cv2.imwrite(sys.argv[3],np.vstack([np.hstack(F[a:a+c]) for a in range(0,len(F),c)]))
-    else:
-        d=sys.argv[3]; os.makedirs(d,exist_ok=True); n={'open':path.N,'close':int(CL*60)+1,'loop':240,'bare':240}[mode]; a,st=int(sys.argv[2].split('/')[0]),int(sys.argv[2].split('/')[1])
-        for i in range(a,n,st): cv2.imwrite(f'{d}/{i:04d}.png',frame(mode,i))
+    if len(sys.argv)>3:   # contact sheet: compose.py <cols> <out> <frames>
+        c=int(sys.argv[1]); R=[frame(int(i)) for i in sys.argv[3].split(',')]; R=[cv2.resize(f,None,fx=.5,fy=.5,interpolation=cv2.INTER_AREA) for f in R] if c>1 else R; cv2.imwrite(sys.argv[2],np.vstack([np.hstack(R[a:a+c]) for a in range(0,len(R),c)]))
+    else:                 # compose.py <part>/<parts> <dir>
+        a,s=map(int,sys.argv[1].split('/')); os.makedirs(sys.argv[2],exist_ok=True)
+        for i in range(a,TOTAL,s):
+            k,_=where(i)
+            if k in('lib','set') and i%2 and where(i-1)[0]==k: continue
+            cv2.imwrite(f'{sys.argv[2]}/{i:04d}.png',frame(i))
