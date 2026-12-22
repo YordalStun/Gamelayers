@@ -70,8 +70,8 @@ const G=[["Main pages",[
 ["Startup and in-game",[
 ["splash","Forest splash","The same splash you have now, with the forest behind it and one leaf that lands on the loading line.","2.2 seconds, today's is 1.8. Today's splash stays for every other theme.",1],
 ["badge","Forest in-game badge","Now with real plants: a leafy vine grows along the top, moss fills the bottom and ferns fan out at the ends. A leaf still lands on it and falls off as it leaves.","The badge keeps its size, place and timing; only the plants reach past the edge. The game scene is only a stand-in."],
-["penta","Pentakill","Inside the same small badge: five claws rip through burnt bark, one for each kill. Then PENTAKILL slams in, green fire fills it and thorns grow round the edge. It burns away when it's done.","Same size and place as the normal badge. About 4.5 seconds, a normal one is about 3. Only for your own pentakills."],
-["ace","Ace","The same five claws, then ACE slams in and the badge fills with orange fire.","Same size and place as the normal badge. About 4.5 seconds. Only for your own aces, a teammate's ace shows nothing."]]]];
+["penta","Pentakill","The normal dark badge, kept simple. Five small claw marks count up your kills, PENTAKILL lands on the fifth, and green embers glow along the bottom.","Same size and place as the normal badge. About 3.7 seconds, a normal one is about 3. Only for your own pentakills."],
+["ace","Ace","The same five claw marks in orange, then ACE lands over glowing embers.","Same size and place as the normal badge. About 3.7 seconds. Only for your own aces, a teammate's ace shows nothing."]]]];
 const A=G.flatMap(g=>g[1]),$=i=>document.getElementById(i),v=$('v'),S={},busy={},again={},tm={};let cur=0,db=null,ready=false;
 const st=i=>S[i]?.status??(A.find(a=>a[0]===i)[4]?'yes':''),word={yes:'Approved',no:'Change it','':'Waiting for you'};
 $('list').innerHTML=G.map(g=>`<h3>${g[0]}</h3>`+g[1].map(a=>`<button class="row" id="r-${a[0]}"><img src="p/${a[0]}.jpg" alt="" loading="lazy"><span>${a[1]}<br><small></small></span></button>`).join('')).join('');
