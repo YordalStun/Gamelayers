@@ -44,7 +44,8 @@ std::vector<Opt> options(int key) {
     case K_CODEC: return {{"h264", L"H.264 \u2014 plays everywhere"}, {"hevc", L"HEVC \u2014 smaller"}, {"av1", L"AV1 \u2014 smallest (RTX 40+)"}};
     case K_BITRATE: return {{"0", L"Automatic"}, {"10000", L"10 Mb/s"}, {"20000", L"20 Mb/s"}, {"40000", L"40 Mb/s"}, {"60000", L"60 Mb/s"}};
     case K_AAC: return {{"128", L"128 kb/s"}, {"160", L"160 kb/s"}, {"192", L"192 kb/s"}, {"256", L"256 kb/s"}};
-    case K_ARCHIVE_CODEC: return {{"av1", L"AV1 (smallest)"}, {"hevc", L"HEVC"}, {"h264", L"H.264"}};
+    case K_ARCHIVE_CODEC: return {{"av1", L"AV1 (small, plays on most PCs)"}, {"hevc", L"H.265"}, {"h264", L"H.264 (largest)"},
+                                   {"vvc", L"H.266 (smallest, very slow, few PCs can play it)"}};
     case K_ARCHIVE_WINDOW:
       return {{"01:00-07:00", L"01:00 \u2013 07:00"}, {"00:00-06:00", L"00:00 \u2013 06:00"}, {"02:00-08:00", L"02:00 \u2013 08:00"},
               {"00:00-24:00", L"Any time the PC is idle"}};
@@ -530,10 +531,12 @@ void SettingsWindow::paint() {
         const auto st = bench_.state;
         const bool has = !bench_.result.template_id.empty();
         const QualityTemplate* cur = matching_template(cfg_);
-        const bool in_use = has && cur && bench_.result.template_id == cur->id;
-        const std::wstring detail = widen(bench_details(bench_.result));
+        const std::string& old_codec = bench_.result.archive_codec;  // for shrinking old matches
+        const bool in_use = has && cur && bench_.result.template_id == cur->id && (old_codec.empty() || old_codec == cfg_.archive_codec);
+        const std::wstring detail = widen(bench_details(bench_.result)), detail2 = widen(bench_archive_text(bench_.result));
+        auto lines = [&](const std::wstring& t) { return t.empty() ? 0.f : 18.f * std::ceil(cv_.text_width(t, 13) * 1.04f / (cw - 44)); };
         const float hh = st == BenchView::Idle ? 72.f : st == BenchView::Ask ? 128.f : st == BenchView::Running ? 96.f
-                         : 98.f + 18.f * std::ceil(cv_.text_width(detail, 13) / (cw - 44));
+                         : 98.f + lines(detail) + (detail2.empty() ? 0.f : 6.f + lines(detail2));
         D2D1_RECT_F r{cx, y, cx + cw, y + hh};
         cv_.fill(r, kPanel, 1, 14);
         cv_.hgrad({r.left, r.top + 14, r.left + 3, r.bottom - 14}, kCyan, kViolet, 1, 1.5f);
@@ -550,8 +553,8 @@ void SettingsWindow::paint() {
                    {lx, r.top + 37, rx - 170, r.top + 58}, 13, kMuted);
           btn(rx, r.top + 19, has ? L"Test again" : L"Test my PC", K_BENCH_ASK, !has);
         } else if (st == BenchView::Ask) {
-          cv_.text(L"Is it OK to run a quick video test?", {lx, r.top + 13, rx, r.top + 37}, 15, kText, 1, DWRITE_FONT_WEIGHT_SEMI_BOLD);
-          cv_.para(L"It records a short made-up video, which takes about 10 to 30 seconds and keeps your graphics card busy. "
+          cv_.text(L"Is it OK to run a quick test?", {lx, r.top + 13, rx, r.top + 37}, 15, kText, 1, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+          cv_.para(L"It records a short made-up video, then tries shrinking it. That takes less than a minute and keeps your PC busy. "
                    L"The video is deleted straight after, and nothing leaves your PC. Close any game first.",
                    {lx, r.top + 38, rx, r.top + 78}, 13, kMuted);
           const float left = btn(rx, r.bottom - 46, L"Yes, test my PC", K_BENCH_YES, true);
@@ -567,7 +570,8 @@ void SettingsWindow::paint() {
         } else {
           cv_.text(widen(bench_headline(bench_.result)), {lx, r.top + 13, rx, r.top + 37}, 15,
                    has && !bench_.result.struggles ? kGreen : kGold, 1, DWRITE_FONT_WEIGHT_SEMI_BOLD);
-          cv_.para(detail, {lx, r.top + 39, rx, r.bottom - 48}, 13, kMuted);
+          cv_.para(detail, {lx, r.top + 39, rx, r.top + 41 + lines(detail)}, 13, kMuted);
+          if (!detail2.empty()) cv_.para(detail2, {lx, r.top + 45 + lines(detail), rx, r.bottom - 48}, 13, kMuted);
           float left = rx;
           if (in_use) {
             cv_.text(L"In use", {rx - 90, r.bottom - 46, rx - 4, r.bottom - 12}, 13.5f, kGreen, 1, DWRITE_FONT_WEIGHT_SEMI_BOLD,
@@ -575,7 +579,7 @@ void SettingsWindow::paint() {
             left = rx - 90;
           } else if (has) {
             for (auto& t : quality_templates())
-              if (bench_.result.template_id == t.id) left = btn(rx, r.bottom - 46, L"Use " + widen(t.name), K_BENCH_USE, true);
+              if (bench_.result.template_id == t.id) left = btn(rx, r.bottom - 46, old_codec.empty() ? L"Use " + widen(t.name) : std::wstring(L"Use these settings"), K_BENCH_USE, true);
           }
           btn(left, r.bottom - 46, L"Test again", K_BENCH_ASK, false);
         }
@@ -692,8 +696,8 @@ void SettingsWindow::paint() {
       stepper(K_RETENTION, L"Keep full quality for", L"After this, recordings are compressed overnight (if turned on below).",
               std::format(L"{} day{}", cfg_.retention_days, cfg_.retention_days == 1 ? L"" : L"s"));
       heading(L"NIGHT-TIME COMPRESSION");
-      toggle(H_TOGGLE, K_ARCHIVE_ON, L"Compress old recordings", L"Uses the graphics card while you're away. Saves 60\u201380% of the space.", cfg_.archive_enabled);
-      choice(K_ARCHIVE_CODEC, L"Compress to", L"AV1 needs an RTX 40 or newer to be quick.");
+      toggle(H_TOGGLE, K_ARCHIVE_ON, L"Compress old recordings", L"Runs while you're away. Saves 60\u201380% of the space.", cfg_.archive_enabled);
+      choice(K_ARCHIVE_CODEC, L"Compress to", L"Test my PC, on the Recording page, finds the best one for this PC.");
       choice(K_ARCHIVE_WINDOW, L"When", L"Only runs if the PC is idle and no game is open.");
       break;
     case 5:  // Crew Clips

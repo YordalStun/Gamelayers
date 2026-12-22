@@ -161,3 +161,62 @@ TEST("benchmark: saves and loads, and a broken file is ignored") {
   CHECK(!bench_from_json(nlohmann::json()).has_value());
   CHECK(!bench_from_json({{"steps", {{{"fps", "sixty"}}}}}).has_value());
 }
+
+namespace {
+ArchiveStep arch(const char* codec, double speed, bool plays = true, bool file_ok = true, bool hw = false) {
+  return {codec, std::string("lib") + codec, hw, speed, file_ok, plays};
+}
+BenchResult pc_with(std::vector<ArchiveStep> a) {
+  auto r = pc(1080, {step("dragon", 400)});
+  r.archive = std::move(a);
+  decide(r);
+  return r;
+}
+}  // namespace
+
+TEST("benchmark: old matches get the smallest format that is quick enough and plays back") {
+  CHECK_EQ(pc_with({arch("av1", 8), arch("vvc", 0.2)}).archive_codec, std::string("av1"));
+  CHECK_EQ(pc_with({arch("av1", 8), arch("vvc", 0.6)}).archive_codec, std::string("vvc"));
+  CHECK_EQ(pc_with({arch("av1", 8), arch("vvc", 3, false)}).archive_codec, std::string("av1"));  // Windows can't show it
+  CHECK_EQ(pc_with({arch("av1", 8, false), arch("vvc", 3, false), arch("hevc", 9)}).archive_codec, std::string("hevc"));
+  CHECK_EQ(pc_with({arch("av1", 8, true, false)}).archive_codec, std::string(""));               // a bad video never wins
+  CHECK_EQ(pc_with({}).archive_codec, std::string(""));
+}
+
+TEST("benchmark: the archive result is said in plain words") {
+  CHECK_EQ(bench_archive_text(pc_with({arch("av1", 8.3), arch("vvc", 0.2)})),
+           std::string("Old matches shrink to AV1: 8 times faster than real time. H.266 is too slow here."));
+  CHECK_EQ(bench_archive_text(pc_with({arch("av1", 0.7), arch("vvc", 0.1, false)})),
+           std::string("Old matches shrink to AV1: 42 minutes of matches an hour. Windows can't play H.266 on this PC."));
+  CHECK_EQ(bench_archive_text(pc_with({arch("av1", 2, false)})),
+           std::string("Old matches stay as they were recorded, because this PC can't shrink them well. "
+                       "AV1 needs Microsoft's free AV1 Video Extension to play."));
+  CHECK_EQ(bench_archive_text(pc_with({})), std::string(""));
+}
+
+TEST("benchmark: first setup turns shrinking off when nothing passed, Settings never does") {
+  Config c = Config::defaults();
+  apply_recommended(c, pc_with({arch("av1", 2, false)}), true);
+  CHECK(!c.archive_enabled);
+  c = Config::defaults();
+  apply_recommended(c, pc_with({arch("av1", 2, false)}), false);
+  CHECK(c.archive_enabled);
+  CHECK_EQ(c.archive_codec, std::string("av1"));
+  apply_recommended(c, pc_with({arch("av1", 2, false), arch("hevc", 9)}), false);
+  CHECK_EQ(c.archive_codec, std::string("hevc"));
+  c = Config::defaults();
+  apply_recommended(c, pc_with({}), true);  // not tested: left alone
+  CHECK(c.archive_enabled);
+}
+
+TEST("benchmark: the archive part is saved, and results from before it still load") {
+  auto r = pc_with({arch("av1", 8.3, true, true, true), arch("vvc", 0.2)});
+  auto back = bench_from_json(bench_to_json(r));
+  CHECK(back.has_value());
+  CHECK_EQ(back->archive_codec, std::string("av1"));
+  CHECK(back->archive[0].hw_encoder);
+  CHECK_EQ(bench_archive_text(*back), bench_archive_text(r));
+  auto old = bench_to_json(r);
+  old.erase("archive");
+  CHECK(bench_from_json(old).has_value());
+}

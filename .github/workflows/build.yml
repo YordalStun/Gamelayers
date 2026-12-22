@@ -23,7 +23,7 @@ jobs:
       - name: Install MinGW-w64
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q --no-install-recommends g++-mingw-w64-x86-64-posix mingw-w64-tools ninja-build zip nsis
+          sudo apt-get install -y -q --no-install-recommends g++-mingw-w64-x86-64-posix mingw-w64-tools ninja-build nasm cmake zip nsis
 
       - name: Cache FFmpeg and OpenSSL for Windows
         uses: actions/cache@v4

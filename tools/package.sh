@@ -41,7 +41,7 @@ if [ "$PLATFORM" = "win64" ]; then
     D="$OUT/GameLayers-$LABEL-win64"; rm -rf "$D"; mkdir -p "$D/licenses"
     cp "$BUILD/client/GameLayers.exe" "$D/"
     cp "$ROOT"/third_party/ffmpeg-win64/bin/*.dll "$D/"
-    cp "$ROOT/third_party/ffmpeg-win64/LICENSE-FFmpeg.txt" "$D/licenses/"
+    cp "$ROOT"/third_party/ffmpeg-win64/LICENSE-*.txt "$D/licenses/"
     echo "$STAMP" > "$D/BUILD.txt"
     check_deps "$D"
     (cd "$OUT" && zip -qr "GameLayers-$LABEL-win64.zip" "GameLayers-$LABEL-win64")

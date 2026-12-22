@@ -323,11 +323,12 @@ int run_screenshots(HINSTANCE inst, const fs::path& out) {
     r.screen_w = 2560; r.screen_h = 1440;
     r.ram_gb = 16; r.disk_mb_s = 500; r.disk_free_gb = 400;
     r.steps = {{"baron", 2560, 1440, 60, 16000, 96, false}, {"dragon", 1920, 1080, 60, 10000, 240, true, 0, 3.1, true}};
+    r.archive = {{"av1", "av1_nvenc", true, 8.2, true, true}, {"vvc", "libvvenc", false, 0.3, true, false}};
     decide(r);
     set.show(cfg, 0);
     set.set_bench({ui::BenchView::Ask, 0, L"", {}});
     saved += shoot(set.hwnd(), out / L"4b-settings-pc-test-ask.png");
-    set.set_bench({ui::BenchView::Running, 0.46, L"Recording 1080p at 60 fps", {}});
+    set.set_bench({ui::BenchView::Running, 0.66, L"Shrinking it to AV1", {}});
     saved += shoot(set.hwnd(), out / L"4c-settings-pc-test-running.png");
     Config other = cfg;
     apply_template(other, quality_templates()[1]);

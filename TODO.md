@@ -95,12 +95,19 @@ The user picks the archive codec and quality in settings:
 - **H.265 / HEVC** (good compression, wide hardware support).
 - **H.264** (fastest, largest files).
 - **H.266 / VVC** (maximum compression, very slow, software only). Shown with a warning in settings.
+- **Graphics card first, processor second.** NVIDIA cards do AV1 (RTX 40 and newer), H.265 and H.264. Every other PC makes AV1 on the processor, and H.266 always runs there.
+- **A match is never swapped for one this PC can't play.** The app plays videos with Windows' own decoders. AV1 needs Microsoft's free AV1 Video Extension on some PCs, and most can't show H.266 at all. The archiver checks each result and keeps the original if it won't play.
+- [ ] Give the app's player its own AV1 and H.266 decoding, so neither depends on Windows.
+- [ ] Making clips and thumbnails from an AV1 match needs an AV1 decoder in our video library too.
+- [ ] AV1 on AMD and Intel graphics cards.
 - Each codec has a quality setting (CRF or CQ).
 - Originals are deleted only after the archive is verified **and** the retention period has passed.
 - **Acceptance:** each codec produces a playable archive, keeps all five audio tracks, and the original is kept until verification passes.
 
 ### 3.3 Storage and retention (decided)
 - Total storage cap: default **100 GB**, set by the user. When full, the oldest footage is compressed or removed first.
+- **Two folders (decided):** new matches land in the main recordings folder. Older ones are shrunk and move to the archive folder, which can be on another drive. Each has its own space limit.
+- [ ] Build the archive folder: the setting exists, but shrunken matches stay in the main folder today. The Library has to show both folders, and a match has to stay whole if a drive is unplugged halfway.
 - Originals are kept **14 days** by default (user-configurable).
 - Highlights and sessions marked "keep" are never removed automatically.
 
@@ -297,19 +304,31 @@ The user picks the archive codec and quality in settings:
 ### 6.5 First setup (being designed, screen by screen)
 Today's three welcome pages are thrown out. The new setup starts from a blank page and has to look amazing.
 
-- [ ] **Screen 1: Welcome aboard.** The logo's layers fly in through the forest and lock together, the sun comes up, and two routes appear: **Recommended** and **Custom**. Forest is selected from the start.
-- [ ] **Recommended route:** asks if it may run a quick video performance test. Only runs it after a yes. The result sets quality, video format, storage cap and theme. After a no, it uses the normal defaults.
-- [ ] **Custom route:** the user makes each choice, theme included.
-- [ ] The remaining screens: agreed one at a time.
+- [x] **Screen 1: Welcome aboard (approved).** The logo's layers fly in through the forest and lock together, the sun comes up, and two routes appear: **Recommended** and **Custom**. Forest is selected from the start. The leaves swing in the wake of each layer.
+- [ ] **Moving between screens (decided):** the camera really walks. Not a zoom, not a slide sideways. Every step goes further along one forest path, and the last one comes out into a sunny glade. Draft in `docs/mockups/setup`.
+- [ ] **Recommended route,** in this order:
+  1. **Can we test your PC?** Only runs after a yes. A no uses the normal defaults.
+  2. **The test:** drive, recording, then shrinking with AV1 and H.266. The background stands still while it runs, so it doesn't spoil the result.
+  3. **What we suggest:** recording quality, format for old matches, look, and how the drive did. One button takes it all; "Change something" opens the choices.
+  4. **Folders:** main recordings first, then the archive. The archive starts on the drive with the most room.
+  5. **Space:** how much each folder may use, shown in GB and in hours of matches.
+  6. **You're all set,** in the glade.
+- [ ] **Custom route:** the user makes each choice, theme included. Not designed yet.
+- Low performance mode and "animations off" fade between screens instead of walking.
 
 ### 6.6 PC test (built, waiting for a try on a real gaming PC)
-- Records a short made-up moving scene, at the screen's own size, with the app's real scaler, encoder and file writer. Takes about 10 to 30 seconds.
+- Records a short made-up moving scene, at the screen's own size, with the app's real scaler, encoder and file writer. Takes less than a minute, shrinking included.
 - Starts at the best quality the screen can use and steps down until one passes. To pass, a quality must:
   - run at least 2 times faster than it needs to, because a game uses the same PC
   - miss at most 1% of frames in a real-time recording
   - use at most 20% of the processor
   - write at most a quarter of what the drive can handle
   - leave a video that opens with the right size and length
+- Then shrinks that same video the way old matches are shrunk: **AV1**, then **H.266**, and H.265 only if AV1 won't do. It suggests the one with the smallest files that:
+  - runs at half of real time or faster, so one night handles at least 3 hours of matches
+  - gives a whole video of the right size and length
+  - plays back on this PC
+- If none pass, first setup leaves old matches as they were recorded.
 - Picks **Forest** or **low performance mode** too. Saved for when themes are built.
 - Suggests a storage cap of at most half the free space, up to 100 GB. Used by first setup only.
 - Stops at once when a game starts. The test files are always removed. Nothing leaves the PC.

@@ -1,9 +1,14 @@
 #include "archive.h"
+#include <mfapi.h>
+#include <mfidl.h>
+#include <mfreadwrite.h>
+#include <wrl/client.h>
 #include <algorithm>
 #include <chrono>
 #include <format>
 #include <vector>
 #include "ffmpeg.h"
+#include "gl/benchmark.h"
 #include "gl/log.h"
 #include "gl/schedule.h"
 #include "gl/session.h"
@@ -12,6 +17,8 @@
 #include "guard.h"
 #include "muxer.h"
 #include "paths.h"
+
+using Microsoft::WRL::ComPtr;
 
 namespace gl {
 namespace {
@@ -55,9 +62,18 @@ AVPixelFormat pick_d3d11(AVCodecContext*, const AVPixelFormat* f) {
   return f[0];
 }
 
-bool compress_impl(const fs::path& src, const fs::path& dst, const std::string& codec, int cq, bool use_gpu_decode,
+enum class Failed { No, Decoder, Encoder, Other };  // Decoder / Encoder: before anything was written
+
+// Encoders for the processor, for PCs whose graphics card can't make this format.
+const char* software_encoder(const std::string& codec) {
+  return codec == "av1" ? "libsvtav1" : codec == "vvc" ? "libvvenc" : nullptr;
+}
+
+bool compress_impl(const fs::path& src, const fs::path& dst, const std::string& encoder, int cq, bool use_gpu_decode,
                    const std::function<bool()>& cancel, const std::function<void(double)>& progress, std::string* err,
-                   bool* decode_failed) {
+                   Failed* failed, CompressStats* stats) {
+  const bool software = encoder.starts_with("lib");
+  *failed = Failed::Other;
   auto fail = [&](std::string m) { if (err) *err = std::move(m); return false; };
   AVFormatContext* in = nullptr;
   AVFormatContext* out = nullptr;
@@ -67,6 +83,8 @@ bool compress_impl(const fs::path& src, const fs::path& dst, const std::string& 
   AVPacket* pkt = av_packet_alloc();
   AVPacket* opkt = av_packet_alloc();
   AVFrame* frm = av_frame_alloc();
+  AVFrame* conv = nullptr;       // the encoder's own pixel format, when it differs
+  SwsContext* sws = nullptr;
   std::vector<AVPacket*> held;  // audio read before the encoder (and header) exist
   struct Cleanup {
     std::function<void()> f;
@@ -74,6 +92,8 @@ bool compress_impl(const fs::path& src, const fs::path& dst, const std::string& 
   } cleanup{[&] {
     for (auto* p : held) av_packet_free(&p);
     av_frame_free(&frm);
+    av_frame_free(&conv);
+    sws_freeContext(sws);
     av_packet_free(&opkt);
     av_packet_free(&pkt);
     avcodec_free_context(&enc);
@@ -105,8 +125,8 @@ bool compress_impl(const fs::path& src, const fs::path& dst, const std::string& 
   }
   if ((r = avcodec_open2(dec, dc, nullptr)) < 0) return fail("decoder: " + av_err(r));
 
-  const AVCodec* ec = avcodec_find_encoder_by_name((codec + "_nvenc").c_str());
-  if (!ec) return fail(codec + "_nvenc is not in this build");
+  const AVCodec* ec = avcodec_find_encoder_by_name(encoder.c_str());
+  if (!ec) { *failed = Failed::Encoder; return fail(encoder + " is not in this build"); }
 
   avformat_alloc_output_context2(&out, nullptr, "mp4", u8(dst).c_str());
   if (!out) return fail("mp4 context");
@@ -158,7 +178,18 @@ bool compress_impl(const fs::path& src, const fs::path& dst, const std::string& 
     enc->colorspace = f->colorspace;
     enc->color_primaries = f->color_primaries;
     enc->color_trc = f->color_trc;
-    if (f->format == AV_PIX_FMT_D3D11 && f->hw_frames_ctx) {
+    if (software) {
+      // These want whole frame numbers for times; recordings run at a fixed rate.
+      const int fps = std::max(1, (int)std::lround(av_q2d(enc->framerate)));
+      enc->framerate = {fps, 1};
+      enc->time_base = {1, fps};
+      enc->pix_fmt = encoder == "libvvenc" ? AV_PIX_FMT_YUV420P10 : AV_PIX_FMT_YUV420P;
+      if (f->format != enc->pix_fmt) {
+        sws = sws_getContext(f->width, f->height, (AVPixelFormat)f->format, f->width, f->height, enc->pix_fmt,
+                             SWS_POINT, nullptr, nullptr, nullptr);
+        if (!sws) { fail("unsupported pixel format"); return false; }
+      }
+    } else if (f->format == AV_PIX_FMT_D3D11 && f->hw_frames_ctx) {
       enc->pix_fmt = AV_PIX_FMT_D3D11;
       enc->hw_frames_ctx = av_buffer_ref(f->hw_frames_ctx);
     } else if (f->format == AV_PIX_FMT_YUV420P || f->format == AV_PIX_FMT_NV12) {
@@ -169,14 +200,22 @@ bool compress_impl(const fs::path& src, const fs::path& dst, const std::string& 
     }
     if (out->oformat->flags & AVFMT_GLOBALHEADER) enc->flags |= AV_CODEC_FLAG_GLOBAL_HEADER;
     AVDictionary* o = nullptr;
-    av_dict_set(&o, "preset", "p5", 0);
-    av_dict_set(&o, "tune", "hq", 0);
-    av_dict_set(&o, "rc", "vbr", 0);
-    av_dict_set_int(&o, "cq", cq, 0);
-    av_dict_set_int(&o, "b", 0, 0);
+    if (encoder == "libsvtav1") {
+      av_dict_set(&o, "preset", "8", 0);
+      av_dict_set_int(&o, "crf", std::clamp(cq + 5, 1, 63), 0);  // about the same look as NVENC's cq
+    } else if (encoder == "libvvenc") {
+      av_dict_set(&o, "preset", "faster", 0);
+      av_dict_set_int(&o, "qp", std::clamp(cq + 2, 1, 63), 0);
+    } else {
+      av_dict_set(&o, "preset", "p5", 0);
+      av_dict_set(&o, "tune", "hq", 0);
+      av_dict_set(&o, "rc", "vbr", 0);
+      av_dict_set_int(&o, "cq", cq, 0);
+      av_dict_set_int(&o, "b", 0, 0);
+    }
     int rr = avcodec_open2(enc, ec, &o);
     av_dict_free(&o);
-    if (rr < 0) { fail("encoder: " + av_err(rr)); return false; }
+    if (rr < 0) { *failed = Failed::Encoder; fail("encoder: " + av_err(rr)); return false; }
     avcodec_parameters_from_context(ovs->codecpar, enc);
     ovs->time_base = enc->time_base;
     AVDictionary* mo = nullptr;
@@ -192,10 +231,33 @@ bool compress_impl(const fs::path& src, const fs::path& dst, const std::string& 
     held.clear();
     return true;
   };
+  int64_t first_pts = AV_NOPTS_VALUE, last_pts = AV_NOPTS_VALUE, src_last = 0;
   auto on_frame = [&](AVFrame* f) -> bool {
     if (!enc && !open_encoder(f)) return false;
     f->pts = f->best_effort_timestamp;
     f->pict_type = AV_PICTURE_TYPE_NONE;
+    if (first_pts == AV_NOPTS_VALUE) first_pts = f->pts;
+    src_last = f->pts;
+    if (software) {
+      const int64_t n = av_rescale_q(f->pts, ivs->time_base, enc->time_base);
+      if (last_pts != AV_NOPTS_VALUE && n <= last_pts) { av_frame_unref(f); return true; }
+      last_pts = n;
+      if (sws) {
+        if (!conv) conv = av_frame_alloc();
+        av_frame_unref(conv);
+        conv->format = enc->pix_fmt;
+        conv->width = f->width;
+        conv->height = f->height;
+        int rr = av_frame_get_buffer(conv, 0);
+        if (rr >= 0) rr = av_frame_copy_props(conv, f);
+        if (rr >= 0) rr = sws_scale(sws, f->data, f->linesize, 0, f->height, conv->data, conv->linesize);
+        av_frame_unref(f);
+        if (rr < 0) { fail("convert: " + av_err(rr)); return false; }
+        f = conv;
+      }
+      f->pts = n;
+      f->duration = 1;
+    }
     int rr = avcodec_send_frame(enc, f);
     av_frame_unref(f);
     if (rr < 0) { fail("encode: " + av_err(rr)); return false; }
@@ -206,7 +268,7 @@ bool compress_impl(const fs::path& src, const fs::path& dst, const std::string& 
       int rr = avcodec_receive_frame(dec, frm);
       if (rr == AVERROR(EAGAIN) || rr == AVERROR_EOF) return true;
       if (rr < 0) {
-        if (decode_failed) *decode_failed = !enc;  // failed before any frame: retry without the GPU decoder
+        if (!enc) *failed = Failed::Decoder;  // failed before any frame: retry without the GPU decoder
         fail("decode: " + av_err(rr));
         return false;
       }
@@ -215,7 +277,9 @@ bool compress_impl(const fs::path& src, const fs::path& dst, const std::string& 
   };
 
   int64_t last_progress = 0;
+  const int64_t began = steady_ms();
   while ((r = av_read_frame(in, pkt)) >= 0) {
+    if (stats && stats->max_s > 0 && steady_ms() - began > stats->max_s * 1000) { av_packet_unref(pkt); break; }
     if (cancel && cancel()) { av_packet_unref(pkt); return fail("cancelled"); }
     const int si = pkt->stream_index;
     if (si == vs) {
@@ -226,7 +290,7 @@ bool compress_impl(const fs::path& src, const fs::path& dst, const std::string& 
       int rr = avcodec_send_packet(dec, pkt);
       av_packet_unref(pkt);
       if (rr < 0 && rr != AVERROR(EAGAIN)) {
-        if (decode_failed) *decode_failed = !enc;
+        if (!enc) *failed = Failed::Decoder;
         return fail("decode: " + av_err(rr));
       }
       if (!receive()) return false;
@@ -244,6 +308,13 @@ bool compress_impl(const fs::path& src, const fs::path& dst, const std::string& 
   avcodec_send_frame(enc, nullptr);
   if (!drain()) return false;
   if ((r = av_write_trailer(out)) < 0) return fail("trailer: " + av_err(r));
+  if (stats) {
+    stats->encoder = encoder;
+    stats->hw_encoder = !software;
+    stats->took_s = (steady_ms() - began) / 1000.0;
+    stats->video_s = first_pts == AV_NOPTS_VALUE ? 0 : (src_last - first_pts) * av_q2d(ivs->time_base) + 1 / av_q2d(enc->framerate);
+  }
+  *failed = Failed::No;
   return true;
 }
 
@@ -251,19 +322,50 @@ bool compress_impl(const fs::path& src, const fs::path& dst, const std::string& 
 
 bool compress_video(const fs::path& src, const fs::path& dst, const std::string& codec, int cq,
                     const std::function<bool()>& cancel, const std::function<void(double)>& progress,
-                    std::string* err) {
-  bool decode_failed = false;
-  bool ok = compress_impl(src, dst, codec, cq, true, cancel, progress, err, &decode_failed);
-  if (!ok && decode_failed) {
-    log_warn("archive: GPU decoding failed ({}), trying the CPU decoder", err ? *err : "");
+                    std::string* err, CompressStats* stats) {
+  struct Try { std::string encoder; bool gpu_decode; };
+  std::vector<Try> tries;
+  if (codec != "vvc") tries = {{codec + "_nvenc", true}, {codec + "_nvenc", false}};
+  if (const char* sw = software_encoder(codec)) tries.push_back({sw, false});
+  std::string why = "nothing here can make " + codec;
+  Failed failed = Failed::No;
+  for (size_t i = 0; i < tries.size(); ++i) {
+    // A second go with the CPU decoder only helps when the decoder was the problem.
+    if (i > 0 && failed == Failed::Encoder && tries[i].encoder == tries[i - 1].encoder) continue;
+    if (compress_impl(src, dst, tries[i].encoder, cq, tries[i].gpu_decode, cancel, progress, &why, &failed, stats)) return true;
     std::error_code ec;
     fs::remove(dst, ec);
-    ok = compress_impl(src, dst, codec, cq, false, cancel, progress, err, nullptr);
+    if (failed == Failed::Other) break;  // cancelled, a full drive, a broken recording: another encoder won't help
+    log_info("archive: {}{}: {}", tries[i].encoder, tries[i].gpu_decode ? " with the GPU decoder" : "", why);
   }
-  if (!ok) {
-    std::error_code ec;
-    fs::remove(dst, ec);
+  if (err) *err = why;
+  return false;
+}
+
+bool windows_can_play(const fs::path& file) {
+  if (FAILED(MFStartup(MF_VERSION, MFSTARTUP_LITE))) return false;
+  bool ok = false;
+  {
+    ComPtr<IMFAttributes> at;
+    ComPtr<IMFSourceReader> rd;
+    ComPtr<IMFMediaType> want;
+    constexpr DWORD kVideo = (DWORD)MF_SOURCE_READER_FIRST_VIDEO_STREAM;
+    MFCreateAttributes(&at, 1);
+    if (at) at->SetUINT32(MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, TRUE);
+    if (SUCCEEDED(MFCreateSourceReaderFromURL(file.c_str(), at.Get(), &rd)) && SUCCEEDED(MFCreateMediaType(&want))) {
+      want->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video);
+      want->SetGUID(MF_MT_SUBTYPE, MFVideoFormat_RGB32);
+      if (SUCCEEDED(rd->SetCurrentMediaType(kVideo, nullptr, want.Get())))
+        for (int i = 0; i < 40 && !ok; ++i) {
+          DWORD flags = 0;
+          LONGLONG t = 0;
+          ComPtr<IMFSample> s;
+          if (FAILED(rd->ReadSample(kVideo, 0, nullptr, &flags, &t, &s)) || (flags & (MF_SOURCE_READERF_ERROR | MF_SOURCE_READERF_ENDOFSTREAM))) break;
+          ok = s != nullptr;
+        }
+    }
   }
+  MFShutdown();
   return ok;
 }
 
@@ -393,6 +495,7 @@ void ArchiveWorker::enforce_cap(const Config& c) {
 }
 
 bool ArchiveWorker::compress_one(const Config& c) {
+  if (c.archive_codec == unplayable_) return false;
   const fs::path root = paths::recordings(c);
   // Oldest eligible recording first.
   struct Cand { fs::path dir; Session s; double age; };
@@ -401,7 +504,12 @@ bool ArchiveWorker::compress_one(const Config& c) {
   for (auto& e : fs::directory_iterator(root, ec)) {
     if (!e.is_directory()) continue;
     auto s = load_session(e.path() / L"session.json");
-    if (!s || s->kept || s->state == SessionState::Recording || s->extra.contains("archive") || s->files.empty()) continue;
+    if (!s || s->kept || s->state == SessionState::Recording || s->files.empty()) continue;
+    if (s->extra.contains("archive")) {
+      // Done or given up on, unless it was only this format that wouldn't play and there's a new choice now.
+      const auto& a = s->extra["archive"];
+      if (!a.is_object() || !a.contains("tried") || a["tried"] == c.archive_codec) continue;
+    }
     const double a = age_days(*s);
     if (a < c.retention_days) continue;
     cands.push_back({e.path(), *s, a});
@@ -443,6 +551,19 @@ bool ArchiveWorker::compress_one(const Config& c) {
       auto s = load_session(cd.dir / L"session.json");
       if (s) {
         s->extra["archive"] = {{"skipped", "not smaller"}, {"at", utc_iso(unix_ms())}};
+        save_session(cd.dir / L"session.json", *s);
+      }
+      return true;
+    }
+    // And never swap a match for one this PC can't show (AV1 needs an add-on on some, H.266 on most).
+    if (!windows_can_play(tmp)) {
+      fs::remove(tmp, ec);
+      log_warn("archive: Windows can't play {} here; original kept", c.archive_codec);
+      unplayable_ = c.archive_codec;
+      set_status(std::format("This PC can't play {}, so old matches stay as they are", codec_name(c.archive_codec)));
+      auto s = load_session(cd.dir / L"session.json");
+      if (s) {
+        s->extra["archive"] = {{"skipped", "can't be played on this PC"}, {"tried", c.archive_codec}, {"at", utc_iso(unix_ms())}};
         save_session(cd.dir / L"session.json", *s);
       }
       return true;

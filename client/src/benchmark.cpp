@@ -1,4 +1,5 @@
 #include "benchmark.h"
+#include "archive.h"
 #include <roapi.h>
 #include <timeapi.h>
 #include <algorithm>
@@ -188,13 +189,12 @@ bool flat_out(GpuDevice& gpu, TestScene& scene, BenchStep& s, double secs, Bench
 }
 
 // A real recording: one frame when it's due, written to the recordings drive.
-bool paced(GpuDevice& gpu, TestScene& scene, BenchStep& s, double secs, const fs::path& dir, int cores,
+bool paced(GpuDevice& gpu, TestScene& scene, BenchStep& s, double secs, const fs::path& file, int cores,
            const std::function<bool()>& stop, const std::function<void(double)>& tick) {
-  TempFile f{dir / L"gamelayers-video-test.mkv"};
   VideoEncoder enc;
   Muxer mux;
   std::string err;
-  if (!enc.open(&gpu, settings_for(s), &err) || !mux.open(f.path, {{enc.ctx(), "Video"}}, &err)) {
+  if (!enc.open(&gpu, settings_for(s), &err) || !mux.open(file, {{enc.ctx(), "Video"}}, &err)) {
     log_warn("benchmark: {}", err);
     return true;  // judged as a bad file
   }
@@ -230,10 +230,35 @@ bool paced(GpuDevice& gpu, TestScene& scene, BenchStep& s, double secs, const fs
   mux.close();
   if (stop()) return false;
   s.missed_pct = counted > 0 ? std::min(100.0, 100.0 * (late + std::max<int64_t>(0, sent - saved)) / counted) : 100;
-  const auto mi = probe(f.path);
+  const auto mi = probe(file);
   s.file_ok = mi && mi->width == s.width && mi->height == s.height && std::abs(mi->duration_ms - took * 1000) < 700;
   s.paced = true;
   return true;
+}
+
+// Shrinks the test recording the way old matches are shrunk overnight, and checks it plays.
+ArchiveStep shrink(const fs::path& src, const std::string& codec, int cq, double secs, const std::function<bool()>& stop,
+                   const std::function<void(double)>& tick) {
+  ArchiveStep a;
+  a.codec = codec;
+  TempFile f{src.parent_path() / L"gamelayers-archive-test.mp4"};
+  CompressStats st;
+  st.max_s = secs;
+  std::string err;
+  const int64_t t0 = qpc_100ns();
+  const bool ok = compress_video(src, f.path, codec, cq, [&] { tick(std::min(1.0, seconds_since(t0) / secs)); return stop(); }, {}, &err, &st);
+  if (stop()) return a;
+  if (!ok) {
+    log_info("benchmark: archive {}: {}", codec, err);
+    return a;
+  }
+  a.encoder = st.encoder;
+  a.hw_encoder = st.hw_encoder;
+  a.speed = st.took_s > 0 ? st.video_s / st.took_s : 0;
+  const auto in = probe(src), out = probe(f.path);
+  a.file_ok = in && out && out->width == in->width && out->height == in->height && std::abs(out->duration_ms - st.video_s * 1000) < 700;
+  a.plays = a.file_ok && windows_can_play(f.path);
+  return a;
 }
 
 BenchResult run(const Config& cfg, HMONITOR mon, const BenchProgress& progress, const std::atomic<bool>* cancel,
@@ -267,7 +292,8 @@ BenchResult run(const Config& cfg, HMONITOR mon, const BenchProgress& progress, 
 
   // From the best quality down, until one passes.
   const auto list = bench_candidates(r.screen_h);
-  double at = 0.12;
+  double at = 0.10;
+  TempFile video{dir / L"gamelayers-video-test.mkv"};
   for (size_t i = 0; i < list.size() && !stop(); ++i) {
     const QualityTemplate& t = *list[i];
     BenchStep s;
@@ -276,12 +302,12 @@ BenchResult run(const Config& cfg, HMONITOR mon, const BenchProgress& progress, 
     s.kbps = t.kbps;
     recording_size(r.screen_w, r.screen_h, t.max_height, &s.width, &s.height);
     // Most PCs pass on the first or second try, so those get most of the bar.
-    const double span = i + 1 < list.size() ? (1.0 - at) * 0.6 : 1.0 - at;
+    const double span = i + 1 < list.size() ? (0.62 - at) * 0.6 : 0.62 - at;
     const std::string what = std::format("Recording {}p at {} fps", s.height, s.fps);
     say(at, what);
     if (!flat_out(gpu, scene, s, opt.flat_out_s, r, stop)) break;
     if (!flat_out_fails(s, r.disk_mb_s)) {
-      if (!paced(gpu, scene, s, opt.paced_s, dir, r.cores, stop,
+      if (!paced(gpu, scene, s, opt.paced_s, video.path, r.cores, stop,
                  [&](double d) { say(at + span * (0.25 + 0.75 * d), what); })) break;
     }
     const auto v = judge(s, r.disk_mb_s);
@@ -292,9 +318,25 @@ BenchResult run(const Config& cfg, HMONITOR mon, const BenchProgress& progress, 
     at += span;
     if (v == BenchVerdict::Pass) break;
   }
+  // Old matches: AV1 first, then H.266, which makes the smallest files but is slow. H.265 only if AV1 won't do.
+  if (!stop() && !r.steps.empty() && r.steps.back().file_ok) {
+    at = 0.62;
+    for (const char* codec : {"av1", "vvc", "hevc"}) {
+      if (stop()) break;
+      if (std::string(codec) == "hevc" && !r.archive.empty() && judge(r.archive[0]) == ArchiveVerdict::Pass) break;
+      const std::string what = std::format("Shrinking it to {}", codec_name(codec));
+      say(at, what);
+      const ArchiveStep a = shrink(video.path, codec, cfg.archive_quality, opt.archive_s, stop, [&](double d) { say(at + 0.15 * d, what); });
+      if (stop()) break;
+      log_info("benchmark: {} with {}: {:.2f} x real time, file {}, {}", codec_name(codec), a.encoder.empty() ? "nothing" : a.encoder, a.speed,
+               a.file_ok ? "ok" : "bad", a.plays ? "plays" : "doesn't play");
+      r.archive.push_back(a);
+      at += 0.15;
+    }
+  }
   r.cancelled = stop();
   decide(r);
-  log_info("benchmark: {} in {:.1f} s. {}", bench_headline(r), seconds_since(t0), bench_details(r));
+  log_info("benchmark: {} in {:.1f} s. {} {}", bench_headline(r), seconds_since(t0), bench_details(r), bench_archive_text(r));
   say(1.0, bench_headline(r));
   return r;
 }
@@ -340,15 +382,23 @@ int run_benchmark_cli() {
                      s.paced ? std::format(", {:.1f}% missed, {:.1f}% processor, video {}", s.missed_pct, s.cpu_pct, s.file_ok ? "ok" : "BAD")
                              : std::string(", no real-time part"),
                      judge(s, r.disk_mb_s) == BenchVerdict::Pass ? "passed" : "too much"));
+  for (auto& a : r.archive)
+    line(std::format("archive  {:5} with {}: {:.2f} x real time, video {}, {} -> {}", codec_name(a.codec), a.encoder.empty() ? "nothing" : a.encoder,
+                     a.speed, a.file_ok ? "ok" : "BAD", a.plays ? "plays here" : "doesn't play here",
+                     judge(a) == ArchiveVerdict::Pass ? "passed" : "no"));
   line(bench_headline(r));
   line(bench_details(r));
+  line(bench_archive_text(r));
   if (!r.template_id.empty())
-    line(std::format("Recommended: {}, {} GB storage cap, theme \"{}\". Took {:.1f} s.", r.template_id, r.storage_cap_gb, r.theme, seconds_since(t0)));
+    line(std::format("Recommended: {}, archive {}, {} GB storage cap, theme \"{}\". Took {:.1f} s.", r.template_id,
+                     r.archive_codec.empty() ? "off" : r.archive_codec, r.storage_cap_gb, r.theme, seconds_since(t0)));
   const fs::path dir = paths::recordings(load_config(paths::config_file()));
   std::error_code ec;
-  const bool clean = !fs::exists(dir / L"gamelayers-drive-test.tmp", ec) && !fs::exists(dir / L"gamelayers-video-test.mkv", ec);
+  const bool clean = !fs::exists(dir / L"gamelayers-drive-test.tmp", ec) && !fs::exists(dir / L"gamelayers-video-test.mkv", ec) &&
+                     !fs::exists(dir / L"gamelayers-archive-test.mp4", ec);
   line(clean ? "Test files removed" : "TEST FILES LEFT BEHIND");
-  const bool files_ok = std::all_of(r.steps.begin(), r.steps.end(), [](auto& s) { return !s.paced || s.file_ok; });
+  const bool files_ok = std::all_of(r.steps.begin(), r.steps.end(), [](auto& s) { return !s.paced || s.file_ok; }) &&
+                        std::all_of(r.archive.begin(), r.archive.end(), [](auto& a) { return a.encoder.empty() || a.file_ok; });
   return !r.template_id.empty() && clean && files_ok ? 0 : 1;
 }
 
