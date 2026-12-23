@@ -10,7 +10,9 @@ A cosy log hut in the glade at the end of the setup's forest path. The user walk
 
 All of them run from the forest's working folder, next to the scripts in `docs/mockups/forest`.
 
-Status: hut built, first test pictures look right. The walk, the new screens and the sound are being made.
+Inside: a circle of seats (sofa, two armchairs, rocking chair, two stools) around a tree-stump table, with the fire at the back.
+
+Status: hut, screens and sound are made. The pictures of the walk are being rendered.
 What joining a crew needs from the app and server: `docs/CREW_JOIN.md`.
 
 Making the film:

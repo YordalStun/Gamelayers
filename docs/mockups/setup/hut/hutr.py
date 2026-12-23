@@ -7,7 +7,7 @@ if ';' in a[3] or ',' in a[3]:
 os.environ['WIDE']='1'; sys.argv=['walkr.py',*a]
 SH=os.environ.pop('SHADOW',None); exec(hd)
 bpy.data.objects['doorhinge'].rotation_euler[2]=math.radians(float(os.environ.get('DOOR','104'))); 
-for n_,e_ in dict(hutfront=88,hutfire=52,hutfill=50,porch=115,porch2=85).items(): bpy.data.lights[n_].energy=e_
+for n_,e_ in dict(hutfront=112,hutfire=70,hutfill=92,porch=115,porch2=85).items(): bpy.data.lights[n_].energy=e_
 [setattr(q.inputs['Emission Strength'],'default_value',7.) for q in bpy.data.materials['hutember'].node_tree.nodes if q.type=='BSDF_PRINCIPLED']
 cy.max_bounces=6; cy.diffuse_bounces=3; cy.transparent_max_bounces=12; cy.adaptive_threshold=.02
 if SH: os.environ['SHADOW']='1'; b=hd.index("if os.environ.get('SHADOW')"); exec(hd[b:])

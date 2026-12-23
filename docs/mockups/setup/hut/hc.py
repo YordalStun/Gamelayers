@@ -8,7 +8,7 @@ def have(s):
 def hutspace(P): x=P[...,0]-OX; y=P[...,1]-OY; return np.stack([x*ch-y*sh_,x*sh_+y*ch,P[...,2]-FZ],-1)
 def hutdir(V): return np.stack([V[...,0]*ch-V[...,1]*sh_,V[...,0]*sh_+V[...,1]*ch,V[...,2]],-1)
 def chord(p,V,z):      # how much of the line of sight is inside the hut, where there is no mist
-    o=hutspace(np.asarray(p,float)); d=hutdir(V); d=np.where(np.abs(d)<1e-6,1e-6,d); lo=np.array([-2.65,.05,-.1]); hi=np.array([2.65,4.95,3.6]); a=(lo-o)/d; b=(hi-o)/d; t0=np.minimum(a,b).max(-1); t1=np.maximum(a,b).min(-1); return np.maximum(np.minimum(t1,z)-np.maximum(t0,0),0).astype(np.float32)
+    o=hutspace(np.asarray(p,float)); d=hutdir(V); d=np.where(np.abs(d)<1e-6,1e-6,d); lo=np.array([-2.65,.05,-.1]); hi=np.array([2.65,6.75,3.6]); a=(lo-o)/d; b=(hi-o)/d; t0=np.minimum(a,b).max(-1); t1=np.maximum(a,b).min(-1); return np.maximum(np.minimum(t1,z)-np.maximum(t0,0),0).astype(np.float32)
 def rays(b,w=W,h=H):
     p,r,U,f=b; l=cam.LENS*16/9*h; j,i=np.mgrid[0:h,0:w].astype(np.float32); V=f+((i+.5-w/2)/l)[...,None]*r+((h/2-j-.5)/l)[...,None]*U; return (V/np.linalg.norm(V,axis=-1,keepdims=True)).astype(np.float32)
 def load(f,b):
@@ -22,7 +22,7 @@ def src(s,i):
     return _E[q]
 def view(q,s): wc.HAVE,wc.HU=SETS.get(s) or have(s); wc.src=lambda i:src(s,i); return wc.view(q)
 def warm(p,V,z,t):      # firelight on what's near the fire, a little stronger and weaker with the flames
-    X=hutspace(p+V*z[...,None]); F=hutspace(FP+[0,0,.35]); d2=((X-F)**2).sum(-1); ins=((np.abs(X[...,0])<2.75)&(X[...,1]>-.1)&(X[...,1]<5.1)&(X[...,2]<4)).astype(np.float32); return ins*np.exp(-d2/9.)
+    X=hutspace(p+V*z[...,None]); F=hutspace(FP+[0,0,.35]); d2=((X-F)**2).sum(-1); ins=((np.abs(X[...,0])<2.75)&(X[...,1]>-.1)&(X[...,1]<6.9)&(X[...,2]<4)).astype(np.float32); return ins*np.exp(-d2/12.)
 def flick(t): i=t*30%300; k=int(i); return float((FK[k]*(1-i+k)+FK[(k+1)%300]*(i-k)-1)*.55)
 def flames(b,z,t,w,h):      # the flames stand in the fireplace; the stones and the doorway hide what's behind them
     p,r,U,f=b; d=FP-[0,0,.02]-p; c=d@f
@@ -33,7 +33,7 @@ def flames(b,z,t,w,h):      # the flames stand in the fireplace; the stones and 
 def shade(o,z,b,t,ray=1.,steps=56,near=.25,sun=1.):      # o: colour through the mist + how much gets through
     h,w=z.shape; p,r,U,f=b; V=rays(b,w,h); P=fx.P; T=np.clip(o[...,3:],1e-4,1); rgb=o[...,:3]; ins=chord(p,V,z); zt=np.clip(-np.log(T[...,0])/K+ins,.05,80).astype(np.float32); s=h/720
     g=fx.march(zt,p,r,U,f,cam.LENS*(16/9)/(w/h),cam.SUN,fx.GOB,fx.SH,fx.SC['r'],fx.SC['U'],fx.SC['f'],fx.SC['p'],float(fx.SC['scale']),fx.NZ,t,steps,60.,fx.JIT,near); g=cv2.GaussianBlur(g,(0,0),1.3*s)*.75+cv2.GaussianBlur(g,(0,0),3.5*s)*.25
-    cs=np.clip(V@cam.SUN,0,1)[...,None]; A=np.array(P['amb'])*(1+.6*cs**2)+np.array(P['glow'])*(.10*cs**5+.30*cs**22)*sun; X_=hutspace(p+V*zt[...,None]); inn=((np.abs(X_[...,0])<2.62)&(X_[...,1]>.08)&(X_[...,1]<4.95)&(X_[...,2]<2.6)&(X_[...,2]>-.2)).astype(np.float32); far=float(np.clip((-hutspace(p)[1]-.4)/3.,0,1)); rgb=rgb*(1+flick(t)*warm(p,V,zt,t)+1.9*far*cv2.GaussianBlur(inn,(0,0),.8))[...,None]; x=rgb+A*(1-T)+np.array(P['glow'])*g[...,None]*P['ray']*ray; F=flames(b,z,t,w,h)
+    cs=np.clip(V@cam.SUN,0,1)[...,None]; A=np.array(P['amb'])*(1+.6*cs**2)+np.array(P['glow'])*(.10*cs**5+.30*cs**22)*sun; X_=hutspace(p+V*zt[...,None]); inn=((np.abs(X_[...,0])<2.62)&(X_[...,1]>.08)&(X_[...,1]<6.75)&(X_[...,2]<2.6)&(X_[...,2]>-.2)).astype(np.float32); far=float(np.clip((-hutspace(p)[1]-.4)/3.,0,1)); rgb=rgb*(1+flick(t)*warm(p,V,zt,t)+1.9*far*cv2.GaussianBlur(inn,(0,0),.8))[...,None]; x=rgb+A*(1-T)+np.array(P['glow'])*g[...,None]*P['ray']*ray; F=flames(b,z,t,w,h)
     if F is not None: x=x+F
     return x.astype(np.float32)
 GL=float(os.environ.get('GL','.21'))

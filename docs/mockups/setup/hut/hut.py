@@ -7,7 +7,7 @@ def hgt(x,y):
     x=np.asarray(x,float); y=np.asarray(y,float); px=.9*np.sin(y*.16+.4)+.05*y-.1; dd=np.abs(x-px); h=.22*np.sin(x*.31+1)*np.cos(y*.27)+.10*np.sin(x*.9+y*.6)+.05*np.sin(x*2.1-y*1.7); b=np.clip((dd-.7)/3.2,0,1); b=b*b*(3-2*b); return h*(.25+.75*b)+.42*b+.05*np.clip(np.abs(x)-7,0,30)
 def W2(x,y): return OX+x*math.cos(HD)+y*math.sin(HD),OY-x*math.sin(HD)+y*math.cos(HD)      # hut -> world
 def L2(X,Y): X=np.asarray(X)-OX; Y=np.asarray(Y)-OY; return X*math.cos(HD)-Y*math.sin(HD),X*math.sin(HD)+Y*math.cos(HD)
-gx,gy=np.meshgrid(np.linspace(-2.8,2.8,30),np.linspace(-1.2,5.1,30)); G=hgt(*W2(gx,gy)); FZ=float(G.max()+.05); print('ground',G.min().round(2),G.max().round(2),'floor',round(FZ,2))
+gx,gy=np.meshgrid(np.linspace(-2.8,2.8,30),np.linspace(-1.2,6.9,36)); G=hgt(*W2(gx,gy)); FZ=float(G.max()+.05); print('ground',G.min().round(2),G.max().round(2),'floor',round(FZ,2))
 np.save('../hut/hut.npy',np.array([OX,OY,HD,FZ]))
 # ---- what has to go: everything standing where the hut goes, and the glade's own list
 J=set(json.load(open('../setup/hide.json'))); gone=0; pts={}
@@ -19,7 +19,7 @@ for o in list(sc.objects):
     if o.type!='MESH' or o.name.startswith(('ground','gobo')): continue
     if o.name in J: D.objects.remove(o); gone+=1; continue
     p=P(o); x,y=L2(p[:,0],p[:,1]); tall=o.name.startswith(('trunk','br','sapstem','fir')); m=.35 if not tall else .5
-    inside=(np.abs(x)<3.3+m)&(y>-1.5-m*.3)&(y<5.7+m)&(p[:,2]<FZ+5.4)
+    inside=(np.abs(x)<3.3+m)&(y>-1.5-m*.3)&(y<7.5+m)&(p[:,2]<FZ+5.4)
     path=(np.abs(x-np.interp(-y,[1.2,2.1,3.3,4.7,6.3,8.2],[0,-.1,-.75,-1.9,-3.3,-4.6]))<.80)&(y<-1.2)&(y>-8.6)&(p[:,2]<2.6)&(p[:,2]>.0)
     if inside.any() or (path.mean()>.12 and not o.name.startswith('lit')): D.objects.remove(o); gone+=1
 print('removed',gone)
@@ -109,7 +109,7 @@ def put(k,loc,rot=0.,s=1.,names=None,tilt=(0,0)):      # one of the scanned mode
         col.objects.link(o)
     return [o for o in O if o.name in D.objects] if 0 else e
 # ---- walls: logs, clay between them, openings cut out
-HW,DP,HT=2.7,5.0,2.2; r=.115; st=.205; OPEN=dict(front=[(-.52,.52,-.1,2.02),(1.15,2.10,.92,1.72),(-2.10,-1.15,.92,1.72)],back=[(1.05,2.05,.95,1.80),(-1.75,-.25,-.1,1.2)],left=[],right=[(1.9,2.8,.95,1.75)])
+HW,DP,HT=2.7,6.8,2.2; FX=-.75; r=.115; st=.205; OPEN=dict(front=[(-.52,.52,-.1,2.02),(1.15,2.10,.92,1.72),(-2.10,-1.15,.92,1.72)],back=[(1.05,2.05,.95,1.80),(FX-.75,FX+.75,-.1,1.2)],left=[(2.2,3.2,.95,1.75)],right=[(2.6,3.6,.95,1.75)])
 def wall(side):
     n=int(HT/st)+1
     for i in range(n):
@@ -135,10 +135,10 @@ def frame(side,c,win=True):
     x0,x1,z0,z1=c; f=.07; d=.17
     def b(xa,xb,za,zb,dd=d,g=2):
         if side in('front','back'): y=0 if side=='front' else DP; box('frame',(xa,y-dd,za),(xb,y+dd,zb),BEAM,g)
-        else: y=HW; box('frame',(y-dd,xa,za),(y+dd,xb,zb),BEAM,g)
+        else: y=HW if side=='right' else -HW; box('frame',(y-dd,xa,za),(y+dd,xb,zb),BEAM,g)
     b(x0-f,x0,z0-.02,z1+f); b(x1,x1+f,z0-.02,z1+f); b(x0-f*1.5,x1+f*1.5,z1,z1+f*1.4,d+.02,0 if side in('front','back') else 1)
     if win: b(x0-f*1.6,x1+f*1.6,z0-f,z0,d+.05,0 if side in('front','back') else 1); b((x0+x1)/2-.018,(x0+x1)/2+.018,z0,z1,.03); b(x0,x1,(z0+z1)/2-.016,(z0+z1)/2+.016,.025,0 if side in('front','back') else 1)
-frame('front',OPEN['front'][0],False); frame('front',OPEN['front'][1]); frame('front',OPEN['front'][2]); frame('back',OPEN['back'][0]); frame('right',OPEN['right'][0])
+frame('front',OPEN['front'][0],False); frame('front',OPEN['front'][1]); frame('front',OPEN['front'][2]); frame('back',OPEN['back'][0]); frame('right',OPEN['right'][0]); frame('left',OPEN['left'][0])
 # ---- floor, deck, foundation, steps
 box('floor',(-HW,0,-.06),(HW,DP,0),FLR,0,0); box('deck',(-HW-.1,-1.25,-.09),(HW+.1,-.02,-.03),DECK,0,.01); box('deckbeam',(-HW-.1,-1.30,-.26),(HW+.1,-1.18,-.07),BEAM,0)
 stone('found',(-HW-.06,-.02,-.75),(HW+.06,DP+.08,-.06),STO,'mossy_stone_wall',.05,.04,.5,'xXyY')
@@ -168,7 +168,7 @@ for s in(-1,1):
         for yy in(F0+.05,B0-.05):
             for q,t in((a,0),(b,0),(b,.03),(a,.03)): V.append((ux*q+nx*t,yy,RZ+uz*q+nz*t))
         off=rng.random(2)*4; Fc=[(0,1,5,4),(3,7,6,2),(0,4,7,3),(1,2,6,5),(0,3,2,1),(4,5,6,7)]; Uc=[[(off[0]+(0,.18,.18,0)[j%4] if 0 else off[0]+(j%4 in(1,2))*.18,off[1]+(j>3)*ey) for j in f] for f in Fc]; link('board',pym('board',V,Fc,Uc),mats=[BEAM])
-    for y in np.linspace(.35,DP-.35,5): 
+    for y in np.linspace(.35,DP-.35,6): 
         a=Vector((ux*.02-nx*.07,y,RZ+uz*.02-nz*.07)); b=Vector((ux*(sl-.1)-nx*.07,y,RZ+uz*(sl-.1)-nz*.07)); log(a,b,.062,BEAM,12)
     for y in(F0+.12,): a=Vector((ux*.02-nx*.08,y,RZ+uz*.02-nz*.08)); b=Vector((ux*(sl-.03)-nx*.08,y,RZ+uz*(sl-.03)-nz*.08)); log(a,b,.085,BEAM,14)
     # shingles, a real one at a time
@@ -182,7 +182,7 @@ for s in(-1,1):
             F+=[(k+a_ for a_ in f) for f in((3,2,6,7),(1,2,6,5),(0,1,2,3),(4,5,6,7))]; F[-4:]=[tuple(f) for f in F[-4:]]; o_=rng.random(2)*6; U+=[[(o_[0],o_[1]),(o_[0],o_[1]+l_),(o_[0]+w,o_[1]+l_),(o_[0]+w,o_[1])]]+[[(o_[0],o_[1]),(o_[0]+.03,o_[1]),(o_[0]+.03,o_[1]+w),(o_[0],o_[1]+w)]]*3; y+=w
     link('shingles',pym('shingles',V,F,U),mats=[SHG])
 log((0,F0-.05,RZ-.02),(0,B0+.05,RZ-.02),.085,BEAM); box('ridgeL',(-.17,F0-.03,RZ+.10),(-.005,B0+.03,RZ+.135),SHG,1,.004,(0,-A*.9,0)); box('ridgeR',(.005,F0-.03,RZ+.10),(.17,B0+.03,RZ+.135),SHG,1,.004,(0,A*.9,0))
-for y in(1.15,2.75,4.2): log((-HW-.1,y,HT+.10),(HW+.1,y,HT+.10),.088,BEAM)
+for y in(1.25,2.95,4.65,6.0): log((-HW-.1,y,HT+.10),(HW+.1,y,HT+.10),.088,BEAM)
 for x in(-HW,HW): log((x,F0+.1,HT+.12),(x,DP+.4,HT+.12),.10,BEAM)
 for x in(-HW,-.95,.95,HW): log((x,-1.12,-.05),(x,-1.12,HT+.05),.075,BEAM,16)
 log((-HW-.35,-1.12,HT+.12),(HW+.35,-1.12,HT+.12),.09,BEAM)
@@ -196,7 +196,7 @@ IRON=flat('hutiron',(.02,.019,.018),.45);
 for z in(.30,1.68): dbox('strap',(-.50,-.022,z-.022),(.26,-.010,z+.022),IRON,0,.003)
 dbox('handle',(.36,-.055,.93),(.385,-.035,1.13),IRON,2,.006); dbox('h1',(.355,-.05,.93),(.39,-.01,.955),IRON,2,.004); dbox('h2',(.355,-.05,1.105),(.39,-.01,1.13),IRON,2,.004)
 # ---- fireplace
-FX=-1.0; fd=.62; yb=DP-.10
+fd=.62; yb=DP-.10
 stone('jl',(FX-.88,yb-fd,.0),(FX-.46,yb,1.22),STN,'rustic_stone_wall',.045,.016,.42,'xXy'); stone('jr',(FX+.46,yb-fd,.0),(FX+.88,yb,1.22),STN,'rustic_stone_wall',.045,.016,.42,'xXy'); stone('lint',(FX-.88,yb-fd,.80),(FX+.88,yb,1.22),STN,'rustic_stone_wall',.045,.016,.42,'yz')
 stone('breast',(FX-.66,yb-.46,1.30),(FX+.66,yb,HT+2.3),STN,'rustic_stone_wall',.045,.020,.42,'xXy'); box('soot',(FX-.50,yb-.06,.0),(FX+.50,yb,.95),SOOT,bev=0); box('sootl',(FX-.475,yb-fd+.06,.0),(FX-.455,yb,.9),SOOT,bev=0); box('sootr',(FX+.455,yb-fd+.06,.0),(FX+.475,yb,.9),SOOT,bev=0); box('soott',(FX-.47,yb-fd+.06,.80),(FX+.47,yb,.83),SOOT,bev=0)
 box('mantel',(FX-1.02,yb-fd-.14,1.22),(FX+1.02,yb+.02,1.33),BEAM,0,.014); box('hearth',(FX-1.0,yb-fd-.48,0),(FX+1.0,yb,.055),SLAB,0,.012); stone('chim',(FX-.62,DP+.12,-.8),(FX+.62,DP+.78,RZ+.75),STO,'mossy_stone_wall',.05,.035,.5,'xXyYZ')
@@ -216,27 +216,32 @@ def lamp(n,loc,e,c=(1,.50,.18),s=.02): l=D.lights.new(n,'POINT'); l.energy=e; l.
 def candle(x,y,z,h=.11,rr=.022):
     log((x,y,z),(x,y,z+h),rr,WAX,12,0); bpy.ops.mesh.primitive_uv_sphere_add(segments=10,ring_count=8,radius=1); o=bpy.context.object; o.name='candleflame'; [c.objects.unlink(o) for c in list(o.users_collection)]; col.objects.link(o); o.parent=root; o.location=(x,y,z+h+.022); o.scale=(.006,.006,.018); o.data.materials.append(WICK); lamp('candle',(x,y,z+h+.05),1.6,s=.012)
 mz=1.33; candle(FX-.86,yb-.52,mz,.16); candle(FX-.76,yb-.45,mz,.10); candle(FX+.88,yb-.50,mz,.13); put('mantel_clock_01',(FX-.02,yb-.60,mz),0,1.0); put('wooden_candlestick',(FX+.62,yb-.58,mz)); candle(FX+.62,yb-.58,mz+.21,.09,.014); put('decorative_book_set_01',(FX-.52,yb-.52,mz),0,.9,['magazine_01_cover10','magazine_01_cover11']) if 0 else None
-put('ArmChair_01',(-1.92,3.05,0),math.radians(58),1.0); put('Rockingchair_01',(.42,3.36,0),math.radians(-58),1.05); put('throw_pillows_01',(-1.87,3.07,.47),math.radians(58),.62,['throw_pillows_01_pillow02'])
-put('wooden_stool_01',(-1.42,2.42,0),.3); put('tea_set_01',(-1.30,2.44,.44),2.2,.72,['tea_set_01_teapot_01_lid','tea_set_01_teapot_01']); put('wooden_bookshelf_worn',(HW-.46,3.75,0),math.radians(-90),.93); put('Ukulele_01',(-2.38,2.52,.04),math.radians(70),1.15,tilt=(-.20,0)); put('wicker_basket_01',(.42,4.55,0),.2,1.1); put('potted_plant_02',(1.05,4.45,0),0.,.72); put('painted_wooden_bench',(1.75,1.0,0),math.radians(-90),1.) if 0 else None; put('WoodenTable_01',(-2.2,1.05,0),math.radians(90),.9); put('book_encyclopedia_set_01',(HW-.50,3.45,1.24),math.radians(-90),1.); put('wooden_lantern_01',(-2.2,.72,.50),.5,.9); lamp('tl',(-2.2,.72,.68),7,s=.03); put('brass_pot_01',(-2.2,1.35,.50),.3,.9)
+CX,CY=-.62,4.10      # everything faces this point, and the fire behind it
+def face(x,y,tx=CX,ty=CY): return math.atan2(tx-x,-(ty-y))
+def seat(k,x,y,s=1.,turn=0.,fire=.35,names=None): return put(k,(x,y,0),face(x,y,CX+(FX-CX)*fire,CY+(DP-1.-CY)*fire)+turn,s,names)
+seat('sofa_03',-2.02,4.15,.86,fire=.0); seat('ArmChair_01',-1.98,5.62,.98,fire=.0); seat('modern_arm_chair_01',.66,5.02,1.0,fire=.10); seat('Rockingchair_01',.50,3.62,1.05,fire=.30); put('wooden_stool_02',(-.62,3.22,0),.12,.95); put('wooden_stool_01',(-1.62,2.72,0),.3)
+put('throw_pillows_01',(.63,5.00,.45),face(.66,5.02),.60,['throw_pillows_01_pillow02']); put('throw_pillows_01',(-1.94,5.58,.47),face(-1.98,5.62),.62,['throw_pillows_01_pillow01'])
+log((CX,CY,.0),(CX,CY,.37),.40,BEAM,40,.0); log((CX,CY,.355),(CX,CY,.375),.395,LOGE,40,.0); put('tea_set_01',(CX+.02,CY+.02,.375),2.2,.80); candle(CX+.24,CY-.16,.375,.07,.03); put('wooden_lantern_01',(CX-.20,CY+.20,.375),.7,.72); lamp('tablelamp',(CX-.20,CY+.20,.54),8,s=.03)
+put('wooden_bookshelf_worn',(HW-.46,5.35,0),math.radians(-90),.93); put('book_encyclopedia_set_01',(HW-.50,5.05,1.24),math.radians(-90),1.); put('Ukulele_01',(.32,DP-.26,.03),0.,1.25,tilt=(-.20,0)); put('wicker_basket_01',(1.95,DP-.50,0),.2,1.1); put('potted_plant_02',(1.05,DP-.55,0),0.,.72); put('potted_plant_02',(-2.25,1.35,0),1.4,.80)
 put('wooden_lantern_01',(-HW+.42,-.98,HT-.62),-.3,.95); lamp('porch2',(-HW+.42,-.98,HT-.45),42,(1,.55,.22),s=.05); put('wooden_lantern_01',(.66,-1.02,HT-.62),.35,.95); lamp('porch',(.66,-1.02,HT-.45),75,(1,.55,.22),s=.05); box('hook',(.655,-1.025,HT-.17),(.665,-1.015,HT+.05),IRON,bev=0); bpy.ops.mesh.primitive_uv_sphere_add(segments=10,ring_count=8,radius=1)
-for k,(o,l) in enumerate((((.66,-1.02,HT-.50),1),((-2.2,.72,.66),1),((-HW+.42,-.98,HT-.50),1))):
+for k,(o,l) in enumerate((((.66,-1.02,HT-.50),1),((CX-.20,CY+.20,.50),1),((-HW+.42,-.98,HT-.50),1))):
     if k: bpy.ops.mesh.primitive_uv_sphere_add(segments=10,ring_count=8,radius=1)
     q=bpy.context.object; q.name='candleflame'; [c.objects.unlink(q) for c in list(q.users_collection)]; col.objects.link(q); q.parent=root; q.location=o; q.scale=(.012,.012,.034); q.data.materials.append(WICK)
-put('wooden_lantern_01',(1.25,2.75,HT-.72),-.4,.95); lamp('room',(1.25,2.75,HT-.55),20,(1,.55,.22),s=.05); box('hook2',(1.245,2.745,HT-.28),(1.255,2.755,HT+.05),IRON,bev=0)
+for lx,ly in((1.35,1.95),(-1.75,4.65)): put('wooden_lantern_01',(lx,ly,HT-.72),-.4,.95); lamp('room',(lx,ly,HT-.55),20,(1,.55,.22),s=.05); box('hook2',(lx-.005,ly-.005,HT-.28),(lx+.005,ly+.005,HT+.05),IRON,bev=0)
 put('painted_wooden_bench',(-1.75,-.42,-.03),0,1.0); put('wooden_bucket_01',(2.35,-.75,-.03),.4,.9); put('wooden_axe',(HW+.05,-1.55,-.05),.5,1.1,tilt=(.25,.1))
 # rug: thick, a little uneven, with a fringe
 nx_,ny_=60,44; V=[];F=[];U=[]
 for j in range(ny_+1):
-    for i in range(nx_+1): x,y=(i/nx_-.5)*2.3,(j/ny_-.5)*1.65; V.append((x+.012*math.sin(y*9),y+.012*math.sin(x*7),.014+.004*math.sin(x*5+1)*math.sin(y*6)+.0015*rng.normal())); 
+    for i in range(nx_+1): x,y=(i/nx_-.5)*2.9,(j/ny_-.5)*2.3; V.append((x+.012*math.sin(y*9),y+.012*math.sin(x*7),.014+.004*math.sin(x*5+1)*math.sin(y*6)+.0015*rng.normal())); 
 for j in range(ny_):
     for i in range(nx_): q=j*(nx_+1)+i; f=(q,q+1,q+nx_+2,q+nx_+1); F.append(f); U.append([(V[a][0],V[a][1]) for a in f])
-link('rug',pym('rug',V,F,U),(-.92,2.95,.0),(0,0,.06),mats=[RUG],smooth=True)
+link('rug',pym('rug',V,F,U),(CX,CY+.02,.0),(0,0,.06),mats=[RUG],smooth=True)
 for s in(-1,1):
-    for y in np.arange(-.80,.81,.022): q=.92; a=.06; x=s*1.15; X=lambda x,y:(-.92+x*math.cos(a)-y*math.sin(a),2.95+x*math.sin(a)+y*math.cos(a)); p=X(x,y); e=X(x+s*rng.uniform(.05,.08),y+rng.normal(0,.012)); log((*p,.012),(*e,.006),.005,FRINGE,5,0)
+    for y in np.arange(-1.12,1.13,.022): q=.92; a=.06; x=s*1.45; X=lambda x,y:(CX+x*math.cos(a)-y*math.sin(a),CY+.02+x*math.sin(a)+y*math.cos(a)); p=X(x,y); e=X(x+s*rng.uniform(.05,.08),y+rng.normal(0,.012)); log((*p,.012),(*e,.006),.005,FRINGE,5,0)
 # the fire's own light, and a soft bounce so the room isn't black
 lamp('hutfire',(FX,yb-fd-.30,.40),62,(1,.37,.105),.20); lamp('hutfire2',(FX,fy-.02,.34),2.6,(1,.28,.05),.12)
 def area(n,loc,rot,e,c,sx,sy): l=D.lights.new(n,'AREA'); l.energy=e; l.color=c; l.shape='RECTANGLE'; l.size=sx; l.size_y=sy; o=D.objects.new(n,l); o.parent=root; o.location=loc; o.rotation_euler=rot; o.visible_camera=False; o.visible_glossy=False; col.objects.link(o)
-area('hutfront',(FX,yb-fd-.10,.46),(math.radians(-90),0,0),150,(1,.40,.13),.85,.6); area('hutfill',(0,2.3,2.05),(0,0,0),40,(1,.60,.35),3.6,3.2); area('hutsky',(1.55,DP-.22,1.4),(math.radians(-90),0,0),16,(.70,.88,1.),.9,.8)
+area('hutfront',(FX,yb-fd-.10,.46),(math.radians(-90),0,0),150,(1,.40,.13),.85,.6); area('hutfill',(0,3.2,2.05),(0,0,0),58,(1,.60,.35),3.6,5.0); area('hutsky',(1.55,DP-.22,1.4),(math.radians(-90),0,0),16,(.70,.88,1.),.9,.8)
 # ---- plants close round the hut, moss on the roof
 kind={}
 for o in sc.objects:

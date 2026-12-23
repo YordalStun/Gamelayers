@@ -1,7 +1,7 @@
 # The sound for film2.py: forest, steps, door, fire, soft warm notes and one button tap.     snd2.py yes|no
 import sys,os,math,wave,re,subprocess,numpy as np; H0=os.path.dirname(os.path.abspath(__file__))+'/'; sys.path.insert(0,H0+'../setup'); from synth import *; from scipy.interpolate import interp1d
 WHO=sys.argv[1]; src=open(H0+'film2.py').read().split("def panels(t)")[0]; T0=T; exec(src.replace("WHO=A[0] if A[0] in('yes','no') else 'yes'",f"WHO='{WHO}'").replace('os.path.abspath(__file__)',repr(os.path.abspath(__file__)))); K=T; T=T0; LEN=K['end']; N=int(LEN*SR); n=N*OS; t=T(n); tb=T(N,SR); g=np.random.default_rng(12); nt=lambda s:440*2**((({'C':0,'D':2,'E':4,'F':5,'G':7,'A':9,'B':11}[s[0]]+('#' in s)+12*(int(s[-1])+1))-69)/12)
-Q=np.load(H0+'walk2.npy')[:628]; ST=np.load(H0+'stops.npy'); US=Q[ST,5]; OX,OY,HD,FZ=np.load(H0+'hut.npy'); LEG=[('l1','pc',0,1),('l2','crew',1,2),('l3','code',2,3),('l4','inn',3,4)] if WHO=='yes' else []
+Q=np.load(H0+'walk2.npy')[:626]; ST=np.load(H0+'stops.npy'); US=Q[ST,5]; OX,OY,HD,FZ=np.load(H0+'hut.npy'); LEG=[('l1','pc',0,1),('l2','crew',1,2),('l3','code',2,3),('l4','inn',3,4)] if WHO=='yes' else []
 def where(x):
     if WHO=='no': return US[2]
     u=US[0]
