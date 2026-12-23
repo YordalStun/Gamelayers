@@ -172,7 +172,12 @@ video = os.urandom(3_000_000)
 release = work / "release"
 release.mkdir()
 (release / "clip.mp4").write_bytes(video)
-make(release, media=[{"name": "clip.mp4", "tag": "media-1", "size": len(video), "sha256": hashlib.sha256(video).hexdigest()}])
+clip = {"name": "clip.mp4", "tag": "media-1", "size": len(video), "sha256": hashlib.sha256(video).hexdigest()}
+film = [p for p in sorted((root / "tests" / "film").iterdir()) if p.is_file()]  # the first setup's, small
+for p in film:
+    shutil.copy2(p, release / p.name)
+make(release, media=[clip] + [{"name": p.name, "tag": "media-1", "size": p.stat().st_size,
+                               "sha256": hashlib.sha256(p.read_bytes()).hexdigest()} for p in film])
 u = publish(release)
 N = u["build"]
 small = work / "Lobby-Tapes-Setup.exe"
@@ -183,6 +188,7 @@ app_path = f"/r/download/{app_file['tag']}/{app_file['name']}"
 step("1. The small setup gets everything, installs it and opens the app")
 server.seconds = 5
 server.drop_once = {app_path}
+here = log_end()
 t0 = time.time()
 p = subprocess.Popen([small], env=env())
 wait("the program is being downloaded", lambda: (downloads / str(N) / (app_file["name"] + ".part")).exists(), 60)
@@ -194,8 +200,13 @@ if p.returncode:
     sys.exit(f"FAILED: the setup ended with {p.returncode}")
 assert exe.exists(), "the app isn't installed"
 assert (media_dir / "clip.mp4").read_bytes() == video, "the video isn't in its place"
+for p in film:
+    assert (media_dir / p.name).read_bytes() == p.read_bytes(), f"{p.name} isn't in its place"
 assert any(path == app_path and start > 0 for path, start in server.ranges), "it didn't carry on after the line dropped"
 wait("the app is open", lambda: running() and window_shown(), 20)
+wait("the first setup plays its film", lambda: said("film: setup-logo.mp4", here), 20)
+assert not said("can't be played", here), "a part of the film is missing"
+time.sleep(4)
 picture("u2-first-start.png")
 print(f"ok: installed build {N} in {time.time() - t0:.0f} s, carried on at {server.ranges[0][1]:,} bytes after the drop")
 quit_app()
@@ -280,7 +291,6 @@ step("7. A huge update: the line drops, it's closed half-way, and a newer versio
 GB = 1 << 30
 SIZE = GB * 3 // 2
 big.update({f"big-{c}.mp4": Big(SIZE, seed) for c, seed in (("a", 3), ("b", 5), ("c", 7))})
-clip = {"name": "clip.mp4", "tag": "media-1", "size": len(video), "sha256": hashlib.sha256(video).hexdigest()}
 
 
 def entry(name):

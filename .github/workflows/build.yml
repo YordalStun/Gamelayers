@@ -184,23 +184,6 @@ jobs:
           if (-not $done) { throw "the first setup didn't end in 3 minutes" }
           if ($p.ExitCode -ne 0) { throw "first setup failed ($($p.ExitCode))" }
 
-      - name: First setup with its film (small copies of the clips), both routes and pictures
-        if: success() || failure()
-        shell: pwsh
-        run: |
-          if (-not (Test-Path ./client/LobbyTapes.exe)) { Write-Host "Client not built yet"; exit 0 }
-          $env:PATH = "$env:SystemRoot\system32;$env:SystemRoot;$env:SystemRoot\System32\Wbem"
-          $env:LOBBYTAPES_FILM = "1"   # it moves here too, without a real graphics card
-          $film = (Resolve-Path src/tests/film).Path; $logs = "$env:LOCALAPPDATA\LobbyTapes\logs"; $bad = @()
-          foreach ($t in @("setup-clicks", @("--setup-clicks", $film)), @("setup-shots", @("--setup-shots", "$env:RUNNER_TEMP\shots\film", $film))) {
-            Remove-Item "$logs\crash.log" -ErrorAction SilentlyContinue
-            $p = Start-Process ./client/LobbyTapes.exe -ArgumentList $t[1] -PassThru -NoNewWindow
-            if (-not $p.WaitForExit(240000)) { Stop-Process -Id $p.Id -Force; $bad += "$($t[0]) didn't end" }
-            elseif ($p.ExitCode -ne 0) { $bad += "$($t[0]) ended with $($p.ExitCode)" }
-            Get-Content "$logs\$($t[0]).log","$logs\crash.log" -ErrorAction SilentlyContinue
-          }
-          if ($bad) { throw ($bad -join ", ") }
-
       - name: Client starts normally and keeps running
         if: success() || failure()
         shell: pwsh
@@ -351,6 +334,23 @@ jobs:
         with:
           name: small-setup-${{ needs.windows.outputs.label }}
           path: package
+      - name: First setup with its film (small copies of the clips), both routes and pictures
+        if: success() || failure()
+        shell: pwsh
+        run: |
+          if (-not (Test-Path ./client/LobbyTapes.exe)) { Write-Host "Client not built yet"; exit 0 }
+          $env:PATH = "$env:SystemRoot\system32;$env:SystemRoot;$env:SystemRoot\System32\Wbem"
+          $env:LOBBYTAPES_FILM = "1"   # it moves here too, without a real graphics card
+          $film = (Resolve-Path src/tests/film).Path; $logs = "$env:LOCALAPPDATA\LobbyTapes\logs"; $bad = @()
+          foreach ($t in @("setup-clicks", @("--setup-clicks", $film)), @("setup-shots", @("--setup-shots", "$env:RUNNER_TEMP\shots\film", $film))) {
+            Remove-Item "$logs\crash.log" -ErrorAction SilentlyContinue
+            $p = Start-Process ./client/LobbyTapes.exe -ArgumentList $t[1] -PassThru -NoNewWindow
+            if (-not $p.WaitForExit(240000)) { Stop-Process -Id $p.Id -Force; $bad += "$($t[0]) didn't end" }
+            elseif ($p.ExitCode -ne 0) { $bad += "$($t[0]) ended with $($p.ExitCode)" }
+            Get-Content "$logs\$($t[0]).log","$logs\crash.log" -ErrorAction SilentlyContinue
+          }
+          if ($bad) { throw ($bad -join ", ") }
+
       - name: First-time setup and updates
         if: success() || failure()
         shell: pwsh
