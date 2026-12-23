@@ -1,5 +1,11 @@
 #include "testing.h"
+#include <array>
+#include <atomic>
+#include <chrono>
 #include <filesystem>
+#include <memory>
+#include <thread>
+#include "gl/background.h"
 #include "gl/config.h"
 #include "gl/games.h"
 #include "gl/highlights.h"
@@ -344,4 +350,20 @@ TEST("quality templates: lowest to highest, match and size") {
   CHECK_EQ(old.max_height, 0);
   auto back = gl::config_from_json(gl::config_to_json(c));
   CHECK_EQ(back.max_height, 1440);
+}
+
+TEST("background: every job runs exactly once, however short") {
+  int wrong = 0;
+  for (int round = 0; round < 200; ++round) {
+    auto ran = std::make_shared<std::array<std::atomic<int>, 32>>();
+    auto done = std::make_shared<std::atomic<int>>(0);
+    for (int i = 0; i < 32; ++i)
+      background([ran, done, i] {
+        ++(*ran)[i];
+        ++*done;
+      });
+    for (int w = 0; w < 5000 && *done < 32; ++w) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    for (auto& r : *ran) wrong += r != 1;
+  }
+  CHECK_EQ(wrong, 0);
 }

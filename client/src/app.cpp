@@ -12,6 +12,7 @@
 #include <format>
 #include <memory>
 #include <thread>
+#include "gl/background.h"
 #include "gl/config.h"
 #include "gl/log.h"
 #include "ffmpeg.h"
@@ -308,11 +309,11 @@ int App::run(HINSTANCE inst, bool start_in_tray, bool after_setup) {
 
   // Finish anything a crash or power cut left behind, off the UI thread.
   ++finishing_;
-  std::thread([this, dir = paths::recordings(cfg_)] {
+  background([this, dir = paths::recordings(cfg_)] {
     guarded("recovering sessions", [&] { recover_sessions(dir); });
     --finishing_;
     PostMessageW(hwnd_, WM_FINISHED, 0, 0);
-  }).detach();
+  });
   server_ = load_server_state();
   check_server();
   sync_.set_share_games(cfg_.share_games);
@@ -652,11 +653,11 @@ void App::stop_recording(const char* why) {
   game_proc_ = nullptr;
   ++finishing_;
   // Stopping converts to MP4, which takes a while on long sessions: do it off the UI thread.
-  std::thread([this, r = std::shared_ptr<Recorder>(std::move(rec_))] {
+  background([this, r = std::shared_ptr<Recorder>(std::move(rec_))] {
     Session* s = guarded("finishing the recording", [&] { return new Session(r->stop()); }, (Session*)nullptr);
     --finishing_;
     PostMessageW(hwnd_, WM_FINISHED, 0, reinterpret_cast<LPARAM>(s));
-  }).detach();
+  });
   tray_update();
   update_status();
 }
@@ -822,12 +823,12 @@ void App::apply_settings(const Config& c) {
 }
 
 void App::selftest_from_ui() {
-  std::thread([this] {
+  background([this] {
     const int failed = guarded("self-test", [] { return run_selftest(); }, 1);
     std::wstring msg = failed == 0 ? L"All required checks passed. This PC is ready to record."
                                    : L"Some checks failed. The details are in lobbytapes.log (Settings › About › Open logs).";
     MessageBoxW(settings_.hwnd(), msg.c_str(), L"Lobby Tapes self-test", failed ? MB_ICONWARNING : MB_ICONINFORMATION);
-  }).detach();
+  });
 }
 
 // The PC test, asked for in Settings. Works on a thread of its own and reports by message.
@@ -845,7 +846,7 @@ void App::start_benchmark(const Config* with) {
   if (benching_.exchange(true)) return;
   bench_cancel_ = false;
   post({ui::BenchView::Running, 0, L"Getting ready", {}});
-  std::thread([this, post, cfg = with ? *with : cfg_, mon = MonitorFromWindow(setup_.open() ? setup_.hwnd() : library_.hwnd(), MONITOR_DEFAULTTOPRIMARY)] {
+  background([this, post, cfg = with ? *with : cfg_, mon = MonitorFromWindow(setup_.open() ? setup_.hwnd() : library_.hwnd(), MONITOR_DEFAULTTOPRIMARY)] {
     guarded("PC test", [&] {
       BenchResult part;  // what's known so far, for the first setup's list
       BenchOptions opt;
@@ -856,7 +857,7 @@ void App::start_benchmark(const Config* with) {
       post({ui::BenchView::Done, 1, L"", r});
     });
     benching_ = false;
-  }).detach();
+  });
 }
 
 void App::about() {
@@ -887,12 +888,12 @@ void App::import_setup() {
 
 void App::check_server() {
   if (server_checking_.exchange(true)) return;
-  std::thread([this] {
+  background([this] {
     auto* st = new ServerState(load_server_state());
     guarded("checking Crew Clips", [&] { refresh_server_state(*st); });
     server_checking_ = false;
     PostMessageW(hwnd_, WM_SERVER, 0, reinterpret_cast<LPARAM>(st));
-  }).detach();
+  });
 }
 
 void attach_console() {

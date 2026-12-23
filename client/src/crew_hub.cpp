@@ -1,6 +1,7 @@
 #include "crew_hub.h"
 #include <algorithm>
 #include <format>
+#include "gl/background.h"
 #include "gl/json_safe.h"
 #include "gl/log.h"
 #include "guard.h"
@@ -151,10 +152,10 @@ void CrewHub::post(std::function<void()> f) {
 
 void CrewHub::run(std::function<Answer()> work, std::function<void(const Answer&)> then) {
   if (demo_) return;
-  std::thread([this, work = std::move(work), then = std::move(then)] {
+  background([this, work = std::move(work), then = std::move(then)] {
     auto a = std::make_shared<Answer>(guarded("crew call", work, Answer{false, "something went wrong", {}}));
     if (then) post([then, a] { then(*a); });
-  }).detach();
+  });
 }
 
 void CrewHub::call(const std::string& method, const std::string& path, json body, std::function<void(const Answer&)> then) {
@@ -187,14 +188,14 @@ void CrewHub::refresh() {
   if (demo_ || !hwnd_) return;
   if (refreshing_) { again_ = true; return; }  // one at a time; what changed meanwhile comes with the next
   refreshing_ = true;
-  std::thread([this] {
+  background([this] {
     auto d = std::make_shared<CrewData>(guarded("crew fetch", [] { return fetch_crew(); }, CrewData{}));
     post([this, d] {
       refreshing_ = false;
       take(std::move(*d));
       if (std::exchange(again_, false)) refresh();
     });
-  }).detach();
+  });
 }
 
 void CrewHub::take(CrewData d) {

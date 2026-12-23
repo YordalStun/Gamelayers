@@ -6,6 +6,7 @@
 #include <cmath>
 #include <format>
 #include <map>
+#include "gl/background.h"
 #include "gl/match.h"
 #include "gl/packs.h"
 #include "gl/log.h"
@@ -686,7 +687,7 @@ void LibraryWindow::ensure_export_defaults() {
   if (!e->s.extra.contains("track_levels") && e->s.state != SessionState::Recording && !e->s.files.empty()) {
     const fs::path folder = e->folder, file = folder / widen(e->s.files.front().name);
     HWND hw = hwnd_;
-    std::thread([=] {
+    background([=] {
       guarded("track levels", [&] {
         auto lv = audio_levels_db(file);
         auto s = load_session(folder / L"session.json");
@@ -699,19 +700,19 @@ void LibraryWindow::ensure_export_defaults() {
         save_session(folder / L"session.json", *s);
         PostMessageW(hw, WM_LEVELS_DONE, 0, 0);
       });
-    }).detach();
+    });
   }
   // Work out, in the background, which track Windows' player calls which (it lists them
   // in its own order), so the first press of play is quick and plays the right sound.
   if (e->s.state != SessionState::Recording) {
     std::vector<fs::path> files;
     for (auto& f : e->s.files) files.push_back(fs::path(e->folder) / widen(f.name));
-    std::thread([files] {
+    background([files] {
       guarded("audio order", [&] {
         for (auto& f : files) if (fs::exists(f)) audio_streams_by_sound(f);
         return true;
       });
-    }).detach();
+    });
   }
   export_for_ = e->s.id;
   export_sel_.assign(std::max<size_t>(1, e->s.tracks.size()), false);
@@ -808,7 +809,7 @@ void LibraryWindow::export_clip(int64_t start_ms, int64_t end_ms, const std::str
   ++exporting_;
   toast(L"Saving clip\u2026");
   HWND hw = hwnd_;
-  std::thread([=] {
+  background([=] {
     std::string err;
     bool ok = guarded("clip", [&] {
       std::error_code ec;
@@ -829,7 +830,7 @@ void LibraryWindow::export_clip(int64_t start_ms, int64_t end_ms, const std::str
     if (ok) log_info("clip saved {}", name);
     else log_warn("clip failed: {}", err);
     if (!PostMessageW(hw, WM_CLIP_DONE, ok, reinterpret_cast<LPARAM>(msg))) delete msg;
-  }).detach();
+  });
 }
 
 // ---------------------------------------------------------------- crew

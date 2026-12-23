@@ -13,6 +13,7 @@ add_library(gl_common STATIC
   src/packs.cpp
   src/match.cpp
   src/util.cpp
+  src/background.cpp
   src/audio_match.cpp
   src/benchmark.cpp
   src/first_setup.cpp
