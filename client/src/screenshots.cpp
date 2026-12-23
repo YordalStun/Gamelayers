@@ -357,6 +357,9 @@ int run_screenshots(HINSTANCE inst, const fs::path& out) {
     lib.open_match(newest);
   }
   saved += shoot(lib.hwnd(), out / L"3-library-match.png");
+  lib.point_at_timeline(0.42f);  // its label mustn't reach into the video, which would hide it
+  saved += shoot(lib.hwnd(), out / L"3a-library-timeline-label.png");
+  lib.point_at_timeline(-1);
   // A short window (like a wide one): the space beside the video shows the moments panel.
   SetWindowPos(lib.hwnd(), HWND_TOP, 0, 0, 1040, 640, SWP_SHOWWINDOW);  // short: the video is height-bound
   pump(300);

@@ -53,6 +53,7 @@ class LibraryWindow {
   // What's known about the crew, and the page that shows it.
   void set_crew(CrewHub* hub, CrewView* view);
   void show_clip_editor() { start_clip_mode(); tab_ = 1; InvalidateRect(hwnd_, nullptr, FALSE); }
+  void point_at_timeline(float part);  // for test pictures: the mouse at 0..1 of the timeline, below 0 away from it
   HWND hwnd() const { return hwnd_; }
 
   // Stops playback, e.g. when a game starts.

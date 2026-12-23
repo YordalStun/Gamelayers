@@ -1344,12 +1344,21 @@ void LibraryWindow::paint_timeline(D2D1_RECT_F r, const Entry& e) {
     std::wstring tip = closest ? w(format_duration(closest->time_ms)) + L"  " + w(closest->label) : w(format_duration(t));
     const float tw = cv_.text_width(tip, 12.5f) + 18;
     const float tx = std::clamp(mouse_x_ - tw / 2, r.left, r.right - tw);
-    D2D1_RECT_F tr{tx, r.top - 30, tx + tw, r.top - 6};
+    // Between the video and the markers: the video is a window of its own, so whatever reaches into it is hidden.
+    D2D1_RECT_F tr{tx, r.top - 20, tx + tw, r.top + 2};
     cv_.fill(tr, kPanel2, 0.97f, 6);
     cv_.stroke(tr, 0xFFFFFF, 0.12f, 6);
     cv_.text(tip, tr, 12.5f, kText, 1, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_CENTER);
     cv_.line({mouse_x_, r.top + 2}, {mouse_x_, r.bottom - 2}, kText, 0.35f, 1);
   }
+}
+
+void LibraryWindow::point_at_timeline(float part) {
+  hover_id_ = part < 0 ? 0 : H_TIMELINE;
+  hover_arg_ = 0;
+  mouse_x_ = timeline_.left + (timeline_.right - timeline_.left) * part;
+  mouse_y_ = (timeline_.top + timeline_.bottom) / 2;
+  InvalidateRect(hwnd_, nullptr, FALSE);
 }
 
 void LibraryWindow::paint_match() {
@@ -1396,7 +1405,7 @@ void LibraryWindow::paint_match() {
   const float frames_h = (left_w - 7 * 8) / 8 * 9 / 16 + 26;
   const auto views = angles();
   const float views_h = views.empty() ? 0.f : 42.f;
-  const float vid_h = std::max(160.f, std::min(left_w * 9 / 16, H - y - 22 - 96 - frames_h - 20 - views_h - (clip_mode_ ? 72.f : 0.f)));
+  const float vid_h = std::max(160.f, std::min(left_w * 9 / 16, H - y - 30 - 96 - frames_h - 20 - views_h - (clip_mode_ ? 72.f : 0.f)));
   const float vid_w = std::min(left_w, vid_h * 16 / 9);
   video_ = {kPad, y, kPad + vid_w, y + vid_h};
   cv_.fill(video_, 0x000000, 1, 12);
@@ -1412,7 +1421,7 @@ void LibraryWindow::paint_match() {
   // at the playhead, and every moment, clickable.
   moments_box_ = {};
   if (left_w - vid_w >= 230) paint_moments({video_.right + 16, video_.top, kPad + left_w, video_.bottom}, *e);
-  y += vid_h + 14;
+  y += vid_h + 22;  // room for the timeline's label, see paint_timeline
 
   // Controls
   D2D1_RECT_F pb{kPad, y, kPad + 40, y + 40};
