@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <format>
 #include <utility>
+#include <nlohmann/json.hpp>
 #include "gl/log.h"
 #include "gl/version.h"
 #include "http.h"
@@ -56,7 +57,8 @@ std::string trouble(const HttpResult& r) {
   return std::format("GitHub answered with an error ({}). Try again in a few minutes.", r.status);
 }
 
-std::string sha256_file(const fs::path& p) {
+// Empty if it can't be read, or if go_on said to stop: a video can be big, and nobody waits for one.
+std::string sha256_file(const fs::path& p, const std::function<bool()>& go_on) {
   FILE* f = _wfopen(p.c_str(), L"rb");
   if (!f) return {};
   BCRYPT_ALG_HANDLE alg = nullptr;
@@ -65,7 +67,8 @@ std::string sha256_file(const fs::path& p) {
   if (BCryptOpenAlgorithmProvider(&alg, BCRYPT_SHA256_ALGORITHM, nullptr, 0) == 0 && BCryptCreateHash(alg, &h, nullptr, 0, nullptr, 0, 0) == 0) {
     std::string buf(1 << 20, '\0');
     bool ok = true;
-    for (size_t n; ok && (n = std::fread(buf.data(), 1, buf.size(), f)) > 0;) ok = BCryptHashData(h, (PUCHAR)buf.data(), (ULONG)n, 0) == 0;
+    for (size_t n; ok && (n = std::fread(buf.data(), 1, buf.size(), f)) > 0;)
+      ok = BCryptHashData(h, (PUCHAR)buf.data(), (ULONG)n, 0) == 0 && (!go_on || go_on());
     UCHAR d[32];
     if (ok && !std::ferror(f) && BCryptFinishHash(h, d, sizeof d, 0) == 0)
       for (UCHAR b : d) out += std::format("{:02x}", b);
@@ -90,17 +93,80 @@ int folder_build(const fs::path& p) {
   return std::stoi(n);
 }
 
-// One file into `to`, carrying on where an earlier try stopped.
-Got fetch_file(const UpdateFile& f, const fs::path& to, const std::function<bool(uint64_t)>& go_on, std::string* why) {
+// A half-downloaded file. A video's has its fingerprint for a name, so it carries on when a newer
+// version comes out in between.
+fs::path part_of(const UpdateInfo& u, const UpdateFile& f) {
+  return f.kind == UpdateFile::Media ? folder() / widen(f.sha256.substr(0, 32) + ".part") : fs::path(file_of(u, f).wstring() + L".part");
+}
+
+// Videos that have been checked, by fingerprint: their size and time. A small update doesn't have to
+// read gigabytes of videos that are still the same.
+fs::path checked_file() { return folder() / L"checked.json"; }
+
+nlohmann::json checked() {
+  auto j = nlohmann::json::parse(read_file(checked_file()).value_or(""), nullptr, false);
+  return j.is_object() ? j : nlohmann::json::object();
+}
+
+nlohmann::json looks(const fs::path& p) {
   std::error_code ec;
-  const fs::path part = to.wstring() + L".part";
+  const auto t = fs::last_write_time(p, ec);
+  return {size_of(p), ec ? int64_t{0} : (int64_t)t.time_since_epoch().count()};
+}
+
+// Is this the video? Read from start to end the first time, after that a look is enough.
+bool same_video(const fs::path& p, const UpdateFile& f, const std::function<bool()>& go_on) {
+  if (size_of(p) != f.size) return false;
+  auto known = checked();
+  const auto now = looks(p);
+  if (auto it = known.find(f.sha256); it != known.end() && *it == now) return true;
+  if (sha256_file(p, go_on) != f.sha256) return false;
+  known[f.sha256] = now;
+  atomic_write(checked_file(), known.dump());
+  return true;
+}
+
+// The same video, downloaded for another version that isn't installed yet: one file in two places,
+// so it takes no room and that version stays complete.
+bool from_another(const UpdateInfo& u, const UpdateFile& f, const std::function<bool()>& go_on) {
+  std::error_code ec;
+  std::vector<fs::path> there;
+  for (auto& e : fs::directory_iterator(folder(), ec))
+    if (const int b = folder_build(e.path()); b > 0 && b != u.build) there.push_back(e.path() / widen(f.name));
+  for (auto& p : there) {
+    if (!same_video(p, f, go_on)) continue;
+    fs::remove(file_of(u, f), ec);
+    fs::create_hard_link(p, file_of(u, f), ec);
+    if (ec) fs::rename(p, file_of(u, f), ec);
+    if (!ec) return true;
+  }
+  return false;
+}
+
+constexpr uint64_t kInstallRoom = 150ull << 20;
+
+// What has to stay free besides the download. A big one leaves the PC some room to breathe.
+uint64_t spare(uint64_t need) { return need > (500ull << 20) ? 1ull << 30 : kInstallRoom; }
+
+bool nearly_full(const fs::path& dir) {
+  std::error_code ec;
+  const auto room = fs::space(dir, ec);
+  return !ec && room.available < kInstallRoom / 2;
+}
+
+// One file into `to`, carrying on where an earlier try stopped.
+Got fetch_file(const UpdateFile& f, const fs::path& part, const fs::path& to, const std::function<bool(uint64_t)>& go_on, bool* full, std::string* why) {
+  std::error_code ec;
   int idle = 0;      // tries in a row that brought nothing
   bool redone = false;
   for (;;) {
     uint64_t have = size_of(part);
     if (have > f.size) { fs::remove(part, ec); have = 0; }
     if (have == f.size) {
-      if (matches(part, f)) {
+      const auto go = [&] { return go_on(have); };
+      const bool right = f.kind == UpdateFile::Media ? same_video(part, f, go) : sha256_file(part, go) == f.sha256;
+      if (!right && !go()) return Got::Stopped;
+      if (right) {
         fs::rename(part, to, ec);
         if (!ec) return Got::All;
         *why = "The download couldn't be saved.";
@@ -117,27 +183,33 @@ Got fetch_file(const UpdateFile& f, const fs::path& to, const std::function<bool
     FILE* out = _wfopen(part.c_str(), have ? L"ab" : L"wb");
     if (!out) { *why = "The download couldn't be saved."; return Got::Failed; }
     const uint64_t before = have;
-    bool stopped = false, full = false;
+    bool stopped = false, broken = false;
+    uint64_t looked = have;
     auto r = request("/download/" + f.tag + "/" + f.name);
     if (have) r.range = std::format("bytes={}-", have);
     r.on_status = [&](int status) {
       if (status != 200 || !have) return;  // 200 to a request for the rest: it sends everything again
       std::fclose(out);
       out = _wfopen(part.c_str(), L"wb");
-      have = 0;
+      have = looked = 0;
     };
     r.sink = [&](const char* d, size_t n) {
-      if (!out || have + n > f.size || std::fwrite(d, 1, n, out) != n) { full = true; return false; }
+      if (!out || have + n > f.size || std::fwrite(d, 1, n, out) != n) { broken = true; return false; }
       have += n;
+      if (have - std::min(have, looked) >= (32u << 20)) {  // something else may be filling the drive
+        looked = have;
+        if (nearly_full(part.parent_path())) { broken = *full = true; return false; }
+      }
       stopped = !go_on(have);
       return !stopped;
     };
     const auto res = http(r);
-    if (out && std::fclose(out) != 0) full = true;
+    if (out && std::fclose(out) != 0) broken = true;
     if (stopped) return Got::Stopped;
-    if (full) {
+    if (broken) {
+      *full = *full || nearly_full(part.parent_path());
       fs::remove(part, ec);
-      *why = "The download couldn't be saved. Is the drive full?";
+      *why = *full ? "This drive is full, so the download was stopped and taken away again." : "The download couldn't be saved.";
       return Got::Failed;
     }
     if (have == f.size) continue;
@@ -197,7 +269,7 @@ std::optional<UpdateInfo> newest(std::string* why) {
   return u;
 }
 
-bool matches(const fs::path& file, const UpdateFile& f) { return size_of(file) == f.size && sha256_file(file) == f.sha256; }
+bool matches(const fs::path& file, const UpdateFile& f) { return size_of(file) == f.size && sha256_file(file, nullptr) == f.sha256; }
 
 fs::path file_of(const UpdateInfo& u, const UpdateFile& f) { return stage(u.build) / widen(f.name); }
 
@@ -205,25 +277,41 @@ Got fetch(const UpdateInfo& u, const std::function<bool(uint64_t, uint64_t)>& go
   std::error_code ec;
   const auto dir = stage(u.build);
   fs::create_directories(dir, ec);
+  // Parts of videos that no version has any more.
+  std::vector<fs::path> old;
+  for (auto& e : fs::directory_iterator(folder(), ec))
+    if (e.path().extension() == L".part" &&
+        std::none_of(u.files.begin(), u.files.end(), [&](auto& f) { return part_of(u, f) == e.path(); }))
+      old.push_back(e.path());
+  for (auto& p : old) fs::remove(p, ec);
+
   std::vector<const UpdateFile*> todo;
   uint64_t done = 0, need = 0;
   const uint64_t total = u.total_bytes();
   for (auto& f : u.files) {
-    if (!go_on(done, total)) return Got::Stopped;
-    if (matches(file_of(u, f), f) || (f.kind == UpdateFile::Media && matches(media_folder() / widen(f.name), f))) done += f.size;
-    else {
-      fs::remove(file_of(u, f), ec);
-      todo.push_back(&f);
-      need += f.size - std::min(f.size, size_of(file_of(u, f).wstring() + L".part"));
+    const auto go = [&] { return go_on(done, total); };
+    if (!go()) return Got::Stopped;
+    const bool here = f.kind == UpdateFile::Media
+                          ? same_video(file_of(u, f), f, go) || same_video(media_folder() / widen(f.name), f, go) || from_another(u, f, go)
+                          : size_of(file_of(u, f)) == f.size && sha256_file(file_of(u, f), go) == f.sha256;
+    if (here) {
+      done += f.size;
+      continue;
     }
+    if (!go()) return Got::Stopped;
+    fs::remove(file_of(u, f), ec);
+    todo.push_back(&f);
+    need += f.size - std::min(f.size, size_of(part_of(u, f)));
   }
   const auto room = fs::space(dir, ec);
-  if (!ec && room.available < need + (150ull << 20)) {  // and some room to install it
-    *why = "There isn't enough free space on this drive. It needs " + format_bytes(need + (150ull << 20)) + ".";
+  if (!ec && room.available < need + spare(need)) {
+    *why = "There isn't enough free space on this drive. It needs " + format_bytes(need + spare(need)) + ".";
     return Got::Failed;
   }
   for (auto* f : todo) {
-    const auto got = fetch_file(*f, file_of(u, *f), [&](uint64_t n) { return go_on(done + n, total); }, why);
+    bool full = false;
+    const auto got = fetch_file(*f, part_of(u, *f), file_of(u, *f), [&](uint64_t n) { return go_on(done + n, total); }, &full, why);
+    if (full) fs::remove_all(dir, ec);  // the room is needed more elsewhere
     if (got != Got::All) return got;
     done += f->size;
     log_info("update: {} is here ({})", f->name, format_bytes(f->size));
@@ -232,6 +320,13 @@ Got fetch(const UpdateInfo& u, const std::function<bool(uint64_t, uint64_t)>& go
   if (!atomic_write(dir / L"update.json", format_update(u))) {
     *why = "The download couldn't be saved.";
     return Got::Failed;
+  }
+  // Only the videos of this version need remembering.
+  if (auto known = checked(); !known.empty()) {
+    nlohmann::json keep = nlohmann::json::object();
+    for (auto& f : u.files)
+      if (auto it = known.find(f.sha256); it != known.end()) keep[f.sha256] = *it;
+    if (keep != known) atomic_write(checked_file(), keep.dump());
   }
   go_on(total, total);
   return Got::All;

@@ -5,3 +5,4 @@
 /out/
 *.user
 /downloads/
+__pycache__/

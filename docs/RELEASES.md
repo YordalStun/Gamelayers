@@ -39,6 +39,9 @@ don't have yet and put it in `%LOCALAPPDATA%\LobbyTapes\media`, so an update doe
 - Looks 20 seconds after it opens and every 4 hours (`client/src/updater.cpp`). Off: **Settings › About › Update by itself**.
 - Downloads in the background, waits while a game is open, carries on after a dropped line, and throws away a
   file that doesn't match its fingerprint (`client/src/update_fetch.cpp`).
+- Big videos: a half-downloaded one carries on even when a newer version comes out. Checked videos are remembered
+  (`updates\checked.json`), so a small update doesn't read them again. With more than 500 MB to get, 1 GB has to stay
+  free, and if the drive fills up on the way the download is taken away again. A file can be 2 GB at most (GitHub's limit).
 - Installs when the app is opened again, when nobody has used the PC for 5 minutes and its window is closed, or
   when someone presses **Restart to update**. The release's own small setup does it (`client/setup/main.cpp`).
 - An update that doesn't get in is tried twice, then only when asked.

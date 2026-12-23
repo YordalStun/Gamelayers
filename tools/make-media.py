@@ -31,7 +31,13 @@ for p in sorted(o.folder.iterdir()):
         continue
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", p.name) or ".t." in p.name:
         sys.exit(f"{p.name}: only letters, digits, dots and dashes, and no half-made files.")
-    m = {"name": p.name, "tag": o.tag, "size": p.stat().st_size, "sha256": sha256(p.read_bytes()).hexdigest()}
+    if p.stat().st_size >= 2 << 30:
+        sys.exit(f"{p.name} is {p.stat().st_size / (1 << 30):.1f} GB: GitHub takes files of up to 2 GB. Cut it in two or make it smaller.")
+    h = sha256()
+    with open(p, "rb") as f:
+        while b := f.read(1 << 20):
+            h.update(b)
+    m = {"name": p.name, "tag": o.tag, "size": p.stat().st_size, "sha256": h.hexdigest()}
     old = before.get(p.name)
     if old and (old["size"], old["sha256"]) == (m["size"], m["sha256"]):
         m = old

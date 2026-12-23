@@ -57,6 +57,7 @@ TEST("update list: a kind of file from a later version is skipped") {
 TEST("update: what the splash says while it downloads") {
   CHECK_EQ(download_text(4'400'000, 10'000'000), std::string("4.2 of 9.5 MB"));
   CHECK_EQ(download_text(0, 300ull << 20), std::string("0 of 300 MB"));
+  CHECK_EQ(download_text(1300ull << 20, 4300ull << 20), std::string("1.3 of 4.2 GB"));
 }
 
 TEST("update: an install that keeps failing stops trying by itself") {

@@ -91,7 +91,8 @@ std::string format_update(const UpdateInfo& u) {
 std::string download_text(uint64_t done, uint64_t total) {
   char b[64];
   const double mb = 1024.0 * 1024.0;
-  if (total < 100 * 1024 * 1024) std::snprintf(b, sizeof b, "%.1f of %.1f MB", done / mb, total / mb);
+  if (total >= 1ull << 30) std::snprintf(b, sizeof b, "%.1f of %.1f GB", done / mb / 1024, total / mb / 1024);
+  else if (total < 100 * 1024 * 1024) std::snprintf(b, sizeof b, "%.1f of %.1f MB", done / mb, total / mb);
   else std::snprintf(b, sizeof b, "%.0f of %.0f MB", done / mb, total / mb);
   return b;
 }
