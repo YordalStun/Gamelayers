@@ -277,7 +277,8 @@ jobs:
           Start-Sleep -Seconds 6
           Set-ItemProperty $run "Game Layers" "`"$local\Programs\Game Layers\GameLayers.exe`" --tray"
           $new = Start-Process $exe -ArgumentList "--tray" -PassThru
-          Start-Sleep -Seconds 10
+          for ($i = 0; $i -lt 60 -and -not $app.HasExited; $i++) { Start-Sleep -Seconds 1 }  # it asks the old copy to quit and waits up to a minute
+          Start-Sleep -Seconds 5
           if (-not $app.HasExited) { throw "Lobby Tapes left the old copy running next to it" }
           if ($new.HasExited) { throw "Lobby Tapes didn't keep running" }
           if ((Get-ItemProperty $run)."Game Layers") { throw "the old start with Windows entry is still there" }
