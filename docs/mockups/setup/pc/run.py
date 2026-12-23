@@ -220,6 +220,7 @@ def main():
     if WIN: ctypes.windll.kernel32.SetThreadExecutionState(0x80000001)  # the PC stays awake while this is open
     say(); say('LOBBY TAPES - the walk through the forest, in 4K'); say()
     if not BLENDER.exists(): stop('Blender isn\'t in the folder. Open it with RENDER.')
+    if 'onedrive' in str(W).lower(): stop('This folder is inside OneDrive, which would upload all 25 GB of it. Move it to the start of a drive, like C:\\walk, and open RENDER there.')
     free = shutil.disk_usage(W).free / 1e9; begun = (PIC / 'w').exists()
     if free < 40 and not CUBE and not os.environ.get('ONLY') and '--test' not in sys.argv and not begun: stop(f'This drive has {free:.0f} GB free. It needs about 40 GB. Move this folder to a drive with more room.')
     get_everything()

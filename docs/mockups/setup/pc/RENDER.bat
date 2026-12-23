@@ -3,6 +3,8 @@ setlocal
 title Lobby Tapes - rendering the walk
 color 0F
 if not exist "%~dp0work\run.py" goto :notunpacked
+set "HERE=%~dp0"
+if not "%HERE:~80,1%"=="" goto :toodeep
 cd /d "%~dp0work"
 if exist blender\blender.exe goto :go
 echo.
@@ -40,6 +42,10 @@ goto :end
 :noroom
 echo.
 echo   Blender couldn't be unpacked. Is the drive full? It needs about 30 GB for everything.
+goto :end
+:toodeep
+echo.
+echo   This folder sits too deep for Windows. Move it to the start of a drive, like C:\walk, and open RENDER there.
 goto :end
 :notunpacked
 echo.

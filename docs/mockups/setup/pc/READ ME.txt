@@ -1,7 +1,8 @@
 LOBBY TAPES - RENDER THE WALK
 
 BEFORE
-1. Unpack the whole zip on a drive with about 40 GB free (right-click, Extract All).
+1. Unpack the zip (right-click, Extract All) and move the folder "walk" to the start of a drive
+   with about 40 GB free, so you get something like C:\walk or D:\walk.
 2. Open RENDER. Windows may ask if you trust it: More info, Run anyway.
    The first time it gets Blender and the textures (about 1.5 GB). Nothing is installed.
 3. It renders three test pictures and a tiny video. Look at TEST PICTURE, and at the times it shows.
