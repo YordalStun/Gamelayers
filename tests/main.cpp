@@ -2,6 +2,7 @@
 #ifdef _WIN32
 #include <windows.h>
 #endif
+#include <chrono>
 #include <cstring>
 #include "testing.h"
 #include "gl/log.h"
@@ -32,13 +33,17 @@ int main(int argc, char** argv) {
     if (filter && !std::strstr(c.name, filter)) continue;
     int before = gltest::failures();
     g_current = c.name;
+    const auto from = std::chrono::steady_clock::now();
     std::printf("  ..   %s\r", c.name);
     try {
       c.fn();
     } catch (const std::exception& e) {
       gltest::fail(__FILE__, __LINE__, std::string("exception: ") + e.what());
     }
-    std::printf("%s %s\n", gltest::failures() == before ? "  ok  " : "  FAIL", c.name);
+    const double took = std::chrono::duration<double>(std::chrono::steady_clock::now() - from).count();
+    std::printf("%s %s", gltest::failures() == before ? "  ok  " : "  FAIL", c.name);
+    if (took > 1) std::printf("  (%.1f s)", took);
+    std::printf("\n");
     ++run;
   }
   std::printf("%d tests, %d failures\n", run, gltest::failures());

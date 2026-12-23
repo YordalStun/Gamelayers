@@ -56,6 +56,8 @@ struct Client {
     c->set_ca_cert_path(e.srv->ca_path().string());
     c->enable_server_certificate_verification(true);
     c->set_connection_timeout(5);
+    // The server under test listens on IPv4 only. Windows would try ::1 first and lose 2 s on every connection.
+    c->set_hostname_addr_map({{"localhost", "127.0.0.1"}});
   }
   httplib::Headers h() const { return token.empty() ? httplib::Headers{} : httplib::Headers{{"Authorization", "Bearer " + token}}; }
   bool quiet = false;  // connections expected to fail don't print
