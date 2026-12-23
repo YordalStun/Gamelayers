@@ -1,0 +1,60 @@
+# For a while: finds out why the app closed by itself once, right after opening. Taken out again when that's fixed.
+name: Hunt
+on:
+  push:
+    paths: [.github/workflows/hunt.yml]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  hunt:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3, 4]
+        strict: [no, yes]
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: LobbyTapes-0.1.0-build*-win64
+          path: client
+          merge-multiple: true
+          run-id: 51391599866
+          github-token: ${{ github.token }}
+      - name: Open it again and again
+        shell: pwsh
+        run: |
+          $exe = (Get-ChildItem client -Recurse -Filter LobbyTapes.exe | Select-Object -First 1).FullName
+          $env:PATH = "$env:SystemRoot\system32;$env:SystemRoot;$env:SystemRoot\System32\Wbem"
+          if ("${{ matrix.strict }}" -eq "yes" -or "${{ matrix.strict }}" -eq "true") {
+            $k = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\LobbyTapes.exe"
+            New-Item $k -Force | Out-Null
+            Set-ItemProperty $k GlobalFlag 0x02000000 -Type DWord
+            Set-ItemProperty $k PageHeapFlags 0x3 -Type DWord
+            Write-Host "strict memory"
+          }
+          $d = "$env:LOCALAPPDATA\LobbyTapes"; $bad = 0; $n = 0; $until = (Get-Date).AddMinutes(7)
+          while ((Get-Date) -lt $until) {
+            $n++
+            Remove-Item "$d\logs\crash.log" -ErrorAction SilentlyContinue
+            if ($n % 2) { Remove-Item "$d\config.json" -ErrorAction SilentlyContinue }
+            $t = Get-Date
+            $p = Start-Process $exe -PassThru
+            $null = $p.WaitForExit(7500)
+            if (-not $p.HasExited) {
+              Start-Process $exe -ArgumentList "--quit" -Wait
+              if (-not $p.WaitForExit(20000)) { Stop-Process -Id $p.Id -Force; $bad++; Write-Host "$n DIDN'T CLOSE"; continue }
+            }
+            if ($p.ExitCode -ne 0) {
+              $bad++
+              Write-Host "$n ENDED WITH $($p.ExitCode) after $([int]((Get-Date) - $t).TotalMilliseconds) ms"
+              Get-Content "$d\logs\crash.log" -ErrorAction SilentlyContinue
+              Write-Host "--- log"
+              Get-Content "$d\logs\lobbytapes.log" -Tail 45 -ErrorAction SilentlyContinue
+              if ($bad -ge 4) { break }
+            }
+          }
+          if ($bad) { throw "$bad of $n went wrong" }
+          Write-Host "$n starts, all good"
