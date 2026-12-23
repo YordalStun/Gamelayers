@@ -223,7 +223,7 @@ SyncWorker::Step SyncWorker::answer_requests(ServerApi& api, const fs::path& roo
   const auto q = api.call("GET", "/api/requests");
   if (q.status != 200) return Step::Wait;
   const auto all = parse_object(q.body);
-  const auto outbox = load_outbox();
+  bool waiting = false;  // one that can't go now doesn't hold up the others
   for (auto& x : jlist(all, "requests")) {
     const std::string st = jstr(x, "status");
     if (!jbool(x, "for_me") || !jbool(x, "owner_ok") || jstr(x, "kind") == "any" || (st != "pending" && st != "uploading")) continue;
@@ -241,13 +241,13 @@ SyncWorker::Step SyncWorker::answer_requests(ServerApi& api, const fs::path& roo
     const fs::path cut = paths::app_data() / L"crew" / L"sending" / widen(std::format("request-{}.mp4", id));
     std::error_code ec;
     auto give_up = [&](const char* what, const std::string& why) {
-      tell(what, json{{"approve", false}});
+      const bool told = tell(what, json{{"approve", false}}) || tell("decision", json{{"approve", false}});
       fs::remove(cut, ec);
       if (why.empty()) board_->remove(key);
       else board_->state(key, Transfer::Failed, why);
       board_->forget_cancel(key);
       PostMessageW(notify_, WM_SYNC_CREW, 0, 0);
-      return Step::Did;
+      return told ? Step::Did : Step::Wait;  // not told: once more, but not at once
     };
     if (!begin(key)) return give_up("decision", "");
     if (held()) { board_->state(key, Transfer::Paused, kPlaying); return Step::Wait; }
@@ -279,7 +279,9 @@ SyncWorker::Step SyncWorker::answer_requests(ServerApi& api, const fs::path& roo
     if (u.status != 201 && u.status != 200) {
       board_->state(key, u.status == 0 ? Transfer::Paused : Transfer::Failed, reply_error(u));
       if (u.status == 413 || u.status == 409 || u.status == 403) return give_up("decision", reply_error(u));
-      return Step::Wait;
+      if (u.status == 0) return Step::Wait;
+      waiting = true;
+      continue;
     }
     const auto uj = parse_object(u.body);
     switch (push_file(api, key, jstr(uj, "id"), cut, chunk_of(uj), &err)) {
@@ -290,15 +292,16 @@ SyncWorker::Step SyncWorker::answer_requests(ServerApi& api, const fs::path& roo
         return Step::Did;
       case Sent::Cancelled: return give_up("decision", "");
       case Sent::Paused: board_->state(key, Transfer::Paused, kPlaying); return Step::Wait;
-      case Sent::Refused: return Step::Did;  // the server dropped it: look again
-      case Sent::Failed: board_->state(key, Transfer::Paused, err + ". Trying again soon"); return Step::Wait;
+      case Sent::Refused: waiting = true; break;  // the server dropped it: look again in a while
+      case Sent::Failed: board_->state(key, Transfer::Paused, err + ". Trying again soon"); waiting = true; break;
     }
   }
-  return Step::Nothing;
+  return waiting ? Step::Wait : Step::Nothing;
 }
 
 // Clips you picked yourself.
 SyncWorker::Step SyncWorker::send_outbox(ServerApi& api) {
+  bool waiting = false;
   for (auto item : load_outbox()) {
     const std::string key = item.key;
     if (!board_->find(key)) {  // left over from last time the app ran
@@ -337,7 +340,9 @@ SyncWorker::Step SyncWorker::send_outbox(ServerApi& api) {
       if (u.status != 201 && u.status != 200) {
         if (u.status >= 400 && u.status < 500 && u.status != 401 && u.status != 429) return finish(Transfer::Failed, reply_error(u));
         board_->state(key, Transfer::Paused, reply_error(u) + ". Trying again soon");
-        return Step::Wait;
+        if (u.status == 0) return Step::Wait;
+        waiting = true;
+        continue;
       }
       const auto uj = parse_object(u.body);
       item.upload_id = jstr(uj, "id");
@@ -352,11 +357,12 @@ SyncWorker::Step SyncWorker::send_outbox(ServerApi& api) {
         if (item.request_id) return finish(Transfer::Failed, "They don't need it any more");
         item.upload_id.clear();  // the server let go of it (kept too long): start over
         add_to_outbox(item);
-        return Step::Wait;
-      case Sent::Failed: board_->state(key, Transfer::Paused, err + ". Trying again soon"); return Step::Wait;
+        waiting = true;
+        break;
+      case Sent::Failed: board_->state(key, Transfer::Paused, err + ". Trying again soon"); waiting = true; break;
     }
   }
-  return Step::Nothing;
+  return waiting ? Step::Wait : Step::Nothing;
 }
 
 // The 720p copy of each finished game, newest first, so friends can watch your view.
@@ -382,20 +388,20 @@ SyncWorker::Step SyncWorker::send_games(ServerApi& api, const fs::path& root) {
 
     const std::string key = "game:" + s->id;
     auto remember = [&] {  // the session may have changed on disk since (a clip, a mark): only touch our part
-      if (auto now = load_session(file)) {
-        now->extra["multicam"] = mc;
-        save_session(file, *now);
-      }
+      auto now = load_session(file);
+      if (!now) return false;
+      now->extra["multicam"] = mc;
+      return save_session(file, *now);
     };
     auto skip = [&](const std::string& why) {
       mc["status"] = "skipped";
       mc["reason"] = why;
-      remember();
+      const bool kept = remember();
       fs::remove(copy, ec);
       if (why == "cancelled") board_->remove(key);
       else board_->state(key, Transfer::Failed, why);
       board_->forget_cancel(key);
-      return Step::Did;
+      return kept ? Step::Did : Step::Wait;
     };
     if (!board_->find(key)) {
       Transfer t;
@@ -449,7 +455,7 @@ SyncWorker::Step SyncWorker::send_games(ServerApi& api, const fs::path& root) {
       case Sent::Yes:
         mc["status"] = "uploaded";
         mc["bytes"] = bytes;
-        remember();
+        if (!remember()) return Step::Wait;
         fs::remove(copy, ec);
         board_->state(key, Transfer::Done);
         log_info("uploaded multi-cam copy of {} ({})", s->id, format_bytes((uint64_t)bytes));
@@ -491,11 +497,12 @@ void SyncWorker::work() {
       continue;
     }
     // What people are waiting for first. One thing at a time, then look again.
-    Step s = answer_requests(api, root);
-    if (s == Step::Nothing) s = send_outbox(api);
-    if (s == Step::Nothing) s = send_games(api, root);
-    if (s == Step::Did) wake();
-    if (s == Step::Nothing) set_status("");
+    // Something that can't go right now is tried again in half a minute.
+    const Step a = answer_requests(api, root);
+    const Step b = a == Step::Did || held() ? Step::Wait : send_outbox(api);
+    const Step c = a == Step::Did || b == Step::Did || held() ? Step::Wait : send_games(api, root);
+    if (a == Step::Did || b == Step::Did || c == Step::Did) wake();
+    else if (c == Step::Nothing) set_status("");
   }
   CoUninitialize();
 }

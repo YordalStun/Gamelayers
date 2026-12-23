@@ -188,7 +188,7 @@ LRESULT CrewView::handle(UINT m, WPARAM wp, LPARAM lp) {
       }
       const auto* h = cv_.hit_at(mouse_x_, mouse_y_);
       const int arg = h ? h->arg : -1;
-      SetCursor(LoadCursorW(nullptr, h ? IDC_HAND : IDC_ARROW));
+      SetCursor(LoadCursorW(nullptr, arg >= 0 ? IDC_HAND : IDC_ARROW));
       if (arg != hover_arg_) { hover_arg_ = arg; redraw(); }
       return 0;
     }
