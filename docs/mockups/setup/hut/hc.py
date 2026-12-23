@@ -47,12 +47,25 @@ def flames(b,z,t,w,h):      # the flames stand in the fireplace; the stones and 
     l=cam.LENS*16/9*h; x0=w/2+(d@r)/c*l; y0=h/2-(d@U)/c*l; s=l/c
     if not(-s<x0<w+s): return None
     a=fl.colour(fl.deep(t*30)).astype(np.float32); kx,ky=s*.96*.95,s*1.2*.60; M=np.float32([[kx/192,0,x0-kx/2],[0,-ky/240,y0]]); o=cv2.warpAffine(a,M,(w,h),flags=cv2.INTER_AREA if kx<192 else cv2.INTER_CUBIC); o=np.maximum(o,0); D=np.linalg.norm(d); return o*np.clip((z-D+.42)/.12,0,1)[...,None]
-def shade(o,z,b,t,ray=1.,steps=56,near=.25,sun=1.):      # o: colour through the mist + how much gets through
-    h,w=z.shape; p,r,U,f=b; V=rays(b,w,h); P=fx.P; T=np.clip(o[...,3:],1e-4,1); rgb=o[...,:3]; ins=chord(p,V,z); zt=np.clip(-np.log(T[...,0])/K+ins,.05,80).astype(np.float32); s=h/720
-    g=fx.march(zt,p,r,U,f,cam.LENS*(16/9)/(w/h),cam.SUN,fx.GOB,fx.SH,fx.SC['r'],fx.SC['U'],fx.SC['f'],fx.SC['p'],float(fx.SC['scale']),fx.NZ,t,steps,60.,fx.JIT,near); g=cv2.GaussianBlur(g,(0,0),1.3*s)*.75+cv2.GaussianBlur(g,(0,0),3.5*s)*.25
-    cs=np.clip(V@cam.SUN,0,1)[...,None]; A=np.array(P['amb'])*(1+.6*cs**2)+np.array(P['glow'])*(.10*cs**5+.30*cs**22)*sun; X_=hutspace(p+V*zt[...,None]); inn=((np.abs(X_[...,0])<2.62)&(X_[...,1]>.08)&(X_[...,1]<6.75)&(X_[...,2]<2.6)&(X_[...,2]>-.2)).astype(np.float32); far=float(np.clip((-hutspace(p)[1]-.4)/3.,0,1)); rgb=rgb*(1+flick(t)*warm(p,V,zt,t)+1.9*far*cv2.GaussianBlur(inn,(0,0),.8))[...,None]; x=rgb+A*(1-T)+np.array(P['glow'])*g[...,None]*P['ray']*ray; F=flames(b,z,t,w,h)
+def shade(o,z,b,t,ray=1.,steps=56,near=.25,sun=1.,C=None):      # o: colour through the mist + how much gets through.   C: what stays the same while the camera stands still
+    h,w=z.shape; p,r,U,f=b; P=fx.P; s=h/720; C={} if C is None else C
+    if 'zt' not in C:
+        V=rays(b,w,h); T=np.clip(o[...,3:],1e-4,1); rgb=o[...,:3]; ins=chord(p,V,z); zt=np.clip(-np.log(T[...,0])/K+ins,.05,80).astype(np.float32); cs=np.clip(V@cam.SUN,0,1)[...,None].astype(np.float32); c5=cs*cs; c5=c5*c5*cs; c22=c5*c5; c22=c22*c22*cs*cs
+        A=np.array(P['amb'],np.float32)*(1+.6*cs*cs)+np.array(P['glow'],np.float32)*(.10*c5+.30*c22)*np.float32(sun); X_=hutspace(p+V*zt[...,None]); inn=((np.abs(X_[...,0])<2.62)&(X_[...,1]>.08)&(X_[...,1]<6.75)&(X_[...,2]<2.6)&(X_[...,2]>-.2)).astype(np.float32); far=float(np.clip((-hutspace(p)[1]-.4)/3.,0,1))
+        base=1+1.9*far*cv2.GaussianBlur(inn,(0,0),.8); C.update(zt=zt,still=(rgb*base[...,None]+A*(1-T)).astype(np.float32),fire=(rgb*warm(p,V,zt,t)[...,None]).astype(np.float32))
+    zt=C['zt']; g=fx.march(zt,p,r,U,f,cam.LENS*(16/9)/(w/h),cam.SUN,fx.GOB,fx.SH,fx.SC['r'],fx.SC['U'],fx.SC['f'],fx.SC['p'],float(fx.SC['scale']),fx.NZ,t,steps,60.,fx.JIT,near).astype(np.float32); g=cv2.GaussianBlur(g,(0,0),1.3*s)*.75+cv2.GaussianBlur(g,(0,0),3.5*s)*.25
+    x=C['still']+C['fire']*np.float32(flick(t))+(np.array(P['glow'])*P['ray']*ray).astype(np.float32)*g[...,None]; F=flames(b,z,t,w,h)
     if F is not None: x=x+F
     return x.astype(np.float32)
+_VG={}
+def wide(a,s):      # a wide, soft blur: the same at a quarter of the size
+    h,w=a.shape[:2]; q=cv2.resize(a,(w//4,h//4),interpolation=cv2.INTER_AREA); return cv2.resize(cv2.GaussianBlur(q,(0,0),s/4),(w,h),interpolation=cv2.INTER_LINEAR)
+def grade(x,P=fx.P):      # fx.grade, with the two wide glows done small
+    h,w=x.shape[:2]; s=h/720; x=x.astype(np.float32)*np.float32(P['exp']); br=np.clip(x-.75,0,6); x=x+cv2.GaussianBlur(br,(0,0),6*s)*np.float32(.22)+wide(br,20*s)*np.float32(.16)+wide(br,60*s)*np.float32(.12)
+    y=fx.aces(x*np.float32(.80)).astype(np.float32); l=y.mean(-1,keepdims=True); y=y+(1-l)**3*np.array([.004,.004,.016],np.float32); y=l+(y-l)*np.float32(1.22); y=np.clip(y,0,1); y=y*(np.float32(.62)+np.float32(.55)*l**np.float32(.6))
+    if (h,w) not in _VG: yy,xx=np.mgrid[0:h,0:w]; _VG[h,w]=(1-.30*np.clip(((xx/w-.5)**2*1.9+(yy/h-.5)**2*1.9),0,1)).astype(np.float32)[...,None]
+    return np.clip(y*_VG[h,w],0,1)**np.float32(1/2.2)
+fx.grade=grade
 GL=float(os.environ.get('GL','.21'))
 def glare(u): return float(1-(1-GL)*S((u-12.5)/6.2))      # the glade is bright: hold the sun back so the hut and its windows stand out
 def hazy(u): return float(1-.55*S((u-12.5)/6.2))
@@ -63,11 +76,11 @@ def walk(u0,u1,t,s):      # one moving video frame
     for k in range(n): v=u+(u1-u0)*((k+.5)/n-.5); a,z,b=view(np.r_[pose(v),v],s); c=c+a/n
     if n>1: _,z,b=view(np.r_[pose(u),u],s)
     x=shade(c,z,b,t,glare(u),sun=hazy(u))*expo(u); y=cv2.resize(x,(OW,OH),interpolation=cv2.INTER_CUBIC); return np.maximum(y+.35*(y-cv2.GaussianBlur(y,(0,0),1.2)),0)
-_H={}
+_H={}; _C={}
 def still(f,i,t):      # a finished picture at a stop, with moving mist, beams and fire
     b=tuple(np.asarray(a,np.float64) for a in cam.basis(Q[i,:5]))
     if f not in _H: o,_,_,z=load(f,b); _H[f]=(o,z)
-    o,z=_H[f]; u=Q[i,5]; x=shade(o,z,b,t,glare(u),64,sun=hazy(u))*expo(u); return x if x.shape[1]==OW else cv2.resize(x,(OW,OH),interpolation=cv2.INTER_CUBIC)
+    o,z=_H[f]; u=Q[i,5]; C=_C.setdefault(f,{}); [_C.pop(q) for q in list(_C) if q not in _H]; x=shade(o,z,b,t,glare(u),64,sun=hazy(u),C=C)*expo(u); return x if x.shape[1]==OW else cv2.resize(x,(OW,OH),interpolation=cv2.INTER_CUBIC)
 if __name__=='__main__':
     o=[]
     for a in sys.argv[2:]:

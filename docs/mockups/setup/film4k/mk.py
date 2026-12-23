@@ -44,7 +44,9 @@ PO=np.load('../fin/poses.npy'); s.view_layers[0].use_pass_z=False
 for n_,e_ in dict(hutfront=112,hutfire=70,hutfill=92,porch=115,porch2=85).items(): bpy.data.lights[n_].energy=e_
 [setattr(q.inputs['Emission Strength'],'default_value',7.) for q in bpy.data.materials['hutember'].node_tree.nodes if q.type=='BSDF_PRINCIPLED']
 cy.max_bounces=6; cy.diffuse_bounces=3; cy.transparent_max_bounces=12; cy.adaptive_threshold=float(os.environ.get('AT','.02')); cy.adaptive_min_samples=int(os.environ.get('AMIN','0'))
-s.render.image_settings.exr_codec='DWAA'; cy.use_animated_seed=True
+s.render.image_settings.exr_codec='DWAA'; os.makedirs('../fin/tx',exist_ok=True); bpy.context.preferences.filepaths.texture_cache_directory=os.path.abspath('../fin/tx'); s.render.use_texture_cache=True; s.render.use_auto_generate_texture_cache=True; s.render.use_persistent_data=False; 
+if os.environ.get('FAR'): [setattr(m_.cycles,'emission_sampling','NONE') for m_ in bpy.data.materials]      # candles and coals don't light the forest: cleaner and quicker
+cy.use_animated_seed=True
 '''
 tail='''
 S=lambda x:float(np.clip(x,0,1)**2*(3-2*np.clip(x,0,1))); hazy=lambda u:1-.55*S((u-12.5)/6.2)
