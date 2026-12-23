@@ -28,6 +28,7 @@ class FilmStrip {
   void draw();
   bool walking() const { return walking_; }
   bool waiting() const { return !shown_; }        // nothing to show yet
+  bool arrived() const { return top_.shot.bmp || !top_.clip; }  // what was asked for last is on screen, not still the one before
   double walk_time() const { return walking_ && walk_started_ ? at_ : 0; }  // seconds into the walk
   bool walk_moving() const { return walking_ && walk_started_; }
   double walk_length() const;

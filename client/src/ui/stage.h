@@ -20,6 +20,7 @@ class Stage {
   bool create(HWND hwnd);
   void destroy();
   bool ok() const { return dc_ != nullptr; }
+  bool complete() const { return SUCCEEDED(trouble_); }  // everything so far was really drawn (for the tests)
   bool resize();                               // to the window's size now
   UINT width() const { return w_; }            // in pixels
   UINT height() const { return h_; }
@@ -50,6 +51,8 @@ class Stage {
 
  private:
   bool save_png(const fs::path& file);
+  void ended(HRESULT hr, const char* what);
+  HRESULT trouble_ = S_OK;
   bool by_card(AVFrame* f, Shot* s);
   bool by_processor(AVFrame* f, Shot* s);
   bool texture(UINT w, UINT h, UINT bind, Shot* s);

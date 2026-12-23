@@ -1,4 +1,5 @@
 #include "ui/stage.h"
+#include "ui/gfx.h"
 #include <d2d1_1helper.h>
 #include <wincodec.h>
 #include <algorithm>
@@ -42,7 +43,9 @@ bool Stage::create(HWND hwnd) {
   }
   if (SUCCEEDED(hr)) {
     factory->MakeWindowAssociation(hwnd, DXGI_MWA_NO_ALT_ENTER);
-    hr = D2D1CreateFactory(D2D1_FACTORY_TYPE_MULTI_THREADED, __uuidof(ID2D1Factory1), nullptr, reinterpret_cast<void**>(d2df.GetAddressOf()));
+    // The app's own factory, not a second one: shapes from one can't be drawn by the other, and then
+    // Direct2D leaves out everything that comes after them.
+    hr = d2d() ? d2d()->QueryInterface(IID_PPV_ARGS(&d2df)) : E_FAIL;
   }
   if (SUCCEEDED(hr)) hr = d2df->CreateDevice(dxgi.Get(), &d2d_);
   if (SUCCEEDED(hr)) hr = d2d_->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE, &dc_);
@@ -107,8 +110,15 @@ bool Stage::begin() {
   return true;
 }
 
+void Stage::ended(HRESULT hr, const char* what) {
+  if (SUCCEEDED(hr) || hr == (HRESULT)D2DERR_RECREATE_TARGET) return;
+  if (SUCCEEDED(trouble_)) log_error("stage: drawing {} went wrong (0x{:08X}), part of it is missing", what, (unsigned)hr);
+  trouble_ = hr;
+}
+
 bool Stage::present(const fs::path& png) {
   HRESULT hr = dc_->EndDraw();
+  ended(hr, "the window");
   if (!png.empty() && (FAILED(hr) || !save_png(png))) log_warn("stage: {} wasn't saved", narrow(png.filename().wstring()));
   if (SUCCEEDED(hr)) hr = chain_->Present(0, 0);
   if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET || hr == (HRESULT)D2DERR_RECREATE_TARGET) {
@@ -266,7 +276,7 @@ void Stage::draw_on(ID2D1Bitmap1* layer) {
 
 void Stage::done() {
   dc_->SetTransform(D2D1::Matrix3x2F::Identity());
-  dc_->EndDraw();
+  ended(dc_->EndDraw(), "a page");
 }
 
 void Stage::draw_layer(ID2D1Bitmap1* layer, float opacity, const float* m) {

@@ -1186,11 +1186,9 @@ void SetupWindow::icon(const char* d, float x, float y, float size, float width,
   ComPtr<ID2D1LinearGradientBrush> b;
   ComPtr<ID2D1StrokeStyle> round;
   d2d()->CreateStrokeStyle(D2D1::StrokeStyleProperties(D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND, D2D1_LINE_JOIN_ROUND), nullptr, 0, &round);
-  ComPtr<ID2D1Factory> f;
-  dc->GetFactory(&f);
   dc->CreateGradientStopCollection(st, 2, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP, &c);
   if (c) dc->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties({0, 0}, {size, size}), c.Get(), &b);
-  if (g && b) dc->DrawGeometry(g.Get(), b.Get(), width, nullptr);
+  if (g && b) dc->DrawGeometry(g.Get(), b.Get(), width, round.Get());
   if (dot && b) dc->FillEllipse({{size / 2, size / 2}, size * 0.145f, size * 0.145f}, b.Get());
   dc->SetTransform(m);
 }
@@ -1809,7 +1807,7 @@ bool SetupWindow::shoot(Page p, const fs::path& png, const Config& cfg, const Be
   if (film_on_) film_.stand(p == Page::Welcome ? "logo" : "stop" + std::to_string(stop_of(p)), 0);
   opened_ = now() - 60;
   for (const double until = now() + 8; film_on_ && now() < until; Sleep(15))  // its first picture
-    if (film_.tick(now()) && !film_.waiting()) break;
+    if (film_.tick(now()) && !film_.waiting() && film_.arrived()) break;
   Sleep(60);
   film_.tick(now());
   page_from_ = now() - 5;
@@ -1817,7 +1815,7 @@ bool SetupWindow::shoot(Page p, const fs::path& png, const Config& cfg, const Be
   std::error_code ec;
   fs::remove(png, ec);
   paint(png);
-  return fs::exists(png, ec);
+  return stage_.complete() && fs::exists(png, ec);
 }
 
 bool SetupWindow::shoot_walk(Page from, Page to, double at, const fs::path& png) {
@@ -1842,7 +1840,7 @@ bool SetupWindow::shoot_walk(Page from, Page to, double at, const fs::path& png)
   std::error_code ec;
   fs::remove(png, ec);
   paint(png);
-  return fs::exists(png, ec);
+  return stage_.complete() && fs::exists(png, ec);
 }
 
 bool SetupWindow::click_through(const Config& cfg, const std::vector<Press>& presses, std::string* said) {
@@ -1877,6 +1875,7 @@ bool SetupWindow::click_through(const Config& cfg, const std::vector<Press>& pre
     for (const double until = now() + 0.15; now() < until;) pump();
   }
   for (const double until = now() + 20; now() < until && (!finished_ || open());) pump();
+  if (!stage_.complete()) { *said = "not everything could be drawn, see the log"; return false; }
   if (!finished_ || open()) { *said = std::format("it didn't end: still on page {}", (int)page_); finish(false); pump(); return false; }
   return true;
 }
