@@ -1,6 +1,6 @@
 # The clean film as it comes back from the other PC (walk-*.mkv + walk.json): the light of any frame, exactly as ground() gives it.
 import json,os,subprocess,numpy as np
-K,TOP=50.,60.; OFF=np.float32([-.58,.83,-.31])*64      # what the way through YUV adds, the same everywhere (measured)
+K,TOP=50.,60.; OFF=np.float32([-.307,.826,-.576])*64      # what the way through YUV adds, the same everywhere (measured)
 class Back:
     def __init__(s,d,W=3840,H=2304,ff='ffmpeg'):
         s.d,s.W,s.H,s.ff=d,W,H,ff; s.at={}; s.p=None; s.pos=None
