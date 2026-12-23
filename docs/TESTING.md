@@ -1,19 +1,19 @@
-# Testing Game Layers on your PC
+# Testing Lobby Tapes on your PC
 
-Every download is named with its build, e.g. `GameLayers-0.1.0-build34-win64`.
+Every download is named with its build, e.g. `LobbyTapes-0.1.0-build34-win64`.
 The client and server from the same GitHub run always have the same build
 number. The client shows it on the splash screen, in the tray tooltip, in the
-Library title bar and under **About**. Right-click `GameLayers.exe` →
+Library title bar and under **About**. Right-click `LobbyTapes.exe` →
 Properties → Details shows it too.
 
 ## Getting the build
 
 1. Open the repository on GitHub → **Actions** → the latest **Build** run on
    branch `claude/hopeful-galileo-z2ffu9`.
-2. Download the **GameLayers-…-win64** artifact. The server is in
-   **GameLayersServer-…-win64**.
-3. Unzip the app anywhere, for example `C:\GameLayers`. Keep the `.dll` files
-   next to `GameLayers.exe`.
+2. Download the **LobbyTapes-…-win64** artifact. The server is in
+   **LobbyTapesServer-…-win64**.
+3. Unzip the app anywhere, for example `C:\LobbyTapes`. Keep the `.dll` files
+   next to `LobbyTapes.exe`.
 
 Windows SmartScreen will warn about an unsigned app. Choose **More info → Run anyway**.
 
@@ -22,9 +22,9 @@ Windows SmartScreen will warn about an unsigned app. Choose **More info → Run 
 Open PowerShell in the unzipped folder:
 
 ```powershell
-.\GameLayers.exe --version
-.\GameLayers.exe --selftest
-Get-Content "$env:LOCALAPPDATA\GameLayers\logs\selftest.log"
+.\LobbyTapes.exe --version
+.\LobbyTapes.exe --selftest
+Get-Content "$env:LOCALAPPDATA\LobbyTapes\logs\selftest.log"
 ```
 
 On your RTX PC every line should say `PASS`. The two lines worth checking:
@@ -34,10 +34,10 @@ On your RTX PC every line should say `PASS`. The two lines worth checking:
 
 ## 2. First start
 
-Double-click `GameLayers.exe`.
+Double-click `LobbyTapes.exe`.
 
 - [ ] The splash screen shows the logo animation and `Version 0.1.0 · Build N`
-- [ ] After the splash, the Library window opens with a "Game Layers is running" notification
+- [ ] After the splash, the Library window opens with a "Lobby Tapes is running" notification
 - [ ] A tray icon appears (the logo tile). On Windows 11 it may be hidden under the **^** arrow next to the clock. Hover over it: the tooltip shows the build
 - [ ] Closing the Library keeps the app running in the tray. Quit it from the tray menu
 - [ ] Right-click the tray icon: the menu opens, and **About** shows the build and FFmpeg
@@ -54,7 +54,7 @@ Double-click `GameLayers.exe`.
 2. Finish or leave the match and close the game.
 - [ ] A "Saved League of Legends · length · markers · highlights" notification shows within a minute
 - [ ] The Library lists the session with a marker list on the right; double-click it to play
-- [ ] Folder `Videos\GameLayers\recordings\<date>_lol` has `recording.mp4` and `session.json`, and no `.mkv`
+- [ ] Folder `Videos\LobbyTapes\recordings\<date>_lol` has `recording.mp4` and `session.json`, and no `.mkv`
 
 Check in the MP4:
 
@@ -69,7 +69,7 @@ If the video is black, set League's window mode to **Borderless**. Some PCs can'
 - [ ] Alt-Tab out of the game for a minute, then back: the video holds the last frame and the recording continues
 - [ ] Change League's resolution mid-game: a `recording_part2.mp4` appears
 - [ ] Unplug or replug your headset mid-game: the mic or mix track keeps recording
-- [ ] End the `GameLayers.exe` process in Task Manager mid-game, then start the app again: the session shows as **Recovered** with an MP4
+- [ ] End the `LobbyTapes.exe` process in Task Manager mid-game, then start the app again: the session shows as **Recovered** with an MP4
 - [ ] Press **Ctrl+Alt+R** while recording: the recording stops, and League isn't recorded again until it restarts
 
 ## 5. Friend server
@@ -85,8 +85,8 @@ See `docs/SERVER.md` to start a server and add a user. In the client, choose tra
 
 ## Where to look when something goes wrong
 
-- Logs: `%LOCALAPPDATA%\GameLayers\logs\gamelayers.log`
-- Settings: `%LOCALAPPDATA%\GameLayers\config.json`. Delete this file to reset to defaults.
+- Logs: `%LOCALAPPDATA%\LobbyTapes\logs\lobbytapes.log`
+- Settings: `%LOCALAPPDATA%\LobbyTapes\config.json`. Delete this file to reset to defaults.
 
 Send the log together with the build number.
 

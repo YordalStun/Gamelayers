@@ -19,6 +19,13 @@ std::optional<int64_t> parse_utc_iso(std::string_view s);
 bool atomic_write(const fs::path& path, std::string_view content, std::string* err = nullptr);
 std::optional<std::string> read_file(const fs::path& path);
 
+// The app was called Game Layers up to build 104. Brings a folder it left behind (`old`) to where it
+// belongs now (`now`): the whole folder if `now` isn't there yet, otherwise whatever `now` doesn't have.
+// Nothing is copied, overwritten or deleted. Returns the folder to use: `now`, or still `old` when it
+// couldn't be moved (a file in it is open), so the next start can try again. `key` is the file or
+// folder in it that matters most, if there is one.
+fs::path take_over_folder(const fs::path& old, const fs::path& now, const fs::path& key = {});
+
 std::string to_lower(std::string s);
 std::string trim(std::string s);
 std::string format_duration(int64_t ms);  // "1:02:03" or "42:10"

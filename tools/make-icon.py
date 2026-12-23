@@ -1,4 +1,4 @@
-# Packs the PNGs from make-icon.js into client/res/gamelayers.ico.
+# Packs the PNGs from make-icon.js into client/res/lobbytapes.ico.
 import sys
 from PIL import Image
 src, dst = sys.argv[1], sys.argv[2]

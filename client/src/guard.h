@@ -8,7 +8,7 @@ namespace gl {
 
 // Run f and log anything it throws instead of letting it end the program.
 // Used for every thread body and window procedure: one bad reply from a
-// server or a game must never close Game Layers.
+// server or a game must never close Lobby Tapes.
 inline void log_caught(const char* where) noexcept {
   try {
     throw;

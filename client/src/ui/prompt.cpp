@@ -53,7 +53,7 @@ std::optional<std::vector<std::wstring>> prompt(HWND owner, const std::wstring& 
     WNDCLASSW wc{};
     wc.lpfnWndProc = proc;
     wc.hInstance = inst;
-    wc.lpszClassName = L"GameLayersPrompt";
+    wc.lpszClassName = L"LobbyTapesPrompt";
     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
     wc.hIcon = make_app_icon(32);
     RegisterClassW(&wc);
@@ -69,7 +69,7 @@ std::optional<std::vector<std::wstring>> prompt(HWND owner, const std::wstring& 
   RECT wa;
   SystemParametersInfoW(SPI_GETWORKAREA, 0, &wa, 0);
   const int w = r.right - r.left, hgt = r.bottom - r.top;
-  HWND h = CreateWindowExW(WS_EX_DLGMODALFRAME | WS_EX_TOPMOST, L"GameLayersPrompt", title.c_str(), style,
+  HWND h = CreateWindowExW(WS_EX_DLGMODALFRAME | WS_EX_TOPMOST, L"LobbyTapesPrompt", title.c_str(), style,
                            (wa.left + wa.right - w) / 2, (wa.top + wa.bottom - hgt) / 2, w, hgt, owner, nullptr, inst, nullptr);
   SetWindowLongPtrW(h, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(&st));
   SetClassLongPtrW(h, GCLP_HBRBACKGROUND, (LONG_PTR)st.bg);

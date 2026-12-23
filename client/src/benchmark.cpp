@@ -110,7 +110,7 @@ struct TempFile {
 
 // How fast the recordings drive really writes, past Windows' own memory.
 double disk_speed(const fs::path& dir, double secs, const std::function<bool()>& stop) {
-  TempFile f{dir / L"gamelayers-drive-test.tmp"};
+  TempFile f{dir / L"lobbytapes-drive-test.tmp"};
   constexpr DWORD kChunk = 4 << 20;
   HANDLE h = CreateFileW(f.path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
                          FILE_FLAG_NO_BUFFERING | FILE_FLAG_WRITE_THROUGH, nullptr);
@@ -241,7 +241,7 @@ ArchiveStep shrink(const fs::path& src, const std::string& codec, int cq, double
                    const std::function<void(double)>& tick) {
   ArchiveStep a;
   a.codec = codec;
-  TempFile f{src.parent_path() / L"gamelayers-archive-test.mp4"};
+  TempFile f{src.parent_path() / L"lobbytapes-archive-test.mp4"};
   CompressStats st;
   st.max_s = secs;
   std::string err;
@@ -293,7 +293,7 @@ BenchResult run(const Config& cfg, HMONITOR mon, const BenchProgress& progress, 
   // From the best quality down, until one passes.
   const auto list = bench_candidates(r.screen_h);
   double at = 0.10;
-  TempFile video{dir / L"gamelayers-video-test.mkv"};
+  TempFile video{dir / L"lobbytapes-video-test.mkv"};
   for (size_t i = 0; i < list.size() && !stop(); ++i) {
     const QualityTemplate& t = *list[i];
     BenchStep s;
@@ -367,7 +367,7 @@ std::optional<BenchResult> load_benchmark() {
 int run_benchmark_cli() {
   std::ofstream out(paths::logs() / L"benchmark.log", std::ios::trunc);
   auto line = [&](const std::string& s) { out << s << std::endl; std::printf("%s\n", s.c_str()); };
-  line("Game Layers PC test, " + version_full());
+  line("Lobby Tapes PC test, " + version_full());
   std::string last;
   const int64_t t0 = qpc_100ns();
   const BenchResult r = run_benchmark(load_config(paths::config_file()), nullptr, [&](double, const std::string& t) {
@@ -395,8 +395,8 @@ int run_benchmark_cli() {
                      r.archive_codec.empty() ? "off" : r.archive_codec, r.storage_cap_gb, r.theme, seconds_since(t0)));
   const fs::path dir = paths::recordings(load_config(paths::config_file()));
   std::error_code ec;
-  const bool clean = !fs::exists(dir / L"gamelayers-drive-test.tmp", ec) && !fs::exists(dir / L"gamelayers-video-test.mkv", ec) &&
-                     !fs::exists(dir / L"gamelayers-archive-test.mp4", ec);
+  const bool clean = !fs::exists(dir / L"lobbytapes-drive-test.tmp", ec) && !fs::exists(dir / L"lobbytapes-video-test.mkv", ec) &&
+                     !fs::exists(dir / L"lobbytapes-archive-test.mp4", ec);
   line(clean ? "Test files removed" : "TEST FILES LEFT BEHIND");
   const bool files_ok = std::all_of(r.steps.begin(), r.steps.end(), [](auto& s) { return !s.paced || s.file_ok; }) &&
                         std::all_of(r.archive.begin(), r.archive.end(), [](auto& a) { return a.encoder.empty() || a.file_ok; });

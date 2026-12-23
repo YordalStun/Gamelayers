@@ -71,7 +71,7 @@ X509P new_cert(EVP_PKEY* key, int days) {
   return c;
 }
 void set_name(X509_NAME* n, const std::string& cn, const std::string& ou) {
-  X509_NAME_add_entry_by_txt(n, "O", MBSTRING_UTF8, reinterpret_cast<const unsigned char*>("Game Layers"), -1, -1, 0);
+  X509_NAME_add_entry_by_txt(n, "O", MBSTRING_UTF8, reinterpret_cast<const unsigned char*>("Lobby Tapes"), -1, -1, 0);
   if (!ou.empty()) X509_NAME_add_entry_by_txt(n, "OU", MBSTRING_UTF8, reinterpret_cast<const unsigned char*>(ou.c_str()), -1, -1, 0);
   X509_NAME_add_entry_by_txt(n, "CN", MBSTRING_UTF8, reinterpret_cast<const unsigned char*>(cn.c_str()), -1, -1, 0);
 }

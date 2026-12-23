@@ -66,6 +66,36 @@ TEST("json: a missing or broken file reads as an empty object, never null") {
   CHECK(parse_object(R"({"a":"b"})").value("a", "") == "b");
 }
 
+TEST("take_over_folder: what the app kept under its old name moves along, nothing is lost") {
+  const auto dir = fs::temp_directory_path() / ("gl_test_" + random_hex(4));
+  const auto old = dir / "GameLayers", now = dir / "LobbyTapes";
+  auto put = [](const fs::path& f, const char* text) { fs::create_directories(f.parent_path()); atomic_write(f, text); };
+
+  CHECK(take_over_folder(old, now) == now);  // nothing there: a new PC
+  CHECK(!fs::exists(now));
+
+  put(old / "config.json", "mine");
+  put(old / "server" / "device.p12", "key");
+  CHECK(take_over_folder(old, now, "config.json") == now);
+  CHECK(!fs::exists(old));
+  CHECK(read_file(now / "config.json") == "mine");
+  CHECK(read_file(now / "server" / "device.p12") == "key");
+
+  // Both are there: only what's missing moves, and nothing is overwritten.
+  put(old / "2026-12-01_2010" / "session.json", "a");
+  put(old / "config.json", "older");
+  CHECK(take_over_folder(old, now, "config.json") == now);
+  CHECK(read_file(now / "2026-12-01_2010" / "session.json") == "a");
+  CHECK(read_file(now / "config.json") == "mine");
+  CHECK(read_file(old / "config.json") == "older");
+
+  // The new place can't be made: the old folder stays in use, untouched.
+  put(dir / "file", "x");
+  CHECK(take_over_folder(old, dir / "file" / "LobbyTapes") == old);
+  CHECK(read_file(old / "config.json") == "older");
+  fs::remove_all(dir);
+}
+
 TEST("config: defaults include the game packs and decided badge settings") {
   auto c = Config::defaults();
   CHECK_EQ(c.games.size(), size_t{2});

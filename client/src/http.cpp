@@ -8,7 +8,7 @@ namespace gl {
 
 HttpResult http(const HttpRequest& r) {
   HttpResult out;
-  HINTERNET s = WinHttpOpen(L"GameLayers", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+  HINTERNET s = WinHttpOpen(L"LobbyTapes", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
   if (!s) { out.error = "WinHttpOpen"; return out; }
   WinHttpSetTimeouts(s, r.timeout_ms, r.timeout_ms, r.timeout_ms, r.timeout_ms);
   HINTERNET c = WinHttpConnect(s, r.host.c_str(), (INTERNET_PORT)r.port, 0);

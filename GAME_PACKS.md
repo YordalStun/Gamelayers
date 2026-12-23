@@ -1,6 +1,6 @@
-# Game Layers: Game Pack Specification (v1)
+# Lobby Tapes: Game Pack Specification (v1)
 
-A **game pack** is a versioned folder of data that teaches Game Layers how to detect a game and find its big moments. Packs are data only: no executable code is loaded from a pack in v1. This keeps packs small, safe and updatable without an app update.
+A **game pack** is a versioned folder of data that teaches Lobby Tapes how to detect a game and find its big moments. Packs are data only: no executable code is loaded from a pack in v1. This keeps packs small, safe and updatable without an app update.
 
 ---
 

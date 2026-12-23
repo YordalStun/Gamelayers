@@ -38,7 +38,7 @@ std::string unb64(const std::string& in) {
 // The certificate password is kept encrypted to this Windows account (DPAPI).
 std::string protect(const std::string& s) {
   DATA_BLOB in{(DWORD)s.size(), (BYTE*)s.data()}, out{};
-  if (!CryptProtectData(&in, L"Game Layers", nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &out)) return {};
+  if (!CryptProtectData(&in, L"Lobby Tapes", nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &out)) return {};
   std::string r((char*)out.pbData, out.cbData);
   LocalFree(out.pbData);
   return b64(r);
@@ -108,7 +108,7 @@ bool import_setup_file(const std::wstring& path, std::string* err) {
   auto txt = read_file(path);
   auto j = parse_object(txt ? *txt : "");
   if (!txt || j.is_discarded() || j.value("type", "") != "gamelayers-setup") {
-    *err = "That isn't a Game Layers setup file.";
+    *err = "That isn't a Lobby Tapes setup file.";
     return false;
   }
   if (!parse_url(j.value("server_url", ""))) { *err = "The setup file has no server address."; return false; }

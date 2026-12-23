@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds a trimmed, LGPL-only FFmpeg for Windows x64 with MinGW-w64.
-# Only what Game Layers needs: MKV/MP4 mux and demux, AAC, NVENC (H.264,
+# Only what Lobby Tapes needs: MKV/MP4 mux and demux, AAC, NVENC (H.264,
 # HEVC, AV1), Windows Media Foundation encoders (software fallback), AV1 and
 # H.266 on the processor for shrinking old matches (SVT-AV1 and VVenC, both BSD),
 # H.264/HEVC decode for verification, D3D11 hardware frames.

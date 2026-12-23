@@ -288,12 +288,12 @@ bool VideoPlayer::open(HWND parent, const std::filesystem::path& file, int audio
     WNDCLASSW wc{};
     wc.lpfnWndProc = video_proc;
     wc.hInstance = GetModuleHandleW(nullptr);
-    wc.lpszClassName = L"GameLayersVideo";
+    wc.lpszClassName = L"LobbyTapesVideo";
     wc.hCursor = LoadCursorW(nullptr, IDC_HAND);
     return RegisterClassW(&wc) != 0;
   }();
   (void)reg;
-  video_ = CreateWindowExW(0, L"GameLayersVideo", L"", WS_CHILD | WS_CLIPSIBLINGS, 0, 0, 10, 10, parent, nullptr,
+  video_ = CreateWindowExW(0, L"LobbyTapesVideo", L"", WS_CHILD | WS_CLIPSIBLINGS, 0, 0, 10, 10, parent, nullptr,
                            GetModuleHandleW(nullptr), nullptr);
   SetWindowLongPtrW(video_, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
   HRESULT hr = MFPCreateMediaPlayer(nullptr, FALSE, 0, nullptr, video_, &player_);

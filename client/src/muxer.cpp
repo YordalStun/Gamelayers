@@ -25,7 +25,7 @@ bool Muxer::open(const fs::path& path, const std::vector<MuxStream>& streams, st
     av_dict_set(&st->metadata, "title", s.title.c_str(), 0);
     av_dict_set(&st->metadata, "language", s.language.c_str(), 0);
   }
-  av_dict_set(&fmt_->metadata, "encoder", "Game Layers", 0);
+  av_dict_set(&fmt_->metadata, "encoder", "Lobby Tapes", 0);
   r = avio_open(&fmt_->pb, name.c_str(), AVIO_FLAG_WRITE);
   if (r < 0) { if (err) *err = "open " + name + ": " + av_err(r); avformat_free_context(fmt_); fmt_ = nullptr; return false; }
   AVDictionary* opts = nullptr;

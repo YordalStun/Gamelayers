@@ -1,4 +1,4 @@
-# Game Layers friend server
+# Lobby Tapes friend server
 
 One program, `gl_server` (`gl_server.exe` on Windows). It runs the same on Windows and Linux.
 Every build prints its build number, for example `0.1.0 build 57 (a1b2c3d)`. The client
@@ -6,7 +6,7 @@ shows the same number, and warns if the two don't match.
 
 ## First-time setup
 
-Pick a folder for its data (default: `%ProgramData%\GameLayersServer` on Windows, `./gl-data` on Linux).
+Pick a folder for its data (default: `%ProgramData%\LobbyTapesServer` on Windows, `./gl-data` on Linux).
 
 ```
 gl_server --init --host friends.example.net --host 203.0.113.7 --port 8443

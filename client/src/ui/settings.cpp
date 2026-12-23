@@ -109,7 +109,7 @@ std::wstring pick_folder(HWND owner, const std::wstring& start) {
   DWORD o = 0;
   d->GetOptions(&o);
   d->SetOptions(o | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM);
-  d->SetTitle(L"Where should Game Layers save recordings?");
+  d->SetTitle(L"Where should Lobby Tapes save recordings?");
   ComPtr<IShellItem> si;
   if (!start.empty() && SUCCEEDED(SHCreateItemFromParsingName(start.c_str(), nullptr, IID_PPV_ARGS(&si))))
     d->SetFolder(si.Get());
@@ -142,9 +142,9 @@ bool set_start_with_windows(bool on, std::string* err) {
     wchar_t exe[MAX_PATH * 2];
     GetModuleFileNameW(nullptr, exe, MAX_PATH * 2);
     std::wstring cmd = L"\"" + std::wstring(exe) + L"\" --tray";
-    r = RegSetValueExW(k, L"Game Layers", 0, REG_SZ, (const BYTE*)cmd.c_str(), (DWORD)((cmd.size() + 1) * sizeof(wchar_t)));
+    r = RegSetValueExW(k, L"Lobby Tapes", 0, REG_SZ, (const BYTE*)cmd.c_str(), (DWORD)((cmd.size() + 1) * sizeof(wchar_t)));
   } else {
-    r = RegDeleteValueW(k, L"Game Layers");
+    r = RegDeleteValueW(k, L"Lobby Tapes");
     if (r == ERROR_FILE_NOT_FOUND) r = ERROR_SUCCESS;
   }
   RegCloseKey(k);
@@ -155,7 +155,15 @@ bool set_start_with_windows(bool on, std::string* err) {
 bool starts_with_windows() {
   wchar_t buf[1024];
   DWORD sz = sizeof buf;
-  return RegGetValueW(HKEY_CURRENT_USER, kRunKey, L"Game Layers", RRF_RT_REG_SZ, nullptr, buf, &sz) == ERROR_SUCCESS;
+  return RegGetValueW(HKEY_CURRENT_USER, kRunKey, L"Lobby Tapes", RRF_RT_REG_SZ, nullptr, buf, &sz) == ERROR_SUCCESS;
+}
+
+void adopt_old_start_entry() {
+  if (RegGetValueW(HKEY_CURRENT_USER, kRunKey, L"Game Layers", RRF_RT_REG_SZ, nullptr, nullptr, nullptr) != ERROR_SUCCESS) return;
+  std::string err;
+  if (!starts_with_windows() && !set_start_with_windows(true, &err)) { log_warn("start with Windows: {}", err); return; }
+  RegDeleteKeyValueW(HKEY_CURRENT_USER, kRunKey, L"Game Layers");
+  log_info("start with Windows: moved over from the app's old name");
 }
 
 // ---------------------------------------------------------------- window
@@ -167,16 +175,16 @@ void SettingsWindow::create(HINSTANCE inst, const std::wstring& build, HWND pare
   WNDCLASSEXW wc{sizeof(wc)};
   wc.lpfnWndProc = proc;
   wc.hInstance = inst;
-  wc.lpszClassName = L"GameLayersSettings";
+  wc.lpszClassName = L"LobbyTapesSettings";
   wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
   wc.hIcon = make_app_icon(32);
   wc.hIconSm = make_app_icon(16);
   RegisterClassExW(&wc);
   if (child_)
-    hwnd_ = CreateWindowExW(0, L"GameLayersSettings", L"Settings", WS_CHILD | WS_CLIPSIBLINGS, 0, 0, 100, 100, parent, nullptr,
+    hwnd_ = CreateWindowExW(0, L"LobbyTapesSettings", L"Settings", WS_CHILD | WS_CLIPSIBLINGS, 0, 0, 100, 100, parent, nullptr,
                             inst, this);
   else
-    hwnd_ = CreateWindowExW(0, L"GameLayersSettings", L"Game Layers settings", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT,
+    hwnd_ = CreateWindowExW(0, L"LobbyTapesSettings", L"Lobby Tapes settings", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT,
                             CW_USEDEFAULT, 1000, 720, nullptr, nullptr, inst, this);
 }
 
@@ -411,7 +419,7 @@ void SettingsWindow::click(float x, float y) {
         case K_SERVER_SIGNIN: if (on_sign_in) on_sign_in(); break;
         case K_SERVER_FORGET:
           if (MessageBoxW(hwnd_, L"Sign out of Crew Clips on this PC? You can sign in again with your password.",
-                          L"Game Layers", MB_YESNO | MB_ICONQUESTION) == IDYES && on_forget_server)
+                          L"Lobby Tapes", MB_YESNO | MB_ICONQUESTION) == IDYES && on_forget_server)
             on_forget_server();
           break;
         case K_SELFTEST: if (on_selftest) on_selftest(); break;
@@ -714,7 +722,7 @@ void SettingsWindow::paint() {
       info(L"Version", build_);
       toggle(H_TOGGLE, K_START_WIN, L"Start with Windows", L"Starts quietly in the tray so games are never missed.", cfg_.start_with_windows);
       button(K_SELFTEST, L"Check this PC", L"Runs the self-test: encoder, capture, audio, MP4 conversion.", L"Run self-test");
-      button(K_OPEN_LOGS, L"Logs", L"gamelayers.log and crash.log, if something went wrong.", L"Open logs");
+      button(K_OPEN_LOGS, L"Logs", L"lobbytapes.log and crash.log, if something went wrong.", L"Open logs");
       button(K_OPEN_DATA, L"Settings and app data", w(narrow(paths::app_data().wstring())), L"Open folder");
       break;
   }

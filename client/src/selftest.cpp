@@ -1,4 +1,4 @@
-// `GameLayers.exe --selftest`: checks the parts of the recorder that work
+// `LobbyTapes.exe --selftest`: checks the parts of the recorder that work
 // without a game or a GPU, so CI on a plain Windows VM can catch breakage.
 #include "selftest.h"
 #include <windows.h>
@@ -250,7 +250,7 @@ bool write_tone_mkv(const fs::path& mkv, const std::vector<float>& freqs) {
 int run_selftest() {
   Report rep;
   rep.out.open(paths::logs() / L"selftest.log", std::ios::trunc);
-  rep.line("Game Layers self-test, " + version_full());
+  rep.line("Lobby Tapes self-test, " + version_full());
   rep.line(std::string("FFmpeg libavcodec ") + AV_STRINGIFY(LIBAVCODEC_VERSION_MAJOR) "." +
            AV_STRINGIFY(LIBAVCODEC_VERSION_MINOR) " (" + av_version_info() + ")");
 
@@ -270,7 +270,7 @@ int run_selftest() {
     rep.check(av_guess_format(m, nullptr, nullptr) != nullptr, std::string("muxer built in: ") + m);
 
   // Record -> MKV -> MP4 -> verify, through the same code the recorder uses.
-  const fs::path dir = fs::temp_directory_path() / L"GameLayersSelftest";
+  const fs::path dir = fs::temp_directory_path() / L"LobbyTapesSelftest";
   std::error_code ec;
   fs::remove_all(dir, ec);
   fs::create_directories(dir, ec);
@@ -365,7 +365,7 @@ int run_selftest() {
   // Full mix and swapped Mic / Game tracks came from trusting Windows' numbering.
   if (ui::media_foundation_ready()) {
     const std::vector<float> tones = {0, 300, 1200, 600, 2400};
-    const fs::path tdir = fs::temp_directory_path() / L"GameLayersTones";
+    const fs::path tdir = fs::temp_directory_path() / L"LobbyTapesTones";
     fs::create_directories(tdir, ec);
     std::string terr;
     if (write_tone_mkv(tdir / L"tones.mkv", tones) && remux_to_mp4(tdir / L"tones.mkv", tdir / L"tones.mp4", &terr)) {
@@ -397,13 +397,13 @@ int run_selftest() {
 
 }  // namespace gl
 
-// `GameLayers.exe --server-test <file.gl-cert> <temporary password>`: the real
+// `LobbyTapes.exe --server-test <file.gl-cert> <temporary password>`: the real
 // sign-in and upload path (WinHTTP, this PC's certificate) against a running server.
 namespace gl {
 int run_server_test(const std::wstring& setup, const std::string& temp_pw) {
   Report rep;
   rep.out.open(paths::logs() / L"server-test.log", std::ios::trunc);
-  rep.line("Game Layers server test, " + version_full());
+  rep.line("Lobby Tapes server test, " + version_full());
   std::string err;
   rep.check(import_setup_file(setup, &err), "setup file imports" + (err.empty() ? "" : ": " + err));
   ServerState st = load_server_state();

@@ -70,6 +70,7 @@ class SettingsWindow {
 // Start with Windows: the per-user Run key.
 bool set_start_with_windows(bool on, std::string* err = nullptr);
 bool starts_with_windows();
+void adopt_old_start_entry();  // "Game Layers" in the Run key (up to build 104) becomes this app
 // The Windows folder picker; empty if cancelled.
 std::wstring choose_folder(HWND owner, const std::wstring& start);
 

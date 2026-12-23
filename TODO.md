@@ -1,6 +1,6 @@
-# Game Layers: Feature TODO
+# Lobby Tapes: Feature TODO
 
-Game Layers is a lightweight automatic game recorder for Windows. It detects games, records them, marks the big moments, compresses old footage, keeps audio per source, and lets friends sync recordings into multi-cam sessions. A small server on the owner's VPS handles friend groups and video, and an admin panel manages it.
+Lobby Tapes is a lightweight automatic game recorder for Windows. It detects games, records them, marks the big moments, compresses old footage, keeps audio per source, and lets friends sync recordings into multi-cam sessions. A small server on the owner's VPS handles friend groups and video, and an admin panel manages it.
 
 Each feature is written so an AI or developer can build it without asking more questions. Items marked **Decided** are settled. Items marked **Open** still need an answer.
 
@@ -244,6 +244,7 @@ The user picks the archive codec and quality in settings:
 - Start with Windows (optional). App opens to the Library window, then a short splash of about 1 second.
 - Low-resource mode: lower frame rate or resolution when the PC is busy.
 - Minimal dark UI theme. Light theme later. Now part of 6.3 Themes.
+- **Name: Lobby Tapes** (was Game Layers up to build 104). The logo stays. An installed Game Layers is replaced by the installer, and the app takes over its settings, recordings folder, start with Windows and Counter-Strike file. Kept under the old short names on purpose, because existing servers and setup files use them: `.gl-cert`, `gamelayers-setup`, `gamelayers.db`. "Crew Clips" keeps its name.
 - Logo: **A4, a play button built from layers**. Mockup in `docs/mockups/brand.html`.
 
 ### 6.3 Themes (to build)
@@ -339,7 +340,7 @@ Today's three welcome pages are thrown out. The new setup starts from a blank pa
 - Suggests a storage cap of at most half the free space, up to 100 GB. Used by first setup only.
 - Stops at once when a game starts. The test files are always removed. Nothing leaves the PC.
 - [x] In Settings, Recording: a card that asks first, shows progress with a Stop button, then offers the result.
-- [x] `GameLayers.exe --benchmark` writes `logs\benchmark.log`. The build runs it on a real Windows machine every time.
+- [x] `LobbyTapes.exe --benchmark` writes `logs\benchmark.log`. The build runs it on a real Windows machine every time.
 - [ ] Try it on a PC with an NVIDIA card, and on a weaker one, then check the limits above still make sense.
 - [ ] Use it in the Recommended route.
 

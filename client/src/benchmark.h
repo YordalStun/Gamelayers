@@ -25,11 +25,11 @@ using BenchProgress = std::function<void(double done, const std::string& text)>;
 BenchResult run_benchmark(const Config& cfg, HMONITOR monitor, const BenchProgress& progress = {},
                           const std::atomic<bool>* cancel = nullptr, const BenchOptions& opt = {});
 
-// Last result, kept in %LOCALAPPDATA%\GameLayers\benchmark.json.
+// Last result, kept in %LOCALAPPDATA%\LobbyTapes\benchmark.json.
 void save_benchmark(const BenchResult& r);
 std::optional<BenchResult> load_benchmark();
 
-// `GameLayers.exe --benchmark`: runs it and writes logs\benchmark.log. 0 = a quality was picked.
+// `LobbyTapes.exe --benchmark`: runs it and writes logs\benchmark.log. 0 = a quality was picked.
 int run_benchmark_cli();
 
 }  // namespace gl

@@ -1,7 +1,7 @@
-; Game Layers per-user installer: no admin rights, installs to
-; %LOCALAPPDATA%\Programs\Game Layers, Start menu shortcut, uninstall entry.
+; Lobby Tapes per-user installer: no admin rights, installs to
+; %LOCALAPPDATA%\Programs\Lobby Tapes, Start menu shortcut, uninstall entry.
 ; Built by tools/package.sh with:
-;   makensis -DLIST=<file lists dir> -DVER=0.1.0 -DNUM=57 -DOUT=<setup.exe> installer/gamelayers.nsi
+;   makensis -DLIST=<file lists dir> -DVER=0.1.0 -DNUM=57 -DOUT=<setup.exe> installer/lobbytapes.nsi
 ; Recordings and settings are never touched on update; uninstall keeps recordings.
 
 Unicode true
@@ -12,9 +12,12 @@ ManifestDPIAware true
 !include "MUI2.nsh"
 !include "FileFunc.nsh"
 
-!define APP "Game Layers"
-!define EXE "GameLayers.exe"
-!define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\GameLayers"
+!define APP "Lobby Tapes"
+!define EXE "LobbyTapes.exe"
+!define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\LobbyTapes"
+; What the app was called up to build 104. That version is replaced, not left next to this one.
+!define OLD_APP "Game Layers"
+!define OLD_UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\GameLayers"
 !define RUN_KEY "Software\Microsoft\Windows\CurrentVersion\Run"
 
 Name "${APP}"
@@ -30,8 +33,8 @@ VIAddVersionKey "ProductVersion" "${VER} build ${NUM}"
 VIAddVersionKey "CompanyName" "${APP}"
 VIAddVersionKey "LegalCopyright" "${APP}"
 
-!define MUI_ICON "${__FILEDIR__}\..\client\res\gamelayers.ico"
-!define MUI_UNICON "${__FILEDIR__}\..\client\res\gamelayers.ico"
+!define MUI_ICON "${__FILEDIR__}\..\client\res\lobbytapes.ico"
+!define MUI_UNICON "${__FILEDIR__}\..\client\res\lobbytapes.ico"
 !define MUI_ABORTWARNING
 !define MUI_WELCOMEPAGE_TITLE "Install ${APP}"
 !define MUI_WELCOMEPAGE_TEXT "${APP} records your games automatically: League of Legends with kills, deaths and objectives marked, and any other full-screen game.$\r$\n$\r$\nThis is build ${NUM}. It installs for you only, without administrator rights. If ${APP} is running it is closed first (a recording in progress is saved).$\r$\n$\r$\nYour recordings and settings are kept."
@@ -50,7 +53,7 @@ Function CloseRunning
   ; Ask a running copy to quit like the tray's Quit does; it finishes any recording first.
   IfFileExists "$INSTDIR\${EXE}" 0 +2
     ExecWait '"$INSTDIR\${EXE}" --quit'
-  FindWindow $0 "GameLayersMain"
+  FindWindow $0 "LobbyTapesMain"
   IntCmp $0 0 done
     MessageBox MB_OKCANCEL|MB_ICONINFORMATION "${APP} is still running. Quit it from the tray icon (next to the clock), then press OK." /SD IDCANCEL IDOK +2
     Abort
@@ -62,8 +65,25 @@ Function un.CloseRunning
     ExecWait '"$INSTDIR\${EXE}" --quit'
 FunctionEnd
 
+Function ReplaceOldName
+  ReadRegStr $1 HKCU "${OLD_UNINST_KEY}" "InstallLocation"
+  StrCmp $1 "" done
+  ReadRegStr $2 HKCU "${RUN_KEY}" "${OLD_APP}"
+  ; Its own uninstaller closes it (a recording in progress is saved) and takes away only its own files.
+  ; Silent, it leaves settings and recordings; the app takes those over when it starts.
+  IfFileExists "$1\Uninstall ${OLD_APP}.exe" 0 done
+    ExecWait '"$1\Uninstall ${OLD_APP}.exe" /S _?=$1' $3
+    IntCmp $3 0 0 done done
+    Delete "$1\Uninstall ${OLD_APP}.exe"
+    RMDir "$1"
+  StrCmp $2 "" done
+    WriteRegStr HKCU "${RUN_KEY}" "${APP}" '"$INSTDIR\${EXE}" --tray'
+  done:
+FunctionEnd
+
 Section "Install"
   Call CloseRunning
+  Call ReplaceOldName
   SetOutPath "$INSTDIR"
   !include "${LIST}\files.nsh"
   WriteUninstaller "$INSTDIR\Uninstall ${APP}.exe"
@@ -99,7 +119,7 @@ Section "Uninstall"
   DeleteRegValue HKCU "${RUN_KEY}" "${APP}"
   DeleteRegKey HKCU "${UNINST_KEY}"
   IfSilent done
-  MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "Also remove your settings, logs and Crew Clips sign-in?$\r$\n$\r$\nYour recordings are kept either way (Videos\GameLayers)." IDNO done
-    RMDir /r "$LOCALAPPDATA\GameLayers"
+  MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "Also remove your settings, logs and Crew Clips sign-in?$\r$\n$\r$\nYour recordings are kept either way (Videos\LobbyTapes)." IDNO done
+    RMDir /r "$LOCALAPPDATA\LobbyTapes"
   done:
 SectionEnd

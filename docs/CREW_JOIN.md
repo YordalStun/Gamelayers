@@ -4,7 +4,7 @@ Handoff for anyone building this part. Status: **screens decided, app and server
 The look (screens, camera move, hut) is being drafted in `docs/mockups/setup`. Don't build the look yet. The parts below can start now.
 
 ## What the user sees
-1. **Start with your PC?** Should Game Layers start when Windows starts, quietly in the tray. Yes or no.
+1. **Start with your PC?** Should Lobby Tapes start when Windows starts, quietly in the tray. Yes or no.
 2. **Want to join a crew?**
    - **No:** straight to the main screen.
    - **Yes:** the camera walks into a cosy forest hut with a fire, and the hut asks for everything needed to join.

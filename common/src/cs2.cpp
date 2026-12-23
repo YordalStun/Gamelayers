@@ -9,7 +9,7 @@ using nlohmann::json;
 
 std::string gsi_config(int port, const std::string& token) {
   return std::format(
-      "\"Game Layers\"\n"
+      "\"Lobby Tapes\"\n"
       "{{\n"
       "  \"uri\" \"http://127.0.0.1:{}/\"\n"
       "  \"timeout\" \"1.1\"\n"

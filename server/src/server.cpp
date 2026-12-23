@@ -72,7 +72,7 @@ std::optional<InitResult> FriendServer::init(const fs::path& dir, const std::vec
   std::error_code ec;
   fs::create_directories(dir / "media", ec);
   if (fs::exists(dir / "ca.pem")) { if (err) *err = "already set up: " + (dir / "ca.pem").string(); return std::nullopt; }
-  auto ca = crypto::make_ca("Game Layers server CA", 3650);
+  auto ca = crypto::make_ca("Lobby Tapes server CA", 3650);
   if (!ca) { if (err) *err = "could not create the certificate authority"; return std::nullopt; }
   std::vector<std::string> h = hosts.empty() ? std::vector<std::string>{"localhost", "127.0.0.1"} : hosts;
   auto srv = crypto::make_server_cert(*ca, h, 825);
@@ -87,7 +87,7 @@ std::optional<InitResult> FriendServer::init(const fs::path& dir, const std::vec
   InitResult r;
   r.server_url = std::format("https://{}:{}", h[0], port);
   std::string pw = crypto::random_code(16, kCodeAlphabet);
-  auto p12 = crypto::make_pkcs12(*admin, ca->cert_pem, "Game Layers admin", pw);
+  auto p12 = crypto::make_pkcs12(*admin, ca->cert_pem, "Lobby Tapes admin", pw);
   if (!p12) { if (err) *err = "could not bundle the admin certificate"; return std::nullopt; }
   json setup = {{"type", "gamelayers-setup"}, {"schema", 1}, {"role", "admin"}, {"username", "admin"},
                 {"server_url", r.server_url}, {"ca_pem", ca->cert_pem}, {"p12_base64", crypto::base64(*p12)},
@@ -162,7 +162,7 @@ std::optional<NewUser> FriendServer::issue_device(const std::string& username, s
   auto exp = crypto::cert_not_after_unix(dev->cert_pem).value_or(0) * 1000;
   d.run("INSERT INTO devices(user_id,fingerprint,expires_ms,created_ms) VALUES(?,?,?,?)", {uid, nu.fingerprint, exp, now_ms()});
   std::string pw = crypto::random_code(16, kCodeAlphabet);
-  auto p12 = crypto::make_pkcs12(*dev, impl_->ca.cert_pem, "Game Layers " + username, pw);
+  auto p12 = crypto::make_pkcs12(*dev, impl_->ca.cert_pem, "Lobby Tapes " + username, pw);
   if (!p12) { if (err) *err = "could not bundle the certificate"; return std::nullopt; }
   json setup = {{"type", "gamelayers-setup"}, {"schema", 1}, {"role", role}, {"username", username},
                 {"server_url", impl_->server_url}, {"ca_pem", impl_->ca.cert_pem},
@@ -252,7 +252,7 @@ std::optional<AdminPairing> FriendServer::accept_admin(std::string* err) {
   std::string secret = crypto::random_bytes(20);
   AdminPairing p;
   p.totp_secret_b32 = crypto::base32(secret);
-  p.totp_uri = crypto::totp_uri(secret, "admin", "GameLayers");
+  p.totp_uri = crypto::totp_uri(secret, "admin", "LobbyTapes");
   p.admin_fingerprint = *pending;
   json hashes = json::array();
   for (int i = 0; i < 8; ++i) {
@@ -874,7 +874,7 @@ bool FriendServer::start(std::string* err) {
     }
   });
   impl_->http->wait_until_ready();
-  log_info("Game Layers server {} listening on {}:{}", version_full(), opt_.bind, port_);
+  log_info("Lobby Tapes server {} listening on {}:{}", version_full(), opt_.bind, port_);
   return true;
 }
 

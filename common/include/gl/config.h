@@ -32,7 +32,7 @@ struct Config {
   int aac_kbps = 160;
 
   // Storage
-  std::string recordings_dir;        // empty = %USERPROFILE%\Videos\GameLayers\recordings
+  std::string recordings_dir;        // empty = %USERPROFILE%\Videos\LobbyTapes\recordings
   std::string archive_dir;
   int storage_cap_gb = 100;
   int retention_days = 14;

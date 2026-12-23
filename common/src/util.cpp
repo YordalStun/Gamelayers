@@ -6,6 +6,7 @@
 #include <fstream>
 #include <random>
 #include <sstream>
+#include <vector>
 #ifdef _WIN32
 #include <windows.h>
 #endif
@@ -91,6 +92,26 @@ std::optional<std::string> read_file(const fs::path& path) {
   std::ostringstream ss;
   ss << f.rdbuf();
   return ss.str();
+}
+
+fs::path take_over_folder(const fs::path& old, const fs::path& now, const fs::path& key) {
+  std::error_code ec;
+  if (!fs::is_directory(old, ec)) return now;
+  if (!fs::exists(now, ec)) {
+    fs::create_directories(now.parent_path(), ec);
+    fs::rename(old, now, ec);
+    return ec ? old : now;
+  }
+  std::vector<fs::path> items;  // listed first: the folder changes while its contents move
+  for (fs::directory_iterator it(old, ec), end; !ec && it != end; it.increment(ec)) items.push_back(it->path());
+  for (auto& from : items) {
+    const fs::path to = now / from.filename();
+    std::error_code e;
+    if (!fs::exists(to, e) && !e) fs::rename(from, to, e);
+  }
+  fs::remove(old, ec);  // only works once it's empty
+  if (!key.empty() && !fs::exists(now / key, ec) && fs::exists(old / key, ec)) return old;
+  return now;
 }
 
 std::string to_lower(std::string s) {

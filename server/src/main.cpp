@@ -1,4 +1,4 @@
-// Game Layers friend server. Runs on Windows and Linux.
+// Lobby Tapes friend server. Runs on Windows and Linux.
 #include <atomic>
 #include <chrono>
 #include <csignal>
@@ -19,7 +19,7 @@ static void on_signal(int) { g_stop = true; }
 
 static void usage() {
   std::printf(
-      "Game Layers server %s\n\n"
+      "Lobby Tapes server %s\n\n"
       "Setup (once):\n"
       "  gl_server --init --host friends.example.net [--host 203.0.113.7] [--port 8443]\n"
       "  gl_server --accept-admin            approve the admin panel that just connected\n\n"
@@ -36,7 +36,7 @@ static void usage() {
       "All commands take --data DIR (default: %s).\n",
       version_full().c_str(),
 #ifdef _WIN32
-      "%ProgramData%\\GameLayersServer"
+      "%ProgramData%\\LobbyTapesServer"
 #else
       "./gl-data"
 #endif
@@ -46,7 +46,10 @@ static void usage() {
 static fs::path default_data_dir() {
 #ifdef _WIN32
   const char* pd = std::getenv("ProgramData");
-  return fs::path(pd ? pd : "C:\\ProgramData") / "GameLayersServer";
+  const fs::path base = pd ? pd : "C:\\ProgramData";
+  std::error_code ec;  // a server set up under the old name keeps its folder
+  if (fs::exists(base / "GameLayersServer" / "ca.pem", ec)) return base / "GameLayersServer";
+  return base / "LobbyTapesServer";
 #else
   return fs::path("gl-data");
 #endif
@@ -141,7 +144,7 @@ int main(int argc, char** argv) {
   std::signal(SIGINT, on_signal);
   std::signal(SIGTERM, on_signal);
   if (!srv.start(&err)) { std::fprintf(stderr, "%s\n", err.c_str()); return 1; }
-  std::printf("Game Layers server %s on port %d. Press Ctrl+C to stop.\n", version_full().c_str(), srv.port());
+  std::printf("Lobby Tapes server %s on port %d. Press Ctrl+C to stop.\n", version_full().c_str(), srv.port());
   if (auto p = srv.pending_admin(); p && !p->empty()) std::printf("An admin is waiting for approval: run --accept-admin\n");
   while (!g_stop) std::this_thread::sleep_for(std::chrono::milliseconds(200));
   srv.stop();

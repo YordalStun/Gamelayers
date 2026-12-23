@@ -1,4 +1,4 @@
-// Game Layers client: tray app that records games automatically.
+// Lobby Tapes client: tray app that records games automatically.
 #include <windows.h>
 #include <commctrl.h>
 #include <commdlg.h>
@@ -179,10 +179,10 @@ int App::run(HINSTANCE inst, bool start_in_tray) {
   WNDCLASSW wc{};
   wc.lpfnWndProc = proc;
   wc.hInstance = inst;
-  wc.lpszClassName = L"GameLayersMain";
+  wc.lpszClassName = L"LobbyTapesMain";
   RegisterClassW(&wc);
   // Hidden top-level window (not message-only: it must receive TaskbarCreated).
-  hwnd_ = CreateWindowExW(WS_EX_TOOLWINDOW, L"GameLayersMain", L"Game Layers", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, inst, this);
+  hwnd_ = CreateWindowExW(WS_EX_TOOLWINDOW, L"LobbyTapesMain", L"Lobby Tapes", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, inst, this);
 
   ui::show_splash(inst, L"Version " + build_text_);
   // Started by hand: open the Library once the splash is done. Started with
@@ -194,6 +194,7 @@ int App::run(HINSTANCE inst, bool start_in_tray) {
   library_.set_mic_mono(cfg_.mic_mono);
   library_.on_settings = [this] { open_settings(); };
   library_.on_server_settings = [this] { open_settings(5); };
+  ui::adopt_old_start_entry();
   settings_.create(inst, widen(version_full()), library_.hwnd());  // a page of the Library, not its own window
   library_.set_settings_view(settings_.hwnd());
   settings_.on_close = [this] { library_.close_settings_page(); };
@@ -278,7 +279,7 @@ LRESULT App::handle(UINT m, WPARAM wp, LPARAM lp) {
           welcome_.show(cfg_);  // first run: the walkthrough opens the Library when it's done
         } else {
           library_.show();
-          notify(L"Game Layers is running",
+          notify(L"Lobby Tapes is running",
                  L"It records League and CS2 automatically and stays in the tray (next to the clock) when you close this window.");
         }
       }
@@ -287,7 +288,7 @@ LRESULT App::handle(UINT m, WPARAM wp, LPARAM lp) {
       if (wp == HK_MARKER) add_manual_marker();
       if (wp == HK_TOGGLE) {
         if (rec_ && rec_->recording()) { ignore_pid_ = current_.pid; stop_recording("hotkey"); }
-        else { paused_ = !paused_; ignore_pid_ = 0; notify(L"Game Layers", paused_ ? L"Auto-recording paused" : L"Auto-recording on"); }
+        else { paused_ = !paused_; ignore_pid_ = 0; notify(L"Lobby Tapes", paused_ ? L"Auto-recording paused" : L"Auto-recording on"); }
         tray_update();
       }
       if (wp == HK_LIBRARY) library_.show();
@@ -299,7 +300,7 @@ LRESULT App::handle(UINT m, WPARAM wp, LPARAM lp) {
     case WM_MARKER: on_marker(reinterpret_cast<Marker*>(lp)); return 0;
     case WM_ARCHIVE_NOTE: {
       std::unique_ptr<std::wstring> t(reinterpret_cast<std::wstring*>(lp));
-      if (t) notify(L"Game Layers storage", *t);
+      if (t) notify(L"Lobby Tapes storage", *t);
       library_.refresh();
       return 0;
     }
@@ -365,7 +366,7 @@ void App::tray_add() {
   nid_.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP | NIF_SHOWTIP;
   nid_.uCallbackMessage = WM_TRAY;
   nid_.hIcon = tray_icon_ = ui::make_tray_icon(tray_state_, GetSystemMetrics(SM_CXSMICON));
-  wcsncpy(nid_.szTip, (L"Game Layers " + build_text_).c_str(), std::size(nid_.szTip) - 1);
+  wcsncpy(nid_.szTip, (L"Lobby Tapes " + build_text_).c_str(), std::size(nid_.szTip) - 1);
   Shell_NotifyIconW(NIM_ADD, &nid_);
   nid_.uVersion = NOTIFYICON_VERSION_4;
   Shell_NotifyIconW(NIM_SETVERSION, &nid_);
@@ -373,7 +374,7 @@ void App::tray_add() {
 
 void App::tray_update() {
   ui::TrayState st = ui::TrayState::Idle;
-  std::wstring tip = L"Game Layers " + build_text_ + L"\n";
+  std::wstring tip = L"Lobby Tapes " + build_text_ + L"\n";
   if (rec_ && rec_->recording()) { st = ui::TrayState::Recording; tip += L"Recording " + widen(current_.game ? current_.game->name : ""); }
   else if (finishing_ > 0) { st = ui::TrayState::Working; tip += L"Saving recording\u2026"; }
   else if (server_.mismatch) { st = ui::TrayState::Attention; tip += L"Server is on a different build"; }
@@ -393,7 +394,7 @@ void App::tray_update() {
 void App::tray_menu() {
   HMENU m = CreatePopupMenu();
   const bool recording = rec_ && rec_->recording();
-  AppendMenuW(m, MF_STRING | MF_DISABLED, 0, (L"Game Layers " + build_text_).c_str());
+  AppendMenuW(m, MF_STRING | MF_DISABLED, 0, (L"Lobby Tapes " + build_text_).c_str());
   AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
   AppendMenuW(m, MF_STRING, MENU_LIBRARY, L"Open Library");
   AppendMenuW(m, MF_STRING | (recording ? 0 : MF_GRAYED), MENU_MARK, (L"Add marker\t" + widen(cfg_.hotkey_marker)).c_str());
@@ -603,7 +604,7 @@ void App::sign_in() {
   ServerApi api;
   std::string err;
   if (!api.open(&err)) {
-    MessageBoxW(nullptr, L"Connect to Crew Clips first (tray menu \u2192 Connect to Crew Clips).", L"Game Layers",
+    MessageBoxW(nullptr, L"Connect to Crew Clips first (tray menu \u2192 Connect to Crew Clips).", L"Lobby Tapes",
                 MB_OK | MB_ICONINFORMATION);
     signing_in_ = false;
     return;
@@ -611,7 +612,7 @@ void App::sign_in() {
   std::wstring msg = L"Sign in to " + widen(server_.url) + L". The first time, use the temporary password your admin gave you.";
   std::wstring user = widen(api.username());
   for (;;) {
-    auto v = ui::prompt(nullptr, L"Sign in \u2014 Game Layers", msg, {{L"User name", user}, {L"Password", L"", true}}, L"Sign in");
+    auto v = ui::prompt(nullptr, L"Sign in \u2014 Lobby Tapes", msg, {{L"User name", user}, {L"Password", L"", true}}, L"Sign in");
     if (!v) break;
     user = (*v)[0];
     bool must_change = false;
@@ -620,12 +621,12 @@ void App::sign_in() {
       continue;
     }
     while (must_change) {
-      auto p = ui::prompt(nullptr, L"New password \u2014 Game Layers", L"Choose your own password (at least 8 characters).",
+      auto p = ui::prompt(nullptr, L"New password \u2014 Lobby Tapes", L"Choose your own password (at least 8 characters).",
                           {{L"New password", L"", true}, {L"Type it again", L"", true}}, L"Save");
       if (!p) break;
-      if ((*p)[0] != (*p)[1]) { MessageBoxW(nullptr, L"The two passwords don't match.", L"Game Layers", MB_OK); continue; }
+      if ((*p)[0] != (*p)[1]) { MessageBoxW(nullptr, L"The two passwords don't match.", L"Lobby Tapes", MB_OK); continue; }
       if (api.change_password(narrow((*v)[1]), narrow((*p)[0]), &err)) must_change = false;
-      else MessageBoxW(nullptr, widen(err).c_str(), L"Game Layers", MB_OK | MB_ICONWARNING);
+      else MessageBoxW(nullptr, widen(err).c_str(), L"Lobby Tapes", MB_OK | MB_ICONWARNING);
     }
     notify(L"Signed in", L"Your games will be shared with your group after each match.");
     sync_.signed_in();
@@ -704,8 +705,8 @@ void App::selftest_from_ui() {
   std::thread([this] {
     const int failed = guarded("self-test", [] { return run_selftest(); }, 1);
     std::wstring msg = failed == 0 ? L"All required checks passed. This PC is ready to record."
-                                   : L"Some checks failed. The details are in gamelayers.log (Settings › About › Open logs).";
-    MessageBoxW(settings_.hwnd(), msg.c_str(), L"Game Layers self-test", failed ? MB_ICONWARNING : MB_ICONINFORMATION);
+                                   : L"Some checks failed. The details are in lobbytapes.log (Settings › About › Open logs).";
+    MessageBoxW(settings_.hwnd(), msg.c_str(), L"Lobby Tapes self-test", failed ? MB_ICONWARNING : MB_ICONINFORMATION);
   }).detach();
 }
 
@@ -736,24 +737,24 @@ void App::start_benchmark() {
 }
 
 void App::about() {
-  std::wstring msg = L"Game Layers\n" + widen(version_full()) + L"\n\nFFmpeg " + widen(av_version_info()) +
+  std::wstring msg = L"Lobby Tapes\n" + widen(version_full()) + L"\n\nFFmpeg " + widen(av_version_info()) +
                      L"\nRecordings: " + paths::recordings(cfg_).wstring() + L"\nLogs: " + paths::logs().wstring() +
                      L"\n\n" + widen(server_.summary());
-  MessageBoxW(nullptr, msg.c_str(), L"About Game Layers", MB_OK | MB_ICONINFORMATION);
+  MessageBoxW(nullptr, msg.c_str(), L"About Lobby Tapes", MB_OK | MB_ICONINFORMATION);
 }
 
 void App::import_setup() {
   wchar_t file[MAX_PATH] = {};
   OPENFILENAMEW of{sizeof(of)};
   of.hwndOwner = hwnd_;
-  of.lpstrFilter = L"Game Layers setup file (*.gl-cert)\0*.gl-cert\0All files\0*.*\0";
+  of.lpstrFilter = L"Lobby Tapes setup file (*.gl-cert)\0*.gl-cert\0All files\0*.*\0";
   of.lpstrFile = file;
   of.nMaxFile = MAX_PATH;
   of.Flags = OFN_FILEMUSTEXIST;
   if (!GetOpenFileNameW(&of)) return;
   std::string err;
   if (!import_setup_file(file, &err)) {
-    MessageBoxW(nullptr, widen(err).c_str(), L"Game Layers", MB_OK | MB_ICONWARNING);
+    MessageBoxW(nullptr, widen(err).c_str(), L"Lobby Tapes", MB_OK | MB_ICONWARNING);
     return;
   }
   server_ = load_server_state();
@@ -781,8 +782,8 @@ void attach_console() {
 }  // namespace
 }  // namespace gl
 
-// Writes crash.log (exception, offset in GameLayers.exe, and the log so far)
-// so a crash on someone's PC can be traced: addr2line -e GameLayers.dbg <address>.
+// Writes crash.log (exception, offset in LobbyTapes.exe, and the log so far)
+// so a crash on someone's PC can be traced: addr2line -e LobbyTapes.dbg <address>.
 static LONG WINAPI on_crash(EXCEPTION_POINTERS* e) {
   using namespace gl;
   auto base = reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
@@ -794,7 +795,7 @@ static LONG WINAPI on_crash(EXCEPTION_POINTERS* e) {
     GetModuleFileNameW(mod, modname, MAX_PATH);
   const uintptr_t mbase = reinterpret_cast<uintptr_t>(mod);
   std::string msg = std::format(
-      "Game Layers {} crashed\nexception 0x{:08X} in {} at +0x{:x}\naddr2line address (GameLayers.exe only): 0x{:x}\n",
+      "Lobby Tapes {} crashed\nexception 0x{:08X} in {} at +0x{:x}\naddr2line address (LobbyTapes.exe only): 0x{:x}\n",
       version_full(), (unsigned)e->ExceptionRecord->ExceptionCode, narrow(fs::path(modname).filename().wstring()),
       at - (mod ? mbase : base), 0x140000000ull + (at - base));
   log_error("{}", msg);
@@ -815,11 +816,26 @@ static void on_terminate() {
   } else {
     what = "terminate without an exception (a joinable std::thread destroyed?)";
   }
-  std::string msg = std::format("Game Layers {} stopped: uncaught {}\n", version_full(), what);
+  std::string msg = std::format("Lobby Tapes {} stopped: uncaught {}\n", version_full(), what);
   log_error("{}", msg);
   atomic_write(paths::logs() / L"crash.log", msg);
   Log::shutdown();
   std::_Exit(3);
+}
+
+// Closes a running copy, found by its main window, the way the tray's Quit does, so a recording in
+// progress is finished properly. True when none is left.
+static bool quit_running(const wchar_t* window_class) {
+  using namespace gl;
+  HWND w = FindWindowW(window_class, nullptr);
+  if (!w) return true;
+  DWORD pid = 0;
+  GetWindowThreadProcessId(w, &pid);
+  HANDLE p = OpenProcess(SYNCHRONIZE, FALSE, pid);
+  PostMessageW(w, WM_COMMAND, MENU_QUIT, 0);
+  const DWORD r = p ? WaitForSingleObject(p, 60'000) : WAIT_FAILED;
+  if (p) CloseHandle(p);
+  return r == WAIT_OBJECT_0;
 }
 
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
@@ -833,21 +849,11 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     std::wstring a = argv[i];
     if (a == L"--version" || a == L"-v") {
       attach_console();
-      std::printf("Game Layers %s\n", version_full().c_str());
+      std::printf("Lobby Tapes %s\n", version_full().c_str());
       return 0;
     }
     if (a == L"--quit") {
-      // The installer and uninstaller close a running copy the same way the tray's Quit does,
-      // so a recording in progress is finished properly.
-      HWND w = FindWindowW(L"GameLayersMain", nullptr);
-      if (!w) return 0;
-      DWORD pid = 0;
-      GetWindowThreadProcessId(w, &pid);
-      HANDLE p = OpenProcess(SYNCHRONIZE, FALSE, pid);
-      PostMessageW(w, WM_COMMAND, MENU_QUIT, 0);
-      DWORD r = p ? WaitForSingleObject(p, 60'000) : WAIT_FAILED;
-      if (p) CloseHandle(p);
-      return r == WAIT_OBJECT_0 ? 0 : 1;
+      return quit_running(L"LobbyTapesMain") ? 0 : 1;  // used by the installer and uninstaller
     }
     if (a == L"--selftest") selftest = true;
     if (a == L"--tray") tray = true;
@@ -882,8 +888,11 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
   }
   SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
   CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-  Log::init(paths::logs(), selftest ? "selftest-run" : "gamelayers");
-  log_info("Game Layers {} starting", version_full());
+  // A copy from before the new name (up to build 104) would record everything a second time, and it
+  // keeps its folders busy: it has to be closed before they are taken over.
+  if (!selftest) quit_running(L"GameLayersMain");
+  Log::init(paths::logs(), selftest ? "selftest-run" : "lobbytapes");
+  log_info("Lobby Tapes {} starting", version_full());
 
   if (selftest) {
     attach_console();
@@ -894,14 +903,14 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
   }
 
   // One copy at a time: a second launch just opens the Library of the first.
-  HANDLE mutex = CreateMutexW(nullptr, TRUE, L"Local\\GameLayersClient");
+  HANDLE mutex = CreateMutexW(nullptr, TRUE, L"Local\\LobbyTapesClient");
   if (GetLastError() == ERROR_ALREADY_EXISTS) {
-    if (HWND w = FindWindowW(L"GameLayersMain", nullptr)) PostMessageW(w, WM_APP + 4, 0, 0);
+    if (HWND w = FindWindowW(L"LobbyTapesMain", nullptr)) PostMessageW(w, WM_APP + 4, 0, 0);
     return 0;
   }
   static App app;  // static: worker threads may outlive run() briefly
   int rc = app.run(inst, tray);
-  log_info("Game Layers exiting");
+  log_info("Lobby Tapes exiting");
   Log::shutdown();
   if (mutex) CloseHandle(mutex);
   return rc;
