@@ -221,6 +221,7 @@ jobs:
           $setup = Get-ChildItem setup/*.exe | Select-Object -First 1
           $local = $env:LOCALAPPDATA; $videos = [Environment]::GetFolderPath("MyVideos")
           $run = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"
+          if (-not (Test-Path $run)) { New-Item $run | Out-Null }  # some test machines come without it
           $menu = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs"
           Remove-Item "$local\LobbyTapes","$local\GameLayers","$videos\LobbyTapes","$videos\GameLayers" -Recurse -Force -ErrorAction SilentlyContinue
 
