@@ -19,7 +19,7 @@ json config_to_json(const Config& c) {
                     {"live_codec", c.live_codec}, {"encoder", c.encoder}, {"games", games},
                     {"record_other_games", c.record_other_games}, {"ignored_processes", c.ignored_processes}};
   j["audio"] = {{"mic_device", c.mic_device}, {"discord_track", c.discord_track}, {"mic_mono", c.mic_mono}, {"aac_kbps", c.aac_kbps}};
-  j["storage"] = {{"recordings_dir", c.recordings_dir}, {"archive_dir", c.archive_dir},
+  j["storage"] = {{"recordings_dir", c.recordings_dir}, {"archive_dir", c.archive_dir}, {"archive_cap_gb", c.archive_cap_gb},
                   {"cap_gb", c.storage_cap_gb}, {"retention_days", c.retention_days}};
   j["markers"] = {{"hotkey_marker", c.hotkey_marker}, {"hotkey_toggle", c.hotkey_toggle},
                   {"hotkey_library", c.hotkey_library}, {"badge_enabled", c.badge_enabled},
@@ -30,7 +30,7 @@ json config_to_json(const Config& c) {
                   {"cpu_idle", c.archive_cpu_idle}, {"gpu_idle", c.archive_gpu_idle},
                   {"enabled", c.archive_enabled}};
   j["general"] = {{"start_with_windows", c.start_with_windows}, {"server_url", c.server_url}, {"welcome_done", c.welcome_done}, {"share_games", c.share_games},
-                  {"auto_update", c.auto_update}};
+                  {"auto_update", c.auto_update}, {"theme", c.theme}, {"animations", c.animations}};
   j["schema"] = 1;
   return j;
 }
@@ -72,6 +72,7 @@ Config config_from_json(const json& j) {
   get(a, "mic_mono", c.mic_mono);
   json s = j.value("storage", json::object());
   get(s, "recordings_dir", c.recordings_dir); get(s, "archive_dir", c.archive_dir);
+  get(s, "archive_cap_gb", c.archive_cap_gb);
   get(s, "cap_gb", c.storage_cap_gb); get(s, "retention_days", c.retention_days);
   json m = j.value("markers", json::object());
   get(m, "hotkey_marker", c.hotkey_marker); get(m, "hotkey_toggle", c.hotkey_toggle);
@@ -88,12 +89,16 @@ Config config_from_json(const json& j) {
   get(g, "welcome_done", c.welcome_done);
   get(g, "share_games", c.share_games);
   get(g, "auto_update", c.auto_update);
+  get(g, "theme", c.theme); get(g, "animations", c.animations);
 
   // Clamp values a hand-edited file could break.
   if (c.fps < 10 || c.fps > 240) c.fps = 60;
   if (c.aac_kbps < 64 || c.aac_kbps > 320) c.aac_kbps = 160;
   if (c.storage_cap_gb < 5) c.storage_cap_gb = 5;
+  if (c.archive_cap_gb < 0) c.archive_cap_gb = 0;
+  if (c.archive_cap_gb > 0 && c.archive_cap_gb < 5) c.archive_cap_gb = 5;
   if (c.retention_days < 1) c.retention_days = 1;
+  if (c.theme != "low") c.theme = "forest";
   if (c.highlight_pre_s < 0 || c.highlight_pre_s > 600) c.highlight_pre_s = 30;
   if (c.highlight_post_s < 0 || c.highlight_post_s > 600) c.highlight_post_s = 10;
   return c;

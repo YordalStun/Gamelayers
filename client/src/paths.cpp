@@ -53,6 +53,21 @@ fs::path recordings(const Config& c) {
   return p;
 }
 
+fs::path archive(const Config& c) {
+  if (c.archive_dir.empty()) return {};
+  const fs::path p = widen(c.archive_dir);
+  std::error_code ec;
+  fs::create_directories(p, ec);
+  if (!fs::is_directory(p, ec) || fs::equivalent(p, recordings(c), ec)) return {};
+  return p;
+}
+
+std::vector<fs::path> matches(const Config& c) {
+  std::vector<fs::path> v{recordings(c)};
+  if (auto a = archive(c); !a.empty()) v.push_back(a);
+  return v;
+}
+
 fs::path exe_dir() {
   wchar_t buf[MAX_PATH * 2];
   DWORD n = GetModuleFileNameW(nullptr, buf, (DWORD)std::size(buf));

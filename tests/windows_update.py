@@ -96,7 +96,7 @@ def running():
 
 
 def window_shown():
-    return any(ctypes.windll.user32.IsWindowVisible(h) for c in ("LobbyTapesLibrary", "LobbyTapesWelcome")
+    return any(ctypes.windll.user32.IsWindowVisible(h) for c in ("LobbyTapesLibrary", "LobbyTapesSetupWindow")
                if (h := ctypes.windll.user32.FindWindowW(c, None)))
 
 

@@ -15,6 +15,7 @@ add_library(gl_common STATIC
   src/util.cpp
   src/audio_match.cpp
   src/benchmark.cpp
+  src/first_setup.cpp
   src/update.cpp
 )
 add_dependencies(gl_common gl_version)

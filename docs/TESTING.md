@@ -102,6 +102,11 @@ If the video is black, set League's window mode to **Borderless**. Some PCs can'
 ## Setup and updates
 
 - [ ] The small setup shows the splash with how much it has, then the first setup opens by itself. It should feel like one thing
+- [ ] First setup: the film runs smoothly, the steps and the door sound right on time, and it goes quiet when you click another window
+- [ ] Recommended: the test starts only after a yes, and the forest stands still while it runs
+- [ ] Custom: your choices are the ones in Settings afterwards
+- [ ] With two drives: the archive is suggested on the one with the most room. Old matches in it still show in the Library and still play
+- [ ] **Settings › About › First setup** opens it again
 - [ ] Turn the internet off and open it: it says so, with **Try again**
 - [ ] When a newer release is out: **Restart to update** shows at the top of the Library within a few hours, or at once after **Settings › About › Look now**
 - [ ] Press it: the splash says "Updating to build N" and the new version opens

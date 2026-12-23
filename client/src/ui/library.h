@@ -40,6 +40,7 @@ class LibraryWindow {
   void set_status(const LibraryStatus& s);
   void set_storage_cap(int gb) { cap_gb_ = gb; }
   void set_recordings_dir(const std::wstring& dir);
+  void set_archive_dir(const std::wstring& dir) { archive_ = dir; }  // matches in here are shown too; empty = none
   void set_mic_mono(bool on) { mic_mono_ = on; }  // fold the mic to mono when mixing exports
   void open_match(const std::string& session_id);  // jump straight to a match
   void show_game(const std::string& game_id);
@@ -119,7 +120,7 @@ class LibraryWindow {
   Page before_settings_ = Page::Home;
   Canvas cv_;
   VideoPlayer player_;
-  std::wstring root_, build_;
+  std::wstring root_, archive_, build_;
   LibraryStatus status_;
   int cap_gb_ = 100;
 

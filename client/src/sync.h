@@ -7,6 +7,7 @@
 #include <thread>
 #include "gl/session.h"
 #include "gl/util.h"
+#include "matches.h"
 
 namespace gl {
 
@@ -24,12 +25,12 @@ constexpr UINT WM_SYNC_CREW = WM_APP + 22;    // something changed in the crew: 
 class SyncWorker {
  public:
   ~SyncWorker() { stop(); }
-  void start(HWND notify, fs::path recordings, TransferBoard* board);
+  void start(HWND notify, MatchFolders folders, TransferBoard* board);
   void stop();        // says goodbye to the crew, then ends both threads
   void wake();
   // state: idle | queue | in_game
   void set_presence(const std::string& state, const std::string& game_id, const std::string& game_name, const std::string& match_key);
-  void set_root(fs::path recordings);  // the recordings folder moved
+  void set_folders(MatchFolders folders);  // the recordings or archive folder moved
   void set_share_games(bool on);       // send the multi-cam copy after each game
   void signed_in();  // after the UI signed in: start working again
   std::string status() const;
@@ -38,9 +39,9 @@ class SyncWorker {
   enum class Step { Nothing, Did, Wait };  // Wait: couldn't now, try again later
   void heart();
   void work();
-  Step answer_requests(ServerApi& api, const fs::path& root);
-  Step send_outbox(ServerApi& api);
-  Step send_games(ServerApi& api, const fs::path& root);
+  Step answer_requests(ServerApi& api, const MatchFolders& folders);
+  Step send_outbox(ServerApi& api, const MatchFolders& folders);
+  Step send_games(ServerApi& api, const MatchFolders& folders);
   enum class Sent { Yes, Paused, Cancelled, Failed, Refused };
   Sent push_file(ServerApi& api, const std::string& key, const std::string& id, const fs::path& file, int64_t chunk, std::string* err);
   bool begin(const std::string& key);  // about to work on this one; false if it was cancelled
@@ -49,7 +50,7 @@ class SyncWorker {
 
   HWND notify_ = nullptr;
   TransferBoard* board_ = nullptr;
-  fs::path root_;
+  MatchFolders folders_;
   std::thread heart_, work_;
   mutable std::mutex mu_;
   std::condition_variable cv_;

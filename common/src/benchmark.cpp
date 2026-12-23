@@ -1,4 +1,5 @@
 #include "gl/benchmark.h"
+#include "gl/first_setup.h"
 #include <algorithm>
 #include <cmath>
 #include <format>
@@ -110,6 +111,7 @@ void apply_recommended(Config& c, const BenchResult& r, bool first_setup) {
   c.live_codec = "h264";  // plays everywhere, and it's what was tested
   c.encoder = "auto";
   c.storage_cap_gb = r.storage_cap_gb;
+  c.theme = r.theme;
 }
 
 std::string bench_headline(const BenchResult& r) {
@@ -150,15 +152,10 @@ std::string bench_details(const BenchResult& r) {
 
 std::string bench_archive_text(const BenchResult& r) {
   if (r.template_id.empty() || r.archive.empty()) return "";
-  auto takes = [](double v) {  // for an hour of matches
-    const double m = 60 / std::max(v, 0.01);
-    return m < 5 ? std::string("less than 5 minutes") : m < 57.5 ? std::format("about {:.0f} minutes", m < 20 ? std::round(m) : std::round(m / 5) * 5)
-         : m < 75 ? std::string("about an hour") : m < 105 ? std::string("about an hour and a half") : std::string("about two hours");
-  };
   std::string out;
   bool needs_av1_addon = false;  // the PC does it well, only the player is missing
   for (auto& a : r.archive)
-    if (a.codec == r.archive_codec) out = std::format("Old matches shrink to {}. An hour takes {}. ", codec_name(a.codec), takes(a.speed));
+    if (a.codec == r.archive_codec) out = std::format("Old matches shrink to {}. An hour takes {}. ", codec_name(a.codec), archive_takes(a.speed));
     else if (a.codec == "av1" && a.file_ok && a.speed >= kArchiveMinSpeed && !a.plays) needs_av1_addon = true;
   if (out.empty())
     out = needs_av1_addon ? "Old matches stay as they were recorded for now. This PC can shrink them to AV1 once Microsoft's free AV1 Video Extension is installed. "

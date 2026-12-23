@@ -234,7 +234,7 @@ void CrewView::paint_clips() {
   title(L"Clips", L"Ask your friends for a moment, and answer when they ask you.");
   const float bw = d.members.size() > 1 ? button(x_ + w_, top + 6, L"Ask for a clip", Look::Main, [this] { ask_about(""); }, true) + 10 : 0;
   button(x_ + w_ - bw, top + 6, L"Share a clip", Look::Plain, [this] {
-    clips_ = local_clips(recordings ? recordings() : fs::path());
+    clips_ = local_clips(recordings ? recordings() : MatchFolders());
     picking_ = true;
     pick_for_ = 0;
     scroll_ = 0;
@@ -295,7 +295,7 @@ void CrewView::request_row(const CrewRequest& q) {
   if (q.needs_me()) {
     right -= button(right, by, L"No", Look::Plain, [this, q] { answer(q, false); }, true) + 8;
     if (any) button(right, by, L"Pick a clip", Look::Main, [this, id = q.id] {
-      clips_ = local_clips(recordings ? recordings() : fs::path());
+      clips_ = local_clips(recordings ? recordings() : MatchFolders());
       picking_ = true;
       pick_for_ = id;
       scroll_ = 0;

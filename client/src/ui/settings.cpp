@@ -24,8 +24,8 @@ constexpr float kNav = 220, kPad = 30;
 enum HitId { H_NAV = 1, H_TEMPLATE, H_ADVANCED, H_DROP, H_TOGGLE, H_HOTKEY, H_MINUS, H_PLUS, H_BUTTON, H_GAME, H_UNIGNORE };
 enum Key {
   K_NONE, K_QUALITY, K_FPS, K_ENCODER, K_CODEC, K_BITRATE, K_MIC, K_DISCORD, K_MIC_MONO, K_AAC, K_HK_MARK, K_HK_TOGGLE,
-  K_HK_LIB, K_BADGE, K_SOUND, K_PRE, K_POST, K_OTHER_GAMES, K_DIR, K_CAP, K_RETENTION, K_ARCHIVE_ON,
-  K_ARCHIVE_CODEC, K_ARCHIVE_WINDOW, K_START_WIN, K_SERVER_OPEN, K_SELFTEST,
+  K_HK_LIB, K_BADGE, K_SOUND, K_PRE, K_POST, K_OTHER_GAMES, K_DIR, K_CAP, K_ARCH_DIR, K_ARCH_CAP, K_RETENTION, K_ARCHIVE_ON,
+  K_ARCHIVE_CODEC, K_ARCHIVE_WINDOW, K_START_WIN, K_SERVER_OPEN, K_SELFTEST, K_FIRST_SETUP,
   K_OPEN_LOGS, K_OPEN_DATA, K_RES, K_BENCH_ASK, K_BENCH_YES, K_BENCH_NO, K_BENCH_STOP, K_BENCH_USE, K_UPDATE, K_AUTO_UPDATE
 };
 const wchar_t* kPages[] = {L"Recording", L"Audio", L"Hotkeys & markers", L"Games", L"Storage", L"Crew Clips", L"About"};
@@ -407,9 +407,11 @@ void SettingsWindow::click(float x, float y) {
       switch (k) {
         case K_PRE: cfg_.highlight_pre_s = std::clamp(cfg_.highlight_pre_s + 5 * d, 5, 120); break;
         case K_POST: cfg_.highlight_post_s = std::clamp(cfg_.highlight_post_s + 5 * d, 0, 60); break;
-        case K_CAP: {
-          const int step = cfg_.storage_cap_gb + (d > 0 ? 0 : -1) >= 200 ? 50 : 10;
-          cfg_.storage_cap_gb = std::clamp(cfg_.storage_cap_gb + step * d, 10, 4000);
+        case K_CAP:
+        case K_ARCH_CAP: {
+          int& gb = k == K_CAP ? cfg_.storage_cap_gb : cfg_.archive_cap_gb;
+          const int step = gb + (d > 0 ? 0 : -1) >= 200 ? 50 : 10;
+          gb = std::clamp(gb + step * d, 10, k == K_CAP ? 4000 : 20000);
           break;
         }
         case K_RETENTION: cfg_.retention_days = std::clamp(cfg_.retention_days + (cfg_.retention_days >= 14 ? 7 : 1) * d, 1, 365); break;
@@ -424,8 +426,21 @@ void SettingsWindow::click(float x, float y) {
           if (!f.empty()) { cfg_.recordings_dir = narrow(f); changed(); }
           break;
         }
+        case K_ARCH_DIR: {
+          auto f = pick_folder(hwnd_, cfg_.archive_dir.empty() ? paths::recordings(cfg_).wstring() : widen(cfg_.archive_dir));
+          if (f.empty()) break;
+          std::error_code ec;
+          if (fs::equivalent(f, paths::recordings(cfg_), ec)) cfg_.archive_dir.clear();  // back to one folder
+          else {
+            cfg_.archive_dir = narrow(f);
+            if (!cfg_.archive_cap_gb) cfg_.archive_cap_gb = cfg_.storage_cap_gb;
+          }
+          changed();
+          break;
+        }
         case K_SERVER_OPEN: if (on_open_crew) on_open_crew(); break;
         case K_SELFTEST: if (on_selftest) on_selftest(); break;
+        case K_FIRST_SETUP: if (on_first_setup) on_first_setup(); break;
         case K_UPDATE: if (on_update && !update_busy_) on_update(); break;
         case K_BENCH_ASK: bench_.state = BenchView::Ask; break;
         case K_BENCH_NO: bench_.state = BenchView::Idle; break;
@@ -703,8 +718,12 @@ void SettingsWindow::paint() {
     }
     case 4:  // Storage
       button(K_DIR, L"Recordings folder", w(narrow(paths::recordings(cfg_).wstring())), L"Change\u2026");
-      stepper(K_CAP, L"Storage cap", L"When recordings pass this, the oldest unkept ones are removed first.",
+      stepper(K_CAP, L"Storage cap", cfg_.archive_dir.empty() ? L"When recordings pass this, the oldest unkept ones are removed first." : L"When recordings pass this, the oldest unkept ones move to the archive.",
               std::format(L"{} GB", cfg_.storage_cap_gb));
+      button(K_ARCH_DIR, L"Archive folder", cfg_.archive_dir.empty() ? L"None: old matches stay in the recordings folder." : w(cfg_.archive_dir), cfg_.archive_dir.empty() ? L"Choose\u2026" : L"Change\u2026");
+      if (!cfg_.archive_dir.empty())
+        stepper(K_ARCH_CAP, L"Archive cap", L"When the archive passes this, its oldest unkept matches are removed.",
+                cfg_.archive_cap_gb ? std::format(L"{} GB", cfg_.archive_cap_gb) : std::wstring(L"Shared"));
       stepper(K_RETENTION, L"Keep full quality for", L"After this, recordings are compressed overnight (if turned on below).",
               std::format(L"{} day{}", cfg_.retention_days, cfg_.retention_days == 1 ? L"" : L"s"));
       heading(L"NIGHT-TIME COMPRESSION");
@@ -723,6 +742,7 @@ void SettingsWindow::paint() {
       button(K_UPDATE, L"Updates", update_text_, update_ready_ ? L"Restart to update" : L"Look now", update_ready_);
       toggle(H_TOGGLE, K_AUTO_UPDATE, L"Update by itself", L"Gets new versions in the background, never while you play, and installs them when you're not using it.", cfg_.auto_update);
       toggle(H_TOGGLE, K_START_WIN, L"Start with Windows", L"Starts quietly in the tray so games are never missed.", cfg_.start_with_windows);
+      button(K_FIRST_SETUP, L"First setup", L"The walk through the forest: tests this PC and asks for your folders, space and crew again.", L"Go again");
       button(K_SELFTEST, L"Check this PC", L"Runs the self-test: encoder, capture, audio, MP4 conversion.", L"Run self-test");
       button(K_OPEN_LOGS, L"Logs", L"lobbytapes.log and crash.log, if something went wrong.", L"Open logs");
       button(K_OPEN_DATA, L"Settings and app data", w(narrow(paths::app_data().wstring())), L"Open folder");

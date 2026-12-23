@@ -337,12 +337,10 @@ void LibraryWindow::refresh() {
   entries_.clear();
   groups_.clear();
   total_bytes_ = 0;
-  std::error_code ec;
-  for (auto& e : fs::directory_iterator(fs::path(root_), ec)) {
-    if (!e.is_directory()) continue;
-    auto s = load_session(e.path() / L"session.json");
+  for (auto& dir : match_dirs({fs::path(root_), fs::path(archive_)})) {
+    auto s = load_session(dir / L"session.json");
     if (!s) continue;
-    Entry en{e.path().wstring(), *s, folder_bytes(e.path()), json::object()};
+    Entry en{dir.wstring(), *s, folder_bytes(dir), json::object()};
     if (s->extra.contains("stats") && s->extra["stats"].is_object()) en.stats = s->extra["stats"];
     total_bytes_ += en.bytes;
     entries_.push_back(std::move(en));

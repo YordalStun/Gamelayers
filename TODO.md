@@ -107,7 +107,9 @@ The user picks the archive codec and quality in settings:
 ### 3.3 Storage and retention (decided)
 - Total storage cap: default **100 GB**, set by the user. When full, the oldest footage is compressed or removed first.
 - **Two folders (decided):** new matches land in the main recordings folder. Older ones are shrunk and move to the archive folder, which can be on another drive. Each has its own space limit.
-- [ ] Build the archive folder: the setting exists, but shrunken matches stay in the main folder today. The Library has to show both folders, and a match has to stay whole if a drive is unplugged halfway.
+- [x] The archive folder (`client/src/matches.*`, `client/src/archive.cpp`). Matches move there once they're old enough and shrunk. When the main folder is full, its oldest matches move there early instead of being removed; only when the archive is full too does the oldest one go.
+- A match moving to another drive is copied and checked first, and only then does the original go. A power cut, a full drive or an open video leaves it whole where it was.
+- The Library, clips and sharing with the crew look in both folders. If the archive's drive isn't there, matches wait instead of being removed, unless the main drive is nearly full.
 - Originals are kept **14 days** by default (user-configurable).
 - Highlights and sessions marked "keep" are never removed automatically.
 
@@ -309,12 +311,12 @@ The user picks the archive codec and quality in settings:
 - [ ] Full-quality render: go-ahead given on 22 December 2026. Backgrounds and moving water first, then the final videos.
 - [ ] Forest and Deep Sea final videos go on their approval pages.
 
-### 6.5 First setup (being designed, screen by screen)
-Today's three welcome pages are thrown out. The new setup starts from a blank page and has to look amazing.
+### 6.5 First setup (built, with draft videos)
+The three old welcome pages are gone. The new setup is in the app: `client/src/ui/setup.*`, drawn over a film of one walk through the forest. The film is separate from the app (see `docs/RELEASES.md`), so better pictures can come later without a new app. Without the film, or in low performance mode, the same screens fade into each other.
 
 - [x] **Screen 1: Welcome aboard (approved).** The logo's layers fly in through the forest and lock together, the sun comes up, and two routes appear: **Recommended** and **Custom**. Forest is selected from the start. The leaves swing in the wake of each layer.
-- [ ] **Moving between screens (decided):** the camera really walks. Not a zoom, not a slide sideways. Every step goes further along one forest path, and the last one comes out into a sunny glade. Draft in `docs/mockups/setup`.
-- [ ] **Recommended route,** in this order:
+- [x] **Moving between screens (decided):** the camera really walks. Not a zoom, not a slide sideways. Every step goes further along one forest path, and the last one comes out into a sunny glade. Draft in `docs/mockups/setup`.
+- [x] **Recommended route,** in this order:
   1. **Can we test your PC?** Only runs after a yes. A no uses the normal defaults.
   2. **The test:** drive, recording, then shrinking with AV1 and H.266. The background stands still while it runs, so it doesn't spoil the result.
   3. **What we suggest:** recording quality, format for old matches, look, and how the drive did. One button takes it all; "Change something" opens the choices.
@@ -323,7 +325,10 @@ Today's three welcome pages are thrown out. The new setup starts from a blank pa
   6. **Start with your PC?** Starts quietly in the tray when Windows starts. Yes or no.
   7. **Want to join a crew?** A cosy hut stands in the glade, its windows glowing. No goes to the main screen. Yes: the door opens and the camera walks in, to a fire.
   8. **In the hut:** everything needed to join the crew, then the main screen. What the app and server still need: `docs/CREW_JOIN.md`.
-- [ ] **Custom route:** the user makes each choice, theme included. Not designed yet.
+- [x] **Custom route:** the same walk without the test. The first stop asks for the video quality, the second what happens to old matches and which look you want. Not seen by the user yet.
+- [x] It can be opened again: Settings, About, "First setup".
+- [ ] Swap the draft videos for the final 4K ones. They go out as the first automatic update.
+- [ ] Try it on a real gaming PC: does the film run smoothly at the screen's own speed, and does the sound follow it?
 - Low performance mode and "animations off" fade between screens instead of walking.
 
 ### 6.6 PC test (built, waiting for a try on a real gaming PC)
@@ -347,7 +352,7 @@ Today's three welcome pages are thrown out. The new setup starts from a blank pa
 - [x] In Settings, Recording: a card that asks first, shows progress with a Stop button, then offers the result.
 - [x] `LobbyTapes.exe --benchmark` writes `logs\benchmark.log`. The build runs it on a real Windows machine every time.
 - [ ] Try it on a PC with an NVIDIA card, and on a weaker one, then check the limits above still make sense.
-- [ ] Use it in the Recommended route.
+- [x] Used in the Recommended route.
 
 ---
 

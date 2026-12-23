@@ -7,6 +7,7 @@
 #include <nlohmann/json.hpp>
 #include "gl/session.h"
 #include "gl/util.h"
+#include "matches.h"
 
 namespace gl {
 
@@ -99,8 +100,8 @@ struct LocalClip {
 };
 std::optional<LocalClip> local_clip(const fs::path& dir, const Session& s, const nlohmann::json& clip);  // nothing if its file is gone
 OutboxItem to_outbox(const LocalClip& c, int64_t request_id = 0);
-std::vector<LocalClip> local_clips(const fs::path& recordings_root, size_t limit = 200);
-std::optional<std::pair<fs::path, Session>> find_session(const fs::path& root, const std::string& id);
+std::vector<LocalClip> local_clips(const MatchFolders& folders, size_t limit = 200);
+std::optional<std::pair<fs::path, Session>> find_session(const MatchFolders& folders, const std::string& id);
 
 // Safe reading of replies: a missing or odd value is 0 or "".
 int64_t jint(const nlohmann::json& j, const char* k);

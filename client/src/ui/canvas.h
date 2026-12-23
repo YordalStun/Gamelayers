@@ -25,6 +25,11 @@ class Canvas {
 
   bool begin(HWND hwnd);  // false if there's nothing to draw on
   void end();             // recreates the target next time if the device was lost
+  // Draw on something else that is already being drawn on, w x h large. forget() before it goes away.
+  void begin_on(ID2D1RenderTarget* rt, float w, float h);
+  void end_on();
+  void forget();
+  void set_family(const std::wstring& f) { if (f != family_) { family_ = f; formats_.clear(); } }
   void resize(UINT w, UINT h);
   float width() const { return w_; }
   float height() const { return h_; }
@@ -54,16 +59,20 @@ class Canvas {
   // Click targets, rebuilt every paint.
   void hit(D2D1_RECT_F r, int id, int arg = 0) { hits_.push_back({r, id, arg}); }
   const Hit* hit_at(float x, float y) const;
+  const std::vector<Hit>& hits() const { return hits_; }
   void push_clip(D2D1_RECT_F r) { rt_->PushAxisAlignedClip(r, D2D1_ANTIALIAS_MODE_ALIASED); clip_ = r; clipped_ = true; }
   void pop_clip() { rt_->PopAxisAlignedClip(); clipped_ = false; }
 
- private:
-  ID2D1SolidColorBrush* brush(UINT32 c, float a);
+  ID2D1SolidColorBrush* brush(UINT32 c, float a);  // the same one each time, in this colour
   IDWriteTextFormat* format(float size, DWRITE_FONT_WEIGHT w, DWRITE_TEXT_ALIGNMENT al, bool wrap);
+
+ private:
   ID2D1Bitmap* load(const std::filesystem::path& file);
 
   HWND hwnd_ = nullptr;
-  Microsoft::WRL::ComPtr<ID2D1HwndRenderTarget> rt_;
+  Microsoft::WRL::ComPtr<ID2D1HwndRenderTarget> win_;  // the window's own
+  Microsoft::WRL::ComPtr<ID2D1RenderTarget> rt_;       // what's drawn on now
+  std::wstring family_ = L"Segoe UI";
   Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> brush_;
   Microsoft::WRL::ComPtr<IWICImagingFactory> wic_;
   std::map<std::wstring, Microsoft::WRL::ComPtr<IDWriteTextFormat>> formats_;

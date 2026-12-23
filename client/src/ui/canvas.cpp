@@ -12,10 +12,11 @@ bool Canvas::begin(HWND hwnd) {
   RECT rc;
   GetClientRect(hwnd, &rc);
   if (rc.right <= 0 || rc.bottom <= 0) return false;
-  if (!rt_) {
+  if (!win_) {
     D2D1_RENDER_TARGET_PROPERTIES p = D2D1::RenderTargetProperties();
-    if (FAILED(d2d()->CreateHwndRenderTarget(p, D2D1::HwndRenderTargetProperties(hwnd, {(UINT)rc.right, (UINT)rc.bottom}), &rt_)))
+    if (FAILED(d2d()->CreateHwndRenderTarget(p, D2D1::HwndRenderTargetProperties(hwnd, {(UINT)rc.right, (UINT)rc.bottom}), &win_)))
       return false;
+    rt_ = win_;
     rt_->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
     pics_.clear();
     brush_.Reset();
@@ -35,14 +36,33 @@ void Canvas::end() {
   if (!rt_) return;
   if (clipped_) pop_clip();
   if (rt_->EndDraw() == (HRESULT)D2DERR_RECREATE_TARGET) {
-    rt_.Reset();
-    brush_.Reset();
-    pics_.clear();
+    win_.Reset();
+    forget();
   }
 }
 
+void Canvas::begin_on(ID2D1RenderTarget* rt, float w, float h) {
+  if (rt != rt_.Get()) {
+    forget();
+    rt_ = rt;
+  }
+  w_ = w;
+  h_ = h;
+  hits_.clear();
+}
+
+void Canvas::end_on() {
+  if (clipped_) pop_clip();
+}
+
+void Canvas::forget() {
+  rt_.Reset();
+  brush_.Reset();
+  pics_.clear();
+}
+
 void Canvas::resize(UINT w, UINT h) {
-  if (rt_) rt_->Resize({w, h});
+  if (win_) win_->Resize({w, h});
 }
 
 ID2D1SolidColorBrush* Canvas::brush(UINT32 c, float a) {
@@ -94,7 +114,7 @@ IDWriteTextFormat* Canvas::format(float size, DWRITE_FONT_WEIGHT w, DWRITE_TEXT_
   auto key = std::format(L"{}|{}|{}|{}", size, (int)w, (int)al, wrap);
   auto& f = formats_[key];
   if (!f) {
-    dwrite()->CreateTextFormat(L"Segoe UI", nullptr, w, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size,
+    dwrite()->CreateTextFormat(family_.c_str(), nullptr, w, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size,
                                L"", &f);
     if (!f) return nullptr;
     f->SetTextAlignment(al);

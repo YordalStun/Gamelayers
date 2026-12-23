@@ -272,19 +272,13 @@ void drop_from_outbox(const std::string& key) {
 
 // ---------------------------------------------------------------- what's on this PC
 
-std::optional<std::pair<fs::path, Session>> find_session(const fs::path& root, const std::string& id) {
+std::optional<std::pair<fs::path, Session>> find_session(const MatchFolders& folders, const std::string& id) {
   if (id.empty()) return std::nullopt;
-  std::error_code ec;
   // Session folders carry their id as their name; look inside the rest only if that fails.
-  if (auto s = load_session(root / widen(id) / L"session.json"); s && s->id == id) return std::make_pair(root / widen(id), *s);
-  for (auto it = fs::recursive_directory_iterator(root, fs::directory_options::skip_permission_denied, ec);
-       it != fs::recursive_directory_iterator(); it.increment(ec)) {
-    if (ec) break;
-    if (it.depth() > 2) { it.disable_recursion_pending(); continue; }
-    if (it->path().filename() != L"session.json") continue;
-    auto s = load_session(it->path());
-    if (s && s->id == id) return std::make_pair(it->path().parent_path(), *s);
-  }
+  for (auto& f : folders)
+    if (auto s = load_session(f / widen(id) / L"session.json"); s && s->id == id) return std::make_pair(f / widen(id), *s);
+  for (auto& dir : match_dirs(folders))
+    if (auto s = load_session(dir / L"session.json"); s && s->id == id) return std::make_pair(dir, *s);
   return std::nullopt;
 }
 
@@ -324,14 +318,9 @@ OutboxItem to_outbox(const LocalClip& c, int64_t request_id) {
   return i;
 }
 
-std::vector<LocalClip> local_clips(const fs::path& root, size_t limit) {
-  std::vector<fs::path> dirs;
-  std::error_code ec;
-  for (auto& e : fs::directory_iterator(root, ec))
-    if (e.is_directory(ec)) dirs.push_back(e.path());
-  std::sort(dirs.rbegin(), dirs.rend());
+std::vector<LocalClip> local_clips(const MatchFolders& folders, size_t limit) {
   std::vector<LocalClip> out;
-  for (auto& dir : dirs) {
+  for (auto& dir : match_dirs(folders)) {
     if (out.size() >= limit) break;
     auto s = load_session(dir / L"session.json");
     if (!s) continue;

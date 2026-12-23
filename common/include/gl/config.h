@@ -33,7 +33,8 @@ struct Config {
 
   // Storage
   std::string recordings_dir;        // empty = %USERPROFILE%\Videos\LobbyTapes\recordings
-  std::string archive_dir;
+  std::string archive_dir;           // old matches move here; empty = they stay in the recordings folder
+  int archive_cap_gb = 0;            // space for that folder; 0 = it shares the recordings' own limit
   int storage_cap_gb = 100;
   int retention_days = 14;
 
@@ -57,7 +58,9 @@ struct Config {
 
   // General
   bool start_with_windows = false;
-  bool welcome_done = false;         // the first-run walkthrough was finished or skipped
+  std::string theme = "forest";      // forest | low (no moving pictures)
+  bool animations = true;
+  bool welcome_done = false;         // the first setup was finished or skipped
   bool share_games = true;           // send the crew a 720p copy after each game
   bool auto_update = true;           // get new versions in the background and install them when the app isn't used
   std::string server_url;            // e.g. https://friends.example.net:8443
@@ -66,6 +69,9 @@ struct Config {
 
   static Config defaults();
 };
+
+// The most that recordings and archive take together.
+inline int storage_limit_gb(const Config& c) { return c.storage_cap_gb + (c.archive_dir.empty() ? 0 : c.archive_cap_gb); }
 
 nlohmann::json config_to_json(const Config& c);
 Config config_from_json(const nlohmann::json& j);

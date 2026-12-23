@@ -11,14 +11,17 @@
 namespace gl {
 
 constexpr UINT WM_ARCHIVE_NOTE = WM_APP + 30;  // lParam: std::wstring* (owned by receiver)
+constexpr UINT WM_ARCHIVE_MOVED = WM_APP + 31;  // a match is in the archive folder now
 
 // Looks after disk space in the background:
 //  - over the storage cap: removes the oldest recordings you haven't kept
-//    (never one under a day old, never one in progress);
+//    (never one under a day old, never one in progress). With an archive folder they
+//    move there instead, and only go when that is full too;
 //  - overnight, in the chosen window and only while you're away and no game
 //    is open: re-encodes recordings older than "keep full quality for", on the
 //    graphics card when it can and else on the processor (AV1 and H.266), checks
-//    that the result is whole and plays here, then replaces the original.
+//    that the result is whole and plays here, then replaces the original and moves
+//    it to the archive folder, if there is one.
 // Stops at once when you come back or a game starts, and tries again later.
 class ArchiveWorker {
  public:
@@ -32,7 +35,9 @@ class ArchiveWorker {
 
  private:
   void run();
-  void enforce_cap(const Config& c);
+  void keep_to_limits(const Config& c);
+  bool move_one(const Config& c);
+  void tell_moved();
   bool compress_one(const Config& c);
   void note(const std::wstring& s);
   void set_status(std::string s);

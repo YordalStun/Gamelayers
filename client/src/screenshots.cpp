@@ -18,7 +18,8 @@
 #include "crew_hub.h"
 #include "demo_crew.h"
 #include "ui/library.h"
-#include "ui/welcome.h"
+#include "ui/setup.h"
+#include "update_fetch.h"
 #include "ui/settings.h"
 #include "ui/splash.h"
 
@@ -213,7 +214,94 @@ void make_demo(const fs::path& root) {
   add("deeprockgalactic", "Deep Rock Galactic", nullptr, 6, 62);
 }
 
+BenchResult sample_test() {
+  BenchResult r;
+  r.gpu = "Sample graphics card";
+  r.hw_encoder = true;
+  r.screen_w = 1920; r.screen_h = 1080;
+  r.ram_gb = 16; r.disk_mb_s = 480; r.disk_free_gb = 412;
+  r.steps = {{"dragon", 1920, 1080, 60, 10000, 240, true, 0, 3.1, true}};
+  r.archive = {{"av1", "av1_nvenc", true, 7.5, true, true}, {"vvc", "libvvenc", false, 0.3, true, true}};
+  decide(r);
+  return r;
+}
+
+// Every page of the first setup at rest, then some moments on the way.
+int shoot_setup(HINSTANCE inst, const fs::path& out, const Config& cfg, const fs::path& media) {
+  using P = ui::SetupWindow::Page;
+  ui::SetupWindow win;
+  win.create(inst, L"Lobby Tapes", media);
+  SetWindowPos(win.hwnd(), HWND_TOP, 40, 40, 1296, 807, SWP_NOACTIVATE);
+  const BenchResult r = sample_test();
+  BenchResult half = r;
+  half.archive.resize(1);
+  const ui::BenchView none, running{ui::BenchView::Running, 0.79, L"Shrinking it to H.266", half}, done{ui::BenchView::Done, 1, L"", r};
+  JoinInfo crew = demo_invite(), owner = crew;
+  crew.name = "Nova";
+  owner.kind = "setup";
+  owner.crew.clear();
+  owner.members.clear();
+  const struct { P page; const wchar_t* name; const ui::BenchView* bench; const JoinInfo* info; } all[] = {
+      {P::Welcome, L"f01-welcome", &none, nullptr}, {P::Ask, L"f02-ask", &none, nullptr}, {P::Run, L"f03-testing", &running, nullptr},
+      {P::Result, L"f04-suggestion", &done, nullptr}, {P::Change, L"f05-change", &done, nullptr}, {P::Quality, L"f06-quality", &none, nullptr},
+      {P::Old, L"f07-old-matches", &none, nullptr}, {P::Folders, L"f08-folders", &done, nullptr}, {P::Space, L"f09-space", &done, nullptr},
+      {P::Start, L"f10-start", &none, nullptr}, {P::Crew, L"f11-crew", &none, nullptr}, {P::Invite, L"f12-invite", &none, &crew},
+      {P::Account, L"f13-account", &none, &crew}, {P::Account, L"f14-owner", &none, &owner}, {P::In, L"f15-in", &none, &crew}};
+  int saved = 0;
+  auto count = [&](const wchar_t* name, bool ok) {
+    saved += ok;
+    log_info("screenshot {} {}", narrow(name), ok ? "saved" : "FAILED");
+  };
+  for (auto& s : all) count(s.name, win.shoot(s.page, out / (std::wstring(s.name) + L".png"), cfg, *s.bench, s.info ? *s.info : JoinInfo{}));
+  if (fs::exists(media / L"setup-leg1.mp4")) {
+    SetEnvironmentVariableW(L"LOBBYTAPES_FILM", L"1");
+    count(L"w1-logo-flies-past", win.shoot_walk(P::Welcome, P::Ask, 0.7, out / L"w1-logo-flies-past.png"));
+    count(L"w2-screen-ahead", win.shoot_walk(P::Welcome, P::Ask, 2.75, out / L"w2-screen-ahead.png"));
+    count(L"w3-into-the-hut", win.shoot_walk(P::Crew, P::Invite, 4.5, out / L"w3-into-the-hut.png"));
+    count(L"w4-by-the-fire", win.shoot_walk(P::Account, P::In, 2.0, out / L"w4-by-the-fire.png"));
+  }
+  ShowWindow(win.hwnd(), SW_HIDE);  // hidden without finishing: nothing is saved
+  return saved;
+}
+
 }  // namespace
+
+int run_setup_shots(HINSTANCE inst, const fs::path& out, const fs::path& media) {
+  std::error_code ec;
+  fs::create_directories(out, ec);
+  Config cfg = Config::defaults();
+  const int n = shoot_setup(inst, out, cfg, media);
+  return n == (fs::exists(media / L"setup-leg1.mp4") ? 19 : 15) ? 0 : 1;
+}
+
+int run_setup_clicks(HINSTANCE inst, const fs::path& media) {
+  using P = ui::SetupWindow::Page;
+  const struct { const char* name; std::vector<ui::SetupWindow::Press> presses; std::function<bool(const Config&)> right; } routes[] = {
+      {"recommended, without the test, no crew",
+       {{P::Welcome, "recommended"}, {P::Ask, "no"}, {P::Result, "use"}, {P::Folders, "next"}, {P::Space, "next"}, {P::Start, "no"}, {P::Crew, "no"}},
+       [](const Config& c) { return !c.start_with_windows && !c.archive_enabled && !c.archive_dir.empty() && c.archive_cap_gb >= 5; }},
+      {"custom, with a look around the hut",
+       {{P::Welcome, "custom"}, {P::Quality, "scuttle"}, {P::Quality, "next"}, {P::Old, "h265"}, {P::Old, "next"}, {P::Folders, "next"}, {P::Space, "back"},
+        {P::Folders, "next"}, {P::Space, "next"}, {P::Start, "yes"}, {P::Crew, "yes"}, {P::Invite, "later"}, {P::In, "next"}},
+       [](const Config& c) { return c.start_with_windows && c.archive_enabled && c.archive_codec == "hevc" && matching_template(c) && std::string(matching_template(c)->id) == "scuttle"; }}};
+  const bool started = ui::starts_with_windows();  // put back as it was afterwards
+  int bad = 0;
+  for (auto& r : routes) {
+    ui::SetupWindow win;
+    win.create(inst, L"Lobby Tapes", media);
+    Config got;
+    win.on_finish = [&](const Config& c) { got = c; };
+    std::string said;
+    const double t0 = unix_ms() / 1000.0;
+    bool ok = win.click_through(Config::defaults(), r.presses, &said);
+    if (ok && (!got.welcome_done || !r.right(got))) { ok = false; said = "the choices didn't come out right"; }
+    log_info("first setup, {}: {} in {:.0f} s {}", r.name, ok ? "done" : "FAILED", unix_ms() / 1000.0 - t0, said);
+    std::printf("%s  %s %s\n", ok ? "ok  " : "FAIL", r.name, said.c_str());
+    bad += !ok;
+  }
+  ui::set_start_with_windows(started);
+  return bad;
+}
 
 int run_screenshots(HINSTANCE inst, const fs::path& out) {
   std::error_code ec;
@@ -235,7 +323,7 @@ int run_screenshots(HINSTANCE inst, const fs::path& out) {
     hub.set_demo(demo_crew(start), demo_admin());
     demo_transfers(hub.transfers());
     crew.create(inst, lib.hwnd(), &hub);
-    crew.recordings = [root] { return root; };
+    crew.recordings = [root] { return MatchFolders{root}; };
     lib.set_crew(&hub, &crew);
   }
   lib.set_storage_cap(100);
@@ -366,13 +454,7 @@ int run_screenshots(HINSTANCE inst, const fs::path& out) {
   }
   ShowWindow(set.hwnd(), SW_HIDE);
 
-  ui::WelcomeWindow wel;
-  wel.create(inst, widen(build_label()));
-  for (int p = 0; p < 3; ++p) {
-    wel.show(cfg, p);
-    saved += shoot(wel.hwnd(), out / std::format(L"0{}-welcome-{}.png", p + 1, p + 1));
-  }
-  ShowWindow(wel.hwnd(), SW_HIDE);  // hidden without finishing: nothing is saved
+  saved += shoot_setup(inst, out, cfg, L"");  // without the film: that one is shot on its own
   fs::remove_all(root, ec);
   // The splash: the app's own, and the small setup's while it works or can't.
   {
@@ -407,7 +489,7 @@ int run_screenshots(HINSTANCE inst, const fs::path& out) {
   SetWindowPos(lib.hwnd(), HWND_TOP, 40, 40, 1400, 900, SWP_SHOWWINDOW);
   lib.show_game("lol");
   saved += shoot(lib.hwnd(), out / L"s5-restart-to-update.png");
-  return saved == 43 ? 0 : 1;
+  return saved == 55 ? 0 : 1;
 }
 
 }  // namespace gl

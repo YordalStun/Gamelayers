@@ -24,6 +24,7 @@ class SettingsWindow {
   std::function<void(const Config&)> on_changed;
   std::function<void()> on_open_crew;      // the Crew page: connecting, your name, password, PCs
   std::function<void()> on_selftest;       // run the self-test, show the result
+  std::function<void()> on_first_setup;    // go through the first setup again
   std::function<void()> on_update;         // look for a new version, or restart into the one that's ready
 
   std::function<void()> on_bench_start;    // the user said yes to the PC test

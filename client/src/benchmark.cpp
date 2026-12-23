@@ -284,6 +284,8 @@ BenchResult run(const Config& cfg, HMONITOR mon, const BenchProgress& progress, 
   r.gpu_software = gpu.vendor_id == 0x1414;
   say(0.06, "Testing your drive");
   r.disk_mb_s = disk_speed(dir, opt.disk_s, stop);
+  auto part = [&] { if (opt.on_part) opt.on_part(r); };
+  part();
   log_info("benchmark: {} cores, {:.1f} GB memory, screen {}x{} at {} Hz, drive {:.0f} MB/s, {:.0f} GB free{}", r.cores, r.ram_gb,
            r.screen_w, r.screen_h, r.screen_hz, r.disk_mb_s, r.disk_free_gb, r.on_battery ? ", on battery" : "");
 
@@ -315,6 +317,7 @@ BenchResult run(const Config& cfg, HMONITOR mon, const BenchProgress& progress, 
              s.paced ? std::format(", {:.1f}% missed, {:.1f}% processor, file {}", s.missed_pct, s.cpu_pct, s.file_ok ? "ok" : "bad") : "",
              v == BenchVerdict::Pass ? "passed" : "too much");
     r.steps.push_back(s);
+    part();
     at += span;
     if (v == BenchVerdict::Pass) break;
   }
@@ -331,6 +334,7 @@ BenchResult run(const Config& cfg, HMONITOR mon, const BenchProgress& progress, 
       log_info("benchmark: {} with {}: {:.2f} x real time, file {}, {}", codec_name(codec), a.encoder.empty() ? "nothing" : a.encoder, a.speed,
                a.file_ok ? "ok" : "bad", a.plays ? "plays" : "doesn't play");
       r.archive.push_back(a);
+      part();
       at += 0.15;
     }
   }

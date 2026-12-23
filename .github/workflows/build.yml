@@ -170,6 +170,20 @@ jobs:
           Get-Content "$env:LOCALAPPDATA\LobbyTapes\logs\benchmark.log" -ErrorAction SilentlyContinue
           if ($p.ExitCode -ne 0) { throw "PC test failed with exit code $($p.ExitCode)" }
 
+      - name: First setup, clicked through from start to end (both routes)
+        if: success() || failure()
+        shell: pwsh
+        run: |
+          if (-not (Test-Path ./client/LobbyTapes.exe)) { Write-Host "Client not built yet"; exit 0 }
+          $env:PATH = "$env:SystemRoot\system32;$env:SystemRoot;$env:SystemRoot\System32\Wbem"
+          # No film here: the videos aren't part of the repository.
+          $p = Start-Process ./client/LobbyTapes.exe -ArgumentList "--setup-clicks","$env:RUNNER_TEMP\no-film" -PassThru -NoNewWindow
+          $done = $p.WaitForExit(180000)
+          if (-not $done) { Stop-Process -Id $p.Id -Force }
+          Get-Content "$env:LOCALAPPDATA\LobbyTapes\logs\setup-clicks.log" -ErrorAction SilentlyContinue
+          if (-not $done) { throw "the first setup didn't end in 3 minutes" }
+          if ($p.ExitCode -ne 0) { throw "first setup failed ($($p.ExitCode))" }
+
       - name: Client starts normally and keeps running
         if: success() || failure()
         shell: pwsh

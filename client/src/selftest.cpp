@@ -18,6 +18,7 @@
 #include "gl/version.h"
 #include "hotkeys.h"
 #include "archive.h"
+#include "matches.h"
 #include "muxer.h"
 #include "paths.h"
 #include "recorder.h"
@@ -36,6 +37,7 @@
 
 namespace gl {
 namespace {
+std::string why(const std::string& err) { return err.empty() ? "" : ": " + err; }
 
 struct Report {
   std::ofstream out;
@@ -252,6 +254,57 @@ bool write_tone_mkv(const fs::path& mkv, const std::vector<float>& freqs) {
 
 }  // namespace
 
+// Old matches going to the archive folder, also between drives and when something goes wrong half-way.
+void check_moves(const fs::path& where, Report& rep) {
+  const fs::path main = where / L"main", arch = where / L"archive", id = L"2026-01-02_2000_lol", dir = main / id;
+  std::error_code ec;
+  fs::remove_all(where, ec);
+  fs::create_directories(dir / L"clips", ec);
+  fs::create_directories(arch, ec);
+  Session s;
+  s.id = "2026-01-02_2000_lol";
+  s.state = SessionState::Complete;
+  save_session(dir / L"session.json", s);
+  const std::string video(300'000, 'v');
+  atomic_write(dir / L"recording.mp4", video);
+  atomic_write(dir / L"clips" / L"one.mp4", "clip");
+  const MatchFolders both{main, arch};
+  auto whole = [&](const fs::path& in) {
+    const auto v = read_file(in / id / L"recording.mp4"), c = read_file(in / id / L"clips" / L"one.mp4");
+    const auto all = match_dirs(both);
+    return v && *v == video && c && *c == "clip" && all.size() == 1 && all[0].parent_path() == in;
+  };
+  auto alone = [&](const fs::path& in) {  // nothing else left lying around
+    int n = 0;
+    for (auto& e : fs::directory_iterator(in, ec)) (void)e, ++n;
+    return n;
+  };
+  const auto go = [] { return false; };
+  std::string err;
+  rep.check(!move_match(dir, arch, [] { return true; }, &err, true) && err == "cancelled" && whole(main) && alone(arch) == 0, "a move that's stopped changes nothing" + why(err));
+  {
+    HANDLE h = CreateFileW((dir / L"recording.mp4").c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+    err.clear();
+    const bool there = move_match(dir, arch, go, &err, true) || move_match(dir, arch, go, &err);
+    CloseHandle(h);
+    rep.check(!there && whole(main) && alone(arch) == 0, "a match that's being watched stays where it is" + why(err));
+  }
+  bool ok = move_match(dir, arch, go, &err, true);
+  rep.check(ok && whole(arch) && alone(main) == 0 && alone(arch) == 1, "an old match moves to another drive, whole" + why(ok ? "" : err));
+  ok = move_match(arch / id, main, go, &err);
+  rep.check(ok && whole(main) && alone(arch) == 0, "and within one drive" + why(ok ? "" : err));
+  // The power went out: once before the copy got its name, once after.
+  fs::rename(dir, main / (L".leaving-" + id.wstring()), ec);
+  fs::create_directories(arch / (L".moving-" + id.wstring()), ec);
+  finish_moves(main, arch);
+  ok = whole(main) && alone(main) == 1 && alone(arch) == 0;
+  fs::copy(dir, arch / id, fs::copy_options::recursive, ec);
+  fs::rename(dir, main / (L".leaving-" + id.wstring()), ec);
+  finish_moves(main, arch);
+  rep.check(ok && whole(arch) && alone(main) == 0, "a move broken off by a power cut is put right");
+  fs::remove_all(where, ec);
+}
+
 int run_selftest() {
   Report rep;
   rep.out.open(paths::logs() / L"selftest.log", std::ios::trunc);
@@ -362,6 +415,8 @@ int run_selftest() {
   rep.check(ic != nullptr, "Direct2D draws the tray icon");
   if (ic) DestroyIcon(ic);
 
+  check_moves(fs::temp_directory_path() / L"LobbyTapesMoves", rep);
+
   // Machine capabilities: informative only (CI has no GPU, sound card or display session).
   rep.check(WindowCapture::supported(), "Windows.Graphics.Capture available", false);
   rep.check(process_loopback_supported(), "per-app audio capture available (Windows 10 2004+)", false);
@@ -415,7 +470,6 @@ bool wait_for(const std::function<bool()>& f, int seconds) {
   }
   return false;
 }
-std::string why(const std::string& err) { return err.empty() ? "" : ": " + err; }
 }  // namespace
 
 int run_server_test(const std::string& setup_line) {
@@ -520,8 +574,8 @@ int run_server_test(const std::string& setup_line) {
   {
     TransferBoard board;
     SyncWorker worker;
-    worker.start(nullptr, root, &board);
-    const auto clips = local_clips(root);
+    worker.start(nullptr, {root}, &board);
+    const auto clips = local_clips({root});
     rep.check(clips.size() == 1, "saved clips are found");
     if (!clips.empty()) {
       const auto item = to_outbox(clips[0]);
@@ -605,7 +659,7 @@ int run_server_test(const std::string& setup_line) {
   {
     TransferBoard board;
     SyncWorker worker;
-    worker.start(nullptr, root, &board);
+    worker.start(nullptr, {root}, &board);
     const std::string key = "req:" + std::to_string(range);
     const bool ended = wait_for([&] { auto t = board.find(key); return t && t->state >= Transfer::Done; }, 60);
     auto t = board.find(key);

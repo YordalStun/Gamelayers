@@ -37,7 +37,7 @@
 #include "archive.h"
 #include "gl/games.h"
 #include "ui/overlay.h"
-#include "ui/welcome.h"
+#include "ui/setup.h"
 #include "guard.h"
 
 namespace gl {
@@ -130,9 +130,11 @@ class App {
   void update_presence();
   void apply_settings(const Config& c);
   void open_settings(int page = 0);
+  void open_setup();          // the first setup, also again from Settings
+  void open_library();        // or the first setup while that is open
   void never_record_current();
   void selftest_from_ui();
-  void start_benchmark();
+  void start_benchmark(const Config* with = nullptr);
   bool can_restart() const;  // nothing is being recorded, saved or tested
   bool nobody_uses_it();
   void install_update(bool in_tray);
@@ -150,7 +152,7 @@ class App {
   ui::CrewView crew_;
   ui::LibraryWindow library_;
   ui::SettingsWindow settings_;
-  ui::WelcomeWindow welcome_;
+  ui::SetupWindow setup_;
 
   std::unique_ptr<Recorder> rec_;
   std::unique_ptr<GameAdapter> adapter_;  // the game pack's events, while it records
@@ -228,13 +230,16 @@ int App::run(HINSTANCE inst, bool start_in_tray, bool after_setup) {
     attempt_ = {};
   } else if (attempt_.build) log_warn("build {} didn't get in (tried {} times)", attempt_.build, attempt_.tries);
 
-  if (!after_setup) ui::show_splash(inst, L"Version " + build_text_);
+  // The very first start opens with the first setup, whose film is a splash of its own.
+  const bool first = !cfg_.welcome_done && !start_in_tray;
+  if (!after_setup && !first) ui::show_splash(inst, L"Version " + build_text_);
   // Started by hand: open the Library once the splash is done. Started with
   // Windows (--tray): stay quietly in the tray.
-  if (!start_in_tray) SetTimer(hwnd_, TIMER_AFTER_SPLASH, after_setup ? 30 : 1900, nullptr);
+  if (!start_in_tray) SetTimer(hwnd_, TIMER_AFTER_SPLASH, after_setup || first ? 30 : 1900, nullptr);
   badge_.init(inst);
   library_.create(inst, paths::recordings(cfg_).wstring(), widen(version_full()));
-  library_.set_storage_cap(cfg_.storage_cap_gb);
+  library_.set_archive_dir(paths::archive(cfg_).wstring());
+  library_.set_storage_cap(storage_limit_gb(cfg_));
   library_.set_mic_mono(cfg_.mic_mono);
   library_.on_settings = [this] { open_settings(); };
   library_.on_update = [this] { install_update(false); };
@@ -248,7 +253,7 @@ int App::run(HINSTANCE inst, bool start_in_tray, bool after_setup) {
   hub_.on_notify = [this](const std::wstring& title, const std::wstring& text) { notify(title, text); };
   hub_.on_wake_sync = [this] { sync_.wake(); };
   crew_.create(inst, library_.hwnd(), &hub_);
-  crew_.recordings = [this] { return paths::recordings(cfg_); };
+  crew_.recordings = [this] { return paths::matches(cfg_); };
   crew_.on_setup_file = [this] { import_setup(); };
   crew_.on_account = [this] { account_changed(); };
   crew_.on_share_games = [this](bool on) {
@@ -267,11 +272,28 @@ int App::run(HINSTANCE inst, bool start_in_tray, bool after_setup) {
   settings_.on_bench_start = [this] { start_benchmark(); };
   settings_.on_bench_stop = [this] { bench_cancel_ = true; };
   if (auto last = load_benchmark()) settings_.set_bench({ui::BenchView::Idle, 0, L"", *last});
-  welcome_.create(inst, widen(build_label()));
-  welcome_.on_connect = [this] { library_.show_crew(); };
-  welcome_.on_finish = [this](const Config& c) {
+  settings_.on_first_setup = [this] { open_setup(); };
+  setup_.create(inst, L"Lobby Tapes", update::media_folder());
+  setup_.set_hub(&hub_);
+  setup_.on_test_start = [this](const Config& c) { start_benchmark(&c); };
+  setup_.on_test_stop = [this] { bench_cancel_ = true; };
+  setup_.on_joined = [this] {
+    account_changed();
+    hub_.refresh();
+  };
+  setup_.on_finish = [this](const Config& c) {
     save_config(paths::config_file(), c);
     apply_settings(c);
+    settings_.set_cfg(cfg_);
+    crew_.set_share_games(cfg_.share_games);
+    sync_.set_share_games(cfg_.share_games);
+    sync_.wake();
+    // Right behind the setup, in the same place: it comes out of the forest's light.
+    WINDOWPLACEMENT at{sizeof(at)};
+    if (GetWindowPlacement(setup_.hwnd(), &at)) {
+      if (at.showCmd == SW_SHOWMINIMIZED) at.showCmd = SW_SHOWNORMAL;
+      SetWindowPlacement(library_.hwnd(), &at);
+    }
     library_.show();
   };
   tray_add();
@@ -294,7 +316,7 @@ int App::run(HINSTANCE inst, bool start_in_tray, bool after_setup) {
   server_ = load_server_state();
   check_server();
   sync_.set_share_games(cfg_.share_games);
-  sync_.start(hwnd_, paths::recordings(cfg_), &hub_.transfers());
+  sync_.start(hwnd_, paths::matches(cfg_), &hub_.transfers());
   hub_.refresh();
   archive_.start(hwnd_, cfg_);
   updater_.start(hwnd_, cfg_.auto_update && this_build().build > 0);
@@ -343,7 +365,7 @@ LRESULT App::handle(UINT m, WPARAM wp, LPARAM lp) {
       if (wp == TIMER_AFTER_SPLASH) {
         KillTimer(hwnd_, TIMER_AFTER_SPLASH);
         if (!cfg_.welcome_done) {
-          welcome_.show(cfg_);  // first run: the walkthrough opens the Library when it's done
+          open_setup();  // it opens the Library when it's done
         } else {
           library_.show();
           if (!updated_.empty()) notify(L"Lobby Tapes is updated to build " + std::to_wstring(this_build().build), widen(updated_));
@@ -360,13 +382,14 @@ LRESULT App::handle(UINT m, WPARAM wp, LPARAM lp) {
         else { paused_ = !paused_; ignore_pid_ = 0; notify(L"Lobby Tapes", paused_ ? L"Auto-recording paused" : L"Auto-recording on"); }
         tray_update();
       }
-      if (wp == HK_LIBRARY) library_.show();
+      if (wp == HK_LIBRARY) open_library();
       return 0;
     case WM_TRAY:
-      if (LOWORD(lp) == WM_LBUTTONDBLCLK || LOWORD(lp) == NIN_SELECT) library_.show();
+      if (LOWORD(lp) == WM_LBUTTONDBLCLK || LOWORD(lp) == NIN_SELECT) open_library();
       if (LOWORD(lp) == WM_RBUTTONUP || LOWORD(lp) == WM_CONTEXTMENU) tray_menu();
       return 0;
     case WM_MARKER: on_marker(reinterpret_cast<Marker*>(lp)); return 0;
+    case WM_ARCHIVE_MOVED: library_.refresh(); return 0;
     case WM_ARCHIVE_NOTE: {
       std::unique_ptr<std::wstring> t(reinterpret_cast<std::wstring*>(lp));
       if (t) notify(L"Lobby Tapes storage", *t);
@@ -395,7 +418,9 @@ LRESULT App::handle(UINT m, WPARAM wp, LPARAM lp) {
     }
     case WM_BENCH: {
       std::unique_ptr<ui::BenchView> v(reinterpret_cast<ui::BenchView*>(lp));
-      if (v) settings_.set_bench(*v);
+      if (!v) return 0;
+      setup_.set_bench(*v);
+      if (!setup_.open() || v->state != ui::BenchView::Running) settings_.set_bench(*v);
       return 0;
     }
     case WM_UPDATE: update_updates(); return 0;
@@ -404,7 +429,7 @@ LRESULT App::handle(UINT m, WPARAM wp, LPARAM lp) {
         log_warn("build {} didn't get in (tried {} times)", last.build, last.tries);
         attempt_ = last;
       }
-      if (!wp) library_.show();
+      if (!wp) open_library();
       return 0;
     case WM_SYNC_SIGNIN:  // joined, but the password isn't here or no longer works
       hub_.refresh();
@@ -414,7 +439,7 @@ LRESULT App::handle(UINT m, WPARAM wp, LPARAM lp) {
     case WM_SYNC_STATUS: update_status(); return 0;
     case WM_COMMAND:
       switch (LOWORD(wp)) {
-        case MENU_LIBRARY: library_.show(); break;
+        case MENU_LIBRARY: open_library(); break;
         case MENU_CREW: library_.show_crew(); break;
         case MENU_MARK: add_manual_marker(); break;
         case MENU_PAUSE:
@@ -709,7 +734,7 @@ void App::update_status() {
   library_.set_status(st);
   settings_.set_server_text(st.server, server_.configured);
   crew_.set_server(st.server, server_.mismatch);
-  welcome_.set_server_text(server_.configured ? st.server : L"", server_.configured);
+  setup_.set_crew(server_.configured ? widen(hub_.data().group.empty() ? "your crew" : hub_.data().group) : L"");
   tray_update();
   update_updates();
 }
@@ -717,7 +742,7 @@ void App::update_status() {
 bool App::can_restart() const { return !(rec_ && rec_->recording()) && finishing_ == 0 && !benching_; }
 
 bool App::nobody_uses_it() {
-  if (!can_restart() || watch_ || IsWindowVisible(library_.hwnd()) || IsWindowVisible(welcome_.hwnd())) return false;
+  if (!can_restart() || watch_ || IsWindowVisible(library_.hwnd()) || setup_.open()) return false;
   if (hub_.transfers().active() > 0 || archive_.status().rfind("Compressing ", 0) == 0) return false;
   LASTINPUTINFO li{sizeof(li)};
   if (!GetLastInputInfo(&li) || GetTickCount() - li.dwTime < (update::testing() ? 3'000u : 5 * 60'000u)) return false;
@@ -734,6 +759,7 @@ void App::install_update(bool in_tray) {
 // Every second and when something changed: what the About page says, and installing while nobody is here.
 void App::update_updates() {
   updater_.set_in_game((rec_ && rec_->recording()) || watch_ || screen_taken());
+  setup_.set_in_game((rec_ && rec_->recording()) || watch_);
   const auto st = updater_.state();
   using S = Updater::State;
   std::string text = st.text();
@@ -747,6 +773,17 @@ void App::update_updates() {
   if (may_install_by_itself(a, st.build)) install_update(true);
 }
 
+void App::open_setup() {
+  setup_.set_crew(server_.configured ? widen(hub_.data().group.empty() ? "your crew" : hub_.data().group) : L"");
+  ShowWindow(library_.hwnd(), SW_HIDE);
+  setup_.show(cfg_);
+}
+
+void App::open_library() {
+  if (setup_.open()) setup_.show(cfg_);
+  else library_.show();
+}
+
 void App::open_settings(int page) {
   settings_.show(cfg_, page);
   library_.show();
@@ -758,7 +795,7 @@ void App::open_settings(int page) {
 void App::apply_settings(const Config& c) {
   const bool hotkeys_changed = c.hotkey_marker != cfg_.hotkey_marker || c.hotkey_toggle != cfg_.hotkey_toggle ||
                                c.hotkey_library != cfg_.hotkey_library;
-  const bool dir_changed = paths::recordings(c) != paths::recordings(cfg_);
+  const bool dir_changed = paths::recordings(c) != paths::recordings(cfg_), archive_changed = c.archive_dir != cfg_.archive_dir;
   cfg_ = c;
   updater_.set_by_itself(cfg_.auto_update && this_build().build > 0);
   if (hotkeys_changed) {
@@ -770,14 +807,16 @@ void App::apply_settings(const Config& c) {
     ok &= register_hotkey(hwnd_, HK_LIBRARY, cfg_.hotkey_library);
     if (!ok) notify(L"Hotkey not available", L"Another app is using one of those keys. Try a different combination.");
   }
-  library_.set_storage_cap(cfg_.storage_cap_gb);
+  library_.set_archive_dir(paths::archive(cfg_).wstring());
+  library_.set_storage_cap(storage_limit_gb(cfg_));
   library_.set_mic_mono(cfg_.mic_mono);
   if (dir_changed) {
     std::error_code ec;
     fs::create_directories(paths::recordings(cfg_), ec);
     library_.set_recordings_dir(paths::recordings(cfg_).wstring());
-    sync_.set_root(paths::recordings(cfg_));
   }
+  if (dir_changed || archive_changed) sync_.set_folders(paths::matches(cfg_));
+  if (archive_changed && !dir_changed) library_.refresh();
   archive_.set_config(cfg_);
   log_info("settings saved");
 }
@@ -792,7 +831,7 @@ void App::selftest_from_ui() {
 }
 
 // The PC test, asked for in Settings. Works on a thread of its own and reports by message.
-void App::start_benchmark() {
+void App::start_benchmark(const Config* with) {
   auto post = [w = hwnd_](ui::BenchView v) {
     auto* p = new ui::BenchView(std::move(v));
     if (!PostMessageW(w, WM_BENCH, 0, reinterpret_cast<LPARAM>(p))) delete p;
@@ -806,10 +845,13 @@ void App::start_benchmark() {
   if (benching_.exchange(true)) return;
   bench_cancel_ = false;
   post({ui::BenchView::Running, 0, L"Getting ready", {}});
-  std::thread([this, post, cfg = cfg_, mon = MonitorFromWindow(library_.hwnd(), MONITOR_DEFAULTTOPRIMARY)] {
+  std::thread([this, post, cfg = with ? *with : cfg_, mon = MonitorFromWindow(setup_.open() ? setup_.hwnd() : library_.hwnd(), MONITOR_DEFAULTTOPRIMARY)] {
     guarded("PC test", [&] {
+      BenchResult part;  // what's known so far, for the first setup's list
+      BenchOptions opt;
+      opt.on_part = [&](const BenchResult& p) { part = p; };
       const BenchResult r = run_benchmark(
-          cfg, mon, [&](double done, const std::string& t) { post({ui::BenchView::Running, done, widen(t), {}}); }, &bench_cancel_);
+          cfg, mon, [&](double done, const std::string& t) { post({ui::BenchView::Running, done, widen(t), part}); }, &bench_cancel_, opt);
       save_benchmark(r);
       post({ui::BenchView::Done, 1, L"", r});
     });
@@ -946,6 +988,25 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
       Log::init(paths::logs(), "screenshots");
       int rc = run_screenshots(inst, argv[i + 1]);
       std::printf("screenshots %s\n", rc == 0 ? "saved" : "FAILED");
+      Log::shutdown();
+      return rc;
+    }
+    if (a == L"--setup-clicks" && i + 1 < argc) {
+      attach_console();
+      SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+      CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+      Log::init(paths::logs(), "setup-clicks");
+      const int rc = run_setup_clicks(inst, argv[i + 1]);
+      Log::shutdown();
+      return rc;
+    }
+    if (a == L"--setup-shots" && i + 2 < argc) {
+      attach_console();
+      SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+      CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+      Log::init(paths::logs(), "setup-shots");
+      int rc = run_setup_shots(inst, argv[i + 1], argv[i + 2]);
+      std::printf("first setup %s\n", rc == 0 ? "saved" : "FAILED");
       Log::shutdown();
       return rc;
     }

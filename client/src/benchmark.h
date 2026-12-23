@@ -13,6 +13,7 @@ struct BenchOptions {
   double paced_s = 4.0;            // then a real-time recording
   double disk_s = 1.2;
   double archive_s = 5.0;          // each way of shrinking old matches, at most
+  std::function<void(const BenchResult&)> on_part;  // each time something was measured
 };
 
 // done: 0..1. text: what is happening, in plain words.

@@ -1,4 +1,5 @@
 #include "archive.h"
+#include "matches.h"
 #include <mfapi.h>
 #include <mfidl.h>
 #include <mfreadwrite.h>
@@ -423,7 +424,6 @@ void ArchiveWorker::run() {
   CoInitializeEx(nullptr, COINIT_MULTITHREADED);
   // First pass a minute after start, so start-up stays quick.
   bool first = true;
-  int64_t last_over_cap_note = 0;
   while (true) {
     Config c;
     {
@@ -435,10 +435,9 @@ void ArchiveWorker::run() {
     }
     first = false;
     abort_ = false;
-    enforce_cap(c);
-    (void)last_over_cap_note;
+    keep_to_limits(c);
 
-    if (!c.archive_enabled || in_game_) continue;
+    if ((!c.archive_enabled && c.archive_dir.empty()) || in_game_) continue;
     auto t = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
     std::tm lt{};
     localtime_s(&lt, &t);
@@ -449,26 +448,27 @@ void ArchiveWorker::run() {
     g.window_end = parse_hhmm(c.archive_window_end).value_or(420);
     const int now_min = lt.tm_hour * 60 + lt.tm_min;
     if (!in_window(now_min, g.window_start, g.window_end)) continue;
-    if (idle_ms() < 10 * 60'000) { set_status("Compression waits until you're away"); continue; }
-    if (!archive_may_run(g, cpu_percent(), 0, now_min, in_game_)) { set_status("Compression waits: the PC is busy"); continue; }
+    if (idle_ms() < 10 * 60'000) { set_status(c.archive_enabled ? "Compression waits until you're away" : ""); continue; }
+    if (!archive_may_run(g, cpu_percent(), 0, now_min, in_game_)) { set_status(c.archive_enabled ? "Compression waits: the PC is busy" : ""); continue; }
     // One recording at a time; check the conditions again between them.
-    while (!stop_ && !abort_ && compress_one(c)) {
+    while (!stop_ && !abort_ && ((c.archive_enabled && compress_one(c)) || move_one(c))) {
     }
   }
   CoUninitialize();
 }
 
-void ArchiveWorker::enforce_cap(const Config& c) {
-  const fs::path root = paths::recordings(c);
+namespace {
+constexpr uint64_t kGB = 1024ULL * 1024 * 1024;
+constexpr uint64_t kSpare = 5 * kGB;  // never fill a drive to the last byte
+
+std::vector<StoredSession> stored(const fs::path& folder) {
   std::vector<StoredSession> list;
-  std::error_code ec;
-  for (auto& e : fs::directory_iterator(root, ec)) {
-    if (!e.is_directory()) continue;
-    auto s = load_session(e.path() / L"session.json");
+  for (auto& dir : match_dirs({folder})) {
+    auto s = load_session(dir / L"session.json");
     if (!s) continue;
     StoredSession ss;
-    ss.id = narrow(e.path().filename().wstring());
-    ss.bytes = dir_bytes(e.path());
+    ss.id = narrow(dir.filename().wstring());
+    ss.bytes = dir_bytes(dir);
     ss.age_days = age_days(*s);
     // Never remove a recording from the last day automatically.
     ss.kept = s->kept || ss.age_days < 1.0;
@@ -476,34 +476,115 @@ void ArchiveWorker::enforce_cap(const Config& c) {
     ss.archived = s->extra.contains("archive");
     list.push_back(ss);
   }
-  const uint64_t cap = (uint64_t)std::max(1, c.storage_cap_gb) * 1024ULL * 1024 * 1024;
-  auto plan = plan_cleanup(list, cap);
-  if (plan.remove.empty()) return;
+  return list;
+}
+
+uint64_t drive_free(const fs::path& p) {
+  std::error_code ec;
+  const auto s = fs::space(p, ec);
+  return ec ? 0 : (uint64_t)s.available;
+}
+
+// What can still go into the archive's drive.
+uint64_t archive_room(const fs::path& main, const fs::path& arch) {
+  if (same_volume(main, arch)) return UINT64_MAX;
+  const uint64_t f = drive_free(arch);
+  return f > kSpare ? f - kSpare : 0;
+}
+}  // namespace
+
+void ArchiveWorker::keep_to_limits(const Config& c) {
+  const fs::path main = paths::recordings(c), arch = paths::archive(c);
+  const bool two = !c.archive_dir.empty() && c.archive_dir != c.recordings_dir;
+  std::vector<SpaceStep> steps;
+  if (two && !arch.empty() && !in_game_) {
+    finish_moves(main, arch);
+    steps = plan_space(stored(main), stored(arch), {(uint64_t)std::max(1, c.storage_cap_gb) * kGB, (uint64_t)std::max(0, c.archive_cap_gb) * kGB, archive_room(main, arch)});
+  } else {
+    // Old matches should move, but can't right now (you're playing, or that drive isn't there): then they
+    // wait, unless this drive is nearly full.
+    if (two && drive_free(main) > kSpare) return;
+    for (auto& id : plan_cleanup(stored(main), (uint64_t)std::max(1, c.storage_cap_gb) * kGB).remove) steps.push_back({SpaceStep::Do::RemoveMain, id});
+  }
   int n = 0;
-  for (auto& id : plan.remove) {
-    fs::remove_all(root / widen(id), ec);
+  uint64_t bytes = 0;
+  bool moved = false, from_archive = false;
+  for (auto& st : steps) {
+    if (stop_) break;
+    const bool old = st.what == SpaceStep::Do::RemoveArchived;
+    const fs::path dir = (old ? arch : main) / widen(st.id);
+    if (st.what == SpaceStep::Do::Move) {
+      std::string err;
+      if (move_match(dir, arch, [this] { return stop_ || in_game_; }, &err)) {
+        moved = true;
+        log_info("storage: moved {} to the archive to stay under the {} GB cap", st.id, c.storage_cap_gb);
+      } else {
+        log_info("storage: {} couldn't move to the archive yet: {}", st.id, err);
+      }
+      continue;
+    }
+    const uint64_t size = dir_bytes(dir);
+    std::error_code ec;
+    fs::remove_all(dir, ec);
     if (!ec) {
       ++n;
-      log_info("storage: removed {} to stay under the {} GB cap", id, c.storage_cap_gb);
+      bytes += size;
+      from_archive |= old;
+      log_info("storage: removed {} to stay under the {} GB cap", st.id, old && c.archive_cap_gb ? c.archive_cap_gb : c.storage_cap_gb);
     } else {
-      log_warn("storage: couldn't remove {}: {}", id, ec.message());
+      log_warn("storage: couldn't remove {}: {}", st.id, ec.message());
     }
   }
   if (n)
-    note(std::format(L"Removed {} old recording{} ({}) to stay under your {} GB cap. Use Keep in the Library to protect one.",
-                     n, n == 1 ? L"" : L"s", widen(format_bytes(plan.bytes_before - plan.bytes_after)), c.storage_cap_gb));
+    note(std::format(L"Removed {} old recording{} ({}) to stay under your {} GB {}. Use Keep in the Library to protect one.", n, n == 1 ? L"" : L"s",
+                     widen(format_bytes(bytes)), from_archive && c.archive_cap_gb ? c.archive_cap_gb : c.storage_cap_gb, from_archive && c.archive_cap_gb ? L"archive cap" : L"cap"));
+  else if (moved)
+    tell_moved();
+}
+
+// Old enough, and as small as it gets: off to the archive with it. One at a time.
+bool ArchiveWorker::move_one(const Config& c) {
+  const fs::path main = paths::recordings(c), arch = paths::archive(c);
+  if (arch.empty() || stop_ || abort_ || in_game_) return false;
+  auto dirs = match_dirs({main});
+  uint64_t held = 0;
+  bool counted = false;
+  for (auto it = dirs.rbegin(); it != dirs.rend(); ++it) {  // oldest first
+    auto s = load_session(*it / L"session.json");
+    if (!s || s->kept || s->state == SessionState::Recording || s->files.empty() || age_days(*s) < c.retention_days) continue;
+    if (c.archive_enabled && !s->extra.contains("archive")) continue;  // it's shrunk first
+    if (!counted) for (auto& x : stored(arch)) held += x.bytes;
+    counted = true;
+    const uint64_t size = dir_bytes(*it);
+    if (c.archive_cap_gb && held + size > (uint64_t)c.archive_cap_gb * kGB) continue;
+    if (const uint64_t room = archive_room(main, arch); room != UINT64_MAX && size > room) continue;
+    set_status(std::format("Moving {} to the archive", s->game_name));
+    std::string err;
+    const bool ok = move_match(*it, arch, [this] { return stop_ || abort_ || in_game_ || idle_ms() < 30'000; }, &err);
+    set_status("");
+    if (ok) {
+      log_info("storage: moved {} to the archive", narrow(it->filename().wstring()));
+      tell_moved();
+      return true;
+    }
+    if (err == "cancelled") return false;
+    log_info("storage: {} couldn't move to the archive yet: {}", narrow(it->filename().wstring()), err);
+  }
+  return false;
+}
+
+void ArchiveWorker::tell_moved() {
+  if (notify_) PostMessageW(notify_, WM_ARCHIVE_MOVED, 0, 0);
 }
 
 bool ArchiveWorker::compress_one(const Config& c) {
   if (c.archive_codec == unplayable_) return false;
-  const fs::path root = paths::recordings(c);
-  // Oldest eligible recording first.
+  // Oldest eligible recording first. Some reach the archive before they are shrunk, when room was needed.
   struct Cand { fs::path dir; Session s; double age; };
   std::vector<Cand> cands;
   std::error_code ec;
-  for (auto& e : fs::directory_iterator(root, ec)) {
-    if (!e.is_directory()) continue;
-    auto s = load_session(e.path() / L"session.json");
+  for (auto& dir : match_dirs(paths::matches(c))) {
+    auto s = load_session(dir / L"session.json");
     if (!s || s->kept || s->state == SessionState::Recording || s->files.empty()) continue;
     if (s->extra.contains("archive")) {
       // Done or given up on, unless it was only this format that wouldn't play and there's a new choice now.
@@ -512,7 +593,7 @@ bool ArchiveWorker::compress_one(const Config& c) {
     }
     const double a = age_days(*s);
     if (a < c.retention_days) continue;
-    cands.push_back({e.path(), *s, a});
+    cands.push_back({dir, *s, a});
   }
   if (cands.empty()) { set_status(""); return false; }
   std::sort(cands.begin(), cands.end(), [](auto& a, auto& b) { return a.age > b.age; });

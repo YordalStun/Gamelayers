@@ -31,7 +31,7 @@ class CrewView {
   std::function<void()> on_account;                           // joined, signed in or out: the app catches up
   std::function<void()> on_setup_file;                        // "I have a setup file"
   std::function<void(bool)> on_share_games;
-  std::function<fs::path()> recordings;
+  std::function<MatchFolders()> recordings;
 
   void create(HINSTANCE inst, HWND parent, CrewHub* hub);
   HWND hwnd() const { return hwnd_; }

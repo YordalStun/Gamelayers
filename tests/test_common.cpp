@@ -200,6 +200,34 @@ TEST("storage: oldest first, kept and recording never removed") {
   CHECK(!original_may_be_deleted({"x", 1, 20, false, false, false}, 14));
 }
 
+TEST("storage: with an archive folder old matches move there, and only go when that's full too") {
+  using Do = SpaceStep::Do;
+  using Steps = std::vector<SpaceStep>;
+  auto one = [](const char* id, uint64_t bytes, double age, bool kept = false) { return StoredSession{id, bytes, age, kept, false, false}; };
+  const std::vector<StoredSession> main{one("new", 40, 1), one("mid", 40, 5), one("old", 40, 9)};
+  // Room in the archive: nothing is lost.
+  CHECK(plan_space(main, {}, {100, 100, 1000}) == (Steps{{Do::Move, "old"}}));
+  CHECK(plan_space(main, {}, {120, 100, 1000}).empty());
+  // The archive is full: its oldest makes room, never one that is newer than what moves in.
+  CHECK(plan_space(main, {one("a", 50, 30), one("b", 40, 20)}, {100, 100, 1000}) == (Steps{{Do::RemoveArchived, "a"}, {Do::Move, "old"}}));
+  CHECK(plan_space(main, {one("a", 50, 7), one("b", 40, 6)}, {100, 100, 1000}) == (Steps{{Do::RemoveMain, "old"}}));
+  // Kept ones stay, also when that means the recording itself has to go. And nothing goes for nothing.
+  CHECK(plan_space(main, {one("a", 90, 30, true)}, {100, 100, 1000}) == (Steps{{Do::RemoveMain, "old"}}));
+  CHECK(plan_space(main, {one("a", 70, 30, true), one("b", 5, 20)}, {100, 100, 1000}) == (Steps{{Do::RemoveMain, "old"}}));
+  // The drive itself is nearly full, though the limit isn't reached.
+  CHECK(plan_space(main, {one("a", 30, 30)}, {100, 500, 10}) == (Steps{{Do::RemoveArchived, "a"}, {Do::Move, "old"}}));
+  CHECK(plan_space(main, {}, {100, 500, 10}) == (Steps{{Do::RemoveMain, "old"}}));
+  CHECK(plan_space(main, {}, {100, 500, UINT64_MAX}) == (Steps{{Do::Move, "old"}}));  // same drive
+  // Two have to leave and only one fits: the newer one is saved.
+  CHECK(plan_space(main, {}, {50, 50, 1000}) == (Steps{{Do::RemoveMain, "old"}, {Do::Move, "mid"}}));
+  // Kept ones alone are over the limit: nothing new goes in, and they still stay.
+  CHECK(plan_space(main, {one("a", 200, 30, true)}, {100, 100, 1000}) == (Steps{{Do::RemoveMain, "old"}}));
+  // An archive that is over its own limit, and one limit for both folders together.
+  CHECK(plan_space({}, {one("a", 60, 30), one("b", 60, 20)}, {100, 100, 1000}) == (Steps{{Do::RemoveArchived, "a"}}));
+  CHECK(plan_space(main, {one("a", 60, 30)}, {130, 0, 1000}) == (Steps{{Do::RemoveArchived, "a"}}));
+  CHECK(plan_space(main, {one("a", 60, 30, true)}, {150, 0, 1000}) == (Steps{{Do::RemoveMain, "old"}}));
+}
+
 TEST("schedule: windows and archive gate") {
   CHECK_EQ(*parse_hhmm("01:30"), 90);
   CHECK(!parse_hhmm("25:00").has_value());

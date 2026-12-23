@@ -35,19 +35,19 @@ int64_t chunk_of(const json& reply) { return std::clamp<int64_t>(jint(reply, "ch
 std::string dump(const json& j) { return j.dump(-1, ' ', false, json::error_handler_t::replace); }
 }  // namespace
 
-void SyncWorker::start(HWND notify, fs::path recordings, TransferBoard* board) {
+void SyncWorker::start(HWND notify, MatchFolders folders, TransferBoard* board) {
   notify_ = notify;
   board_ = board;
-  root_ = std::move(recordings);
+  folders_ = std::move(folders);
   stop_ = false;
   heart_ = std::thread([this] { guarded("Crew Clips presence", [this] { heart(); }); });
   work_ = std::thread([this] { guarded("Crew Clips sync", [this] { work(); }); });
 }
 
-void SyncWorker::set_root(fs::path recordings) {
+void SyncWorker::set_folders(MatchFolders folders) {
   {
     std::lock_guard lk(mu_);
-    root_ = std::move(recordings);
+    folders_ = std::move(folders);
   }
   wake();
 }
@@ -219,7 +219,7 @@ SyncWorker::Sent SyncWorker::push_file(ServerApi& api, const std::string& key, c
 }
 
 // Clips friends asked for that you've said yes to: cut from your recording and sent in full quality.
-SyncWorker::Step SyncWorker::answer_requests(ServerApi& api, const fs::path& root) {
+SyncWorker::Step SyncWorker::answer_requests(ServerApi& api, const MatchFolders& folders) {
   const auto q = api.call("GET", "/api/requests");
   if (q.status != 200) return Step::Wait;
   const auto all = parse_object(q.body);
@@ -252,7 +252,7 @@ SyncWorker::Step SyncWorker::answer_requests(ServerApi& api, const fs::path& roo
     if (!begin(key)) return give_up("decision", "");
     if (held()) { board_->state(key, Transfer::Paused, kPlaying); return Step::Wait; }
 
-    const auto found = find_session(root, jstr(x, "session_id"));
+    const auto found = find_session(folders, jstr(x, "session_id"));
     if (!found || found->second.files.empty()) return give_up("unavailable", "That recording isn't on this PC any more");
     const auto& [dir, s] = *found;
     std::string err;
@@ -300,7 +300,7 @@ SyncWorker::Step SyncWorker::answer_requests(ServerApi& api, const fs::path& roo
 }
 
 // Clips you picked yourself.
-SyncWorker::Step SyncWorker::send_outbox(ServerApi& api) {
+SyncWorker::Step SyncWorker::send_outbox(ServerApi& api, const MatchFolders& folders) {
   bool waiting = false;
   for (auto item : load_outbox()) {
     const std::string key = item.key;
@@ -326,7 +326,9 @@ SyncWorker::Step SyncWorker::send_outbox(ServerApi& api) {
     if (!begin(key)) return take_back();
     if (held()) { board_->state(key, Transfer::Paused, kPlaying); return Step::Wait; }
     std::error_code ec;
-    const fs::path file = widen(item.file);
+    fs::path file = widen(item.file);
+    if (!fs::exists(file, ec))  // its match went to the archive since
+      if (auto at = find_session(folders, item.session_id)) file = at->first / file.filename();
     const int64_t bytes = (int64_t)fs::file_size(file, ec);
     if (ec || bytes <= 0) return finish(Transfer::Failed, "That clip isn't on this PC any more");
     std::string err;
@@ -366,14 +368,10 @@ SyncWorker::Step SyncWorker::send_outbox(ServerApi& api) {
 }
 
 // The 720p copy of each finished game, newest first, so friends can watch your view.
-SyncWorker::Step SyncWorker::send_games(ServerApi& api, const fs::path& root) {
+SyncWorker::Step SyncWorker::send_games(ServerApi& api, const MatchFolders& folders) {
   if (!share_games_) return Step::Nothing;
-  std::vector<fs::path> dirs;
   std::error_code ec;
-  for (auto& e : fs::directory_iterator(root, ec))
-    if (e.is_directory(ec)) dirs.push_back(e.path());
-  std::sort(dirs.rbegin(), dirs.rend());
-  for (const auto& dir : dirs) {
+  for (const auto& dir : match_dirs(folders)) {
     if (held()) return Step::Wait;
     const auto file = dir / L"session.json";
     auto s = load_session(file);
@@ -479,14 +477,14 @@ SyncWorker::Step SyncWorker::send_games(ServerApi& api, const fs::path& root) {
 void SyncWorker::work() {
   CoInitializeEx(nullptr, COINIT_MULTITHREADED);
   for (;;) {
-    fs::path root;
+    MatchFolders folders;
     {
       std::unique_lock lk(mu_);
       current_.clear();
       cv_.wait_for(lk, std::chrono::seconds(30), [this] { return stop_ || work_now_; });
       if (stop_) break;
       work_now_ = false;
-      root = root_;
+      folders = folders_;
     }
     if (in_game_) continue;  // never encode or upload during a game
     ServerApi api;
@@ -498,9 +496,9 @@ void SyncWorker::work() {
     }
     // What people are waiting for first. One thing at a time, then look again.
     // Something that can't go right now is tried again in half a minute.
-    const Step a = answer_requests(api, root);
-    const Step b = a == Step::Did || held() ? Step::Wait : send_outbox(api);
-    const Step c = a == Step::Did || b == Step::Did || held() ? Step::Wait : send_games(api, root);
+    const Step a = answer_requests(api, folders);
+    const Step b = a == Step::Did || held() ? Step::Wait : send_outbox(api, folders);
+    const Step c = a == Step::Did || b == Step::Did || held() ? Step::Wait : send_games(api, folders);
     if (a == Step::Did || b == Step::Did || c == Step::Did) wake();
     else if (c == Step::Nothing) set_status("");
   }

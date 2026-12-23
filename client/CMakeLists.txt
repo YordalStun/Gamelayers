@@ -12,7 +12,9 @@ endforeach()
 
 add_executable(LobbyTapes WIN32
   src/app.cpp
+  src/app_sound.cpp
   src/archive.cpp
+  src/matches.cpp
   src/crew.cpp
   src/crew_hub.cpp
   src/demo_crew.cpp
@@ -23,6 +25,7 @@ add_executable(LobbyTapes WIN32
   src/capture_wgc.cpp
   src/scaler.cpp
   src/d3d.cpp
+  src/film.cpp
   src/game_detect.cpp
   src/hotkeys.cpp
   src/http.cpp
@@ -50,7 +53,11 @@ add_executable(LobbyTapes WIN32
   src/ui/crew_admin.cpp
   src/ui/settings.cpp
   src/ui/splash.cpp
-  src/ui/welcome.cpp
+  src/ui/stage.cpp
+  src/ui/film_strip.cpp
+  src/ui/edit_line.cpp
+  src/ui/svg_path.cpp
+  src/ui/setup.cpp
   res/app.rc
 )
 add_dependencies(LobbyTapes gl_version)
@@ -59,7 +66,7 @@ set_source_files_properties(res/app.rc PROPERTIES INCLUDE_DIRECTORIES "${GL_GEN_
 target_compile_options(LobbyTapes PRIVATE -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers)
 target_link_options(LobbyTapes PRIVATE -municode)
 target_link_libraries(LobbyTapes PRIVATE gl_common gl_ffmpeg
-  d3d11 dxgi d2d1 dwrite windowscodecs runtimeobject
+  d3d11 dxgi d2d1 dxguid dwrite windowscodecs runtimeobject
   mmdevapi ole32 oleaut32 uuid avrt ksuser winmm
   winhttp bcrypt ncrypt version psapi mfplat mfplay mfreadwrite mfuuid propsys crypt32 comctl32 comdlg32 uxtheme dwmapi shcore shell32 user32 gdi32 advapi32 ws2_32)
 
