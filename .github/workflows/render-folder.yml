@@ -1,0 +1,45 @@
+name: Render folder
+
+# Opens docs/mockups/setup/pc/RENDER.bat on a real Windows PC, with a cube instead of the forest.
+on:
+  push:
+    paths: ["docs/mockups/setup/pc/**", ".github/workflows/render-folder.yml"]
+
+jobs:
+  windows:
+    name: Opens on Windows
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Put the folder together
+        shell: pwsh
+        run: |
+          $s = "docs/mockups/setup/pc"; $d = "$env:RUNNER_TEMP\a folder (1)\walk"
+          New-Item "$d\work\fin\jobs","$d\work\py","$d\work\forest" -ItemType Directory -Force | Out-Null
+          Copy-Item "$s/RENDER.bat" $d
+          Copy-Item "$s/run.py","$s/look.py","$s/files.json" "$d\work"
+          Copy-Item "$s/pc.py" "$d\work\fin"
+          Copy-Item "$s/jobs/*" "$d\work\fin\jobs"
+          Copy-Item "$s/cv2.py","$s/fx.py" "$d\work\py"
+      - name: Open it, twice
+        shell: cmd
+        env:
+          CUBE: "1"
+          NOPAUSE: "1"
+        run: |
+          set "PATH=%SystemRoot%\system32;%SystemRoot%"
+          call "%RUNNER_TEMP%\a folder (1)\walk\RENDER.bat"
+          echo ---- again
+          call "%RUNNER_TEMP%\a folder (1)\walk\RENDER.bat"
+      - name: What came out
+        if: always()
+        shell: pwsh
+        run: |
+          $d = "$env:RUNNER_TEMP\a folder (1)\walk"
+          Get-Content "$d\work\log.txt" -Tail 60
+          Get-ChildItem $d -Recurse -File -Include *.exr,*.png -ErrorAction SilentlyContinue | Where-Object FullName -NotLike "*\blender\*" | Format-Table Length, FullName -Wrap
+          $n = (Get-ChildItem "$d\pictures\w\*.exr","$d\pictures\p\*.exr").Count
+          if ($n -ne 3) { throw "$n pictures instead of 3" }
