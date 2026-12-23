@@ -183,7 +183,7 @@ std::map<std::string, json> demo_admin() {
   p["/admin/encoding"] = en;
 
   p["/admin/log"] = {{"entries", json::array({{{"utc", at(35 * kMin)}, {"who", "Sam"}, {"what", "started encoding now"}},
-                                              {{"utc", at(1 * kDay)}, {"who", "Sam"}, {"what", "changed the settings: out_mbps"}},
+                                              {{"utc", at(1 * kDay)}, {"who", "Sam"}, {"what", "changed the speed limit for downloading to 20 Mb/s"}},
                                               {{"utc", at(2 * kDay)}, {"who", "Dee"}, {"what", "joined Friday squad"}},
                                               {{"utc", at(40 * kDay)}, {"who", "Sam"}, {"what", "became the owner"}}})}};
   return p;

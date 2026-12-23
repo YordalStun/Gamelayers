@@ -79,7 +79,7 @@ If the video is black, set League's window mode to **Borderless**. Some PCs can'
 **Connect**
 - [ ] Start `gl_server.exe`. It shows one line. In the app: **Crew**, paste it under **Self-hosted**, press **Continue**
 - [ ] Pick a name, user name, password and crew name. The Crew page opens, and **Admin** is there
-- [ ] The Library header says `Friend server: in sync (both build N)`
+- [ ] The Library header says `Crew Clips: in sync (both build N)`
 
 **With a friend (or a second PC)**
 - [ ] Admin › Speed & address: set the address friends use. On the Crew page, **Copy invite** and send it
@@ -95,7 +95,7 @@ If the video is black, set League's window mode to **Borderless**. Some PCs can'
 - [ ] **Ask for a clip** from your friend's match. They pick a clip or say no, and you see which
 
 **Encoding**
-- [ ] Admin › Encoding: run the speed test, set the quiet hours to now, and see the copies get smaller
+- [ ] Admin › Encoding: run the speed test, switch it on, set the quiet hours to now, and see the copies get smaller
 - [ ] Start a game: it says it's waiting
 
 ## Where to look when something goes wrong

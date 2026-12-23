@@ -52,7 +52,7 @@ class CrewView {
   using json = nlohmann::json;
   enum class Look { Plain, Main, Danger, Quiet };
   struct Opt { json value; std::wstring label; };
-  struct Box { HWND h = nullptr; bool seen = false; D2D1_RECT_F at{}; };
+  struct Box { HWND h = nullptr; bool seen = false; D2D1_RECT_F at{}; std::wstring hint; };
 
   static LRESULT CALLBACK proc(HWND, UINT, WPARAM, LPARAM);
   static LRESULT CALLBACK box_proc(HWND, UINT, WPARAM, LPARAM, UINT_PTR, DWORD_PTR);

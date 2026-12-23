@@ -47,6 +47,31 @@ json RunSettings::to_json() const {
           {"utc_offset_min", utc_offset_min}};
 }
 
+std::string setting_label(const std::string& k, const RunSettings& s) {
+  auto gb = [](int64_t b) { return std::format("{:.3g} GB", static_cast<double>(b) / static_cast<double>(GB)); };
+  auto speed = [](double m) { return m > 0 ? std::format("{:.4g} Mb/s", m) : std::string("no limit"); };
+  auto on = [](bool b) { return std::string(b ? "on" : "off"); };
+  const auto& t = s.target;
+  if (k == "public_address") return "changed the address to " + (s.public_address.empty() ? "the one from setup" : s.public_address);
+  if (k == "media_cap_gb") return "changed the room for shared videos to " + gb(s.media_cap);
+  if (k == "full_reserve_gb") return "changed the room for full-quality clips to " + gb(s.full_reserve);
+  if (k == "member_cap_gb") return "changed each friend's share to " + gb(s.member_cap);
+  if (k == "retention_days") return std::format("changed how long videos are kept to {} day{}", s.retention_days, s.retention_days == 1 ? "" : "s");
+  if (k == "max_members") return std::format("changed the places in the crew to {}", s.max_members);
+  if (k == "in_mbps") return "changed the speed limit for sending to " + speed(s.in_mbps);
+  if (k == "out_mbps") return "changed the speed limit for downloading to " + speed(s.out_mbps);
+  if (k == "encode_on") return "switched making games smaller " + on(s.encode_on);
+  if (k == "encode_start") return "changed the start of the quiet hours to " + hhmm(s.encode_start);
+  if (k == "encode_end") return "changed the end of the quiet hours to " + hhmm(s.encode_end);
+  if (k == "encode_wait_games") return "switched waiting while someone plays " + on(s.encode_wait_games);
+  if (k == "encode_codec") return std::string("changed the video format to ") + (t.codec == "hevc" ? "H.265" : t.codec == "av1" ? "AV1" : "H.264");
+  if (k == "encode_height") return "changed the picture size to " + (t.height ? std::format("{}p", t.height) : "the original");
+  if (k == "encode_fps") return "changed the frames per second to " + (t.fps ? std::to_string(t.fps) : "the original");
+  if (k == "encode_quality") return "changed the video quality to " + t.quality;
+  if (k == "encode_kbps") return "changed the video bitrate to " + (t.kbps ? std::format("{:.3g} Mb/s", t.kbps / 1000.0) : "automatic");
+  return {};  // not a setting of ours
+}
+
 bool RunSettings::apply(const json& j, std::string* err) {
   RunSettings n = *this;
   std::string bad;

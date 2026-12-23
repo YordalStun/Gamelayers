@@ -556,7 +556,12 @@ void CrewView::row_stepper(const std::wstring& l, const std::wstring& hint, cons
 
 void CrewView::box(const std::string& id, D2D1_RECT_F r, const std::wstring& hint, bool password, const std::wstring& initial, int limit) {
   Box& b = boxes_[id];
+  if (b.h && b.hint != hint) {  // another form with a box of the same name: nothing typed there belongs here
+    const HWND old = std::exchange(b.h, nullptr);
+    DestroyWindow(old);
+  }
   if (!b.h) {
+    b.hint = hint;
     b.h = CreateWindowExW(0, L"EDIT", initial.c_str(), WS_CHILD | WS_TABSTOP | ES_AUTOHSCROLL | (password ? ES_PASSWORD : 0), 0, 0, 10, 10, hwnd_, nullptr, inst_, nullptr);
     SendMessageW(b.h, EM_SETLIMITTEXT, (WPARAM)limit, 0);
     SendMessageW(b.h, EM_SETCUEBANNER, TRUE, (LPARAM)hint.c_str());

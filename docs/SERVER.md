@@ -50,8 +50,9 @@ and the Overview page warns you while the address is a local one.
 It starts with 5 places, 55 GB for shared videos (10 GB of that for full-quality clips), 9 GB a week
 for each friend, and videos kept for 7 days. All of it can be changed.
 
-**Encoding** happens between 01:00 and 07:00 by your clock, and waits while someone is playing. Only the
-copies of whole games are made smaller. Clips keep their full quality and sound is never changed. It
+**Encoding** is off until you switch it on under **Encoding**. Press **Try this server's speed** there first, to see
+what the machine can keep up with. It then works between 01:00 and 07:00 by your clock, and waits while someone is
+playing. Only the copies of whole games are made smaller. Clips keep their full quality and sound is never changed. It
 needs ffmpeg: the Windows package has it, on Linux it comes from your system.
 
 ## Keep it running

@@ -110,17 +110,20 @@ IDWriteTextFormat* Canvas::format(float size, DWRITE_FONT_WEIGHT w, DWRITE_TEXT_
   return f.Get();
 }
 
+// Emoji in names show in colour.
+constexpr auto kTextOptions = static_cast<D2D1_DRAW_TEXT_OPTIONS>(D2D1_DRAW_TEXT_OPTIONS_CLIP | D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
+
 void Canvas::text(const std::wstring& s, D2D1_RECT_F r, float size, UINT32 c, float a, DWRITE_FONT_WEIGHT w,
                   DWRITE_TEXT_ALIGNMENT al) {
   if (s.empty()) return;
   if (auto* f = format(size, w, al, false))
-    rt_->DrawText(s.c_str(), (UINT32)s.size(), f, r, brush(c, a), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+    rt_->DrawText(s.c_str(), (UINT32)s.size(), f, r, brush(c, a), kTextOptions);
 }
 
 void Canvas::para(const std::wstring& s, D2D1_RECT_F r, float size, UINT32 c, float a, DWRITE_TEXT_ALIGNMENT al) {
   if (s.empty()) return;
   if (auto* f = format(size, DWRITE_FONT_WEIGHT_NORMAL, al, true))
-    rt_->DrawText(s.c_str(), (UINT32)s.size(), f, r, brush(c, a), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+    rt_->DrawText(s.c_str(), (UINT32)s.size(), f, r, brush(c, a), kTextOptions);
 }
 
 float Canvas::para_height(const std::wstring& s, float width, float size) {

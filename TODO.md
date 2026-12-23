@@ -211,7 +211,7 @@ The user picks the archive codec and quality in settings:
 - **Overview:** space, memory, processor, traffic, who's online, what's being sent, warnings.
 - **People:** names, weekly space, new PC lines, one-time passwords, blocking a PC, removing someone, the crew's name and invite.
 - **Storage:** space for shared videos, full-quality reserve, days to keep, space per friend, deleting a video.
-- **Encoding:** quiet hours (default 01:00 to 07:00, the owner's clock), format, height, frame rate, quality, speed test. Only copies of whole games, one at a time, paused while someone plays or sends.
+- **Encoding:** off until switched on. Quiet hours (default 01:00 to 07:00, the owner's clock), format, height, frame rate, quality, speed test. Only copies of whole games, one at a time, paused while someone plays or sends.
 - **Speed & address:** the public address, and speed limits for the server and per friend.
 - **Log:** who changed what.
 

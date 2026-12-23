@@ -87,7 +87,7 @@ void draw_text(ID2D1RenderTarget* rt, const std::wstring& s, D2D1_RECT_F box, fl
   tf->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
   ComPtr<ID2D1SolidColorBrush> br;
   rt->CreateSolidColorBrush(rgb(color, alpha), &br);
-  rt->DrawText(s.c_str(), (UINT32)s.size(), tf.Get(), box, br.Get());
+  rt->DrawText(s.c_str(), (UINT32)s.size(), tf.Get(), box, br.Get(), D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
 }
 
 HBITMAP render_dib(int w, int h, const std::function<void(ID2D1RenderTarget*)>& draw) {

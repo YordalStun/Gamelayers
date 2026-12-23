@@ -447,7 +447,7 @@ Admin is part of the client: **Crew › Admin**, shown only to the owner's accou
 
 **Encoding on the server**
 - Only the server's copies of whole games, never clips, requested full-quality parts or anyone's originals.
-- Only in quiet hours (default 01:00 to 07:00 by the owner's clock), one job at a time. It pauses while someone is playing or sending.
+- Off until the owner switches it on. Then only in quiet hours (default 01:00 to 07:00 by the owner's clock), one job at a time. It pauses while someone is playing or sending.
 - Formats: H.264 (default), H.265/HEVC and AV1. **H.266/VVC is not offered:** it's far too slow on a small server, and most PCs can't play it.
 - The new copy replaces the old one only when it's complete, plays and is smaller.
 - The speed test shows which formats the machine can keep up with. The VPS has 2 cores and no GPU, so test there before relying on it.

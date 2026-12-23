@@ -609,10 +609,13 @@ TEST("server: admin pages are the owner's only") {
   CHECK_EQ(files.size(), size_t{1});
   CHECK(k.sam->c->Delete("/admin/storage/" + id, k.sam->h())->status == 200);
   CHECK(!fs::exists(k.e.dir / "media" / (id + ".bin")));
-  bool renamed = false;
   const json entries = body(k.sam->get("/admin/log"));
-  for (auto& l : entries["entries"]) renamed |= l["what"] == "renamed the crew to Day Owls" && l["who"] == "Sam";
-  CHECK(renamed);
+  for (const char* what : {"renamed the crew to Day Owls", "changed the picture size to 720p, switched making games smaller on, changed the start of the quiet hours to 02:30",
+                           "changed the places in the crew to 6, changed the address to owls.example.net:9000, changed how long videos are kept to 14 days"}) {
+    bool there = false;
+    for (auto& l : entries["entries"]) there |= l["what"] == what && l["who"] == "Sam";
+    CHECK(there);
+  }
   // Codes and passwords never end up in the log.
   const std::string log = k.sam->get("/admin/log")->body;
   CHECK(log.find(fresh) == std::string::npos && log.find(pw) == std::string::npos);

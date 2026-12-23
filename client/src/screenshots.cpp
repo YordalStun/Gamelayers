@@ -294,7 +294,7 @@ int run_screenshots(HINSTANCE inst, const fs::path& out) {
     lib.show_crew(P::Encoding);
     crew.demo_scroll(9999);
     saved += shoot(lib.hwnd(), out / L"a4b-admin-encoding-below.png");
-    crew.demo_scroll(0);
+    lib.show_crew(P::Crew);
     crew.demo_ask("ana");
     saved += shoot(lib.hwnd(), out / L"c5-ask.png");
     // Before joining: the two ways to connect, then the form behind an invite.

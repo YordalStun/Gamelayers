@@ -122,9 +122,10 @@ bool FriendServer::change_settings(const json& j, std::string* err, const std::s
   impl_->in.set_mbps(n.in_mbps);
   impl_->out.set_mbps(n.out_mbps);
   if (!who.empty()) {
-    std::string names;
-    for (auto& [k, v] : j.items()) names += (names.empty() ? "" : ", ") + k;
-    audit(who, "changed settings: " + names);
+    std::string what;
+    for (auto& [k, v] : j.items())  // not the clock: the owner's app keeps that right by itself
+      if (const auto one = setting_label(k, n); !one.empty()) what += (what.empty() ? "" : ", ") + one;
+    if (!what.empty()) audit(who, what);
   }
   if (impl_->encoder) impl_->encoder->wake();
   impl_->maint_cv.notify_all();

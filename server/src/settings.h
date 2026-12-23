@@ -38,6 +38,9 @@ struct RunSettings {
   bool apply(const nlohmann::json& j, std::string* err);
 };
 
+// One change in words, for the owner's log: "changed how long videos are kept to 7 days".
+std::string setting_label(const std::string& key, const RunSettings& s);
+
 int minutes_of_day(int64_t unix_ms, int utc_offset_min);
 
 }  // namespace gl::server
