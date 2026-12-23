@@ -25,7 +25,7 @@ int main(int argc, char** argv) {
   });
 #endif
   gl::Log::set_level(gl::LogLevel::Warn);
-  std::printf("Game Layers tests, %s\n", gl::version_full().c_str());
+  std::printf("Lobby Tapes tests, %s\n", gl::version_full().c_str());
   const char* filter = argc > 1 ? argv[1] : nullptr;
   int run = 0;
   for (auto& c : gltest::cases()) {

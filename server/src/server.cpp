@@ -36,7 +36,7 @@ std::optional<InitResult> FriendServer::init(const fs::path& dir, const std::vec
   fs::create_directories(dir / "media", ec);
   if (fs::exists(dir / "ca.pem")) return fail("already set up: " + (dir / "ca.pem").string());
   std::vector<std::string> h = hosts.empty() ? std::vector<std::string>{lan_address(), "localhost", "127.0.0.1"} : hosts;
-  auto ca = crypto::make_ca("Game Layers server CA", 3650);
+  auto ca = crypto::make_ca("Lobby Tapes server CA", 3650);
   if (!ca) return fail("could not create the certificate authority");
   auto srv = crypto::make_server_cert(*ca, h, 825);
   if (!srv) return fail("could not create certificates");
@@ -227,7 +227,7 @@ std::optional<NewUser> FriendServer::issue_device(const std::string& username, s
   nu.fingerprint = crypto::cert_fingerprint_pem(dev->cert_pem);
   auto exp = crypto::cert_not_after_unix(dev->cert_pem).value_or(0) * 1000;
   std::string pw = crypto::random_code(16, kCodeAlphabet);
-  auto p12 = crypto::make_pkcs12(*dev, impl_->ca.cert_pem, "Game Layers " + name, pw);
+  auto p12 = crypto::make_pkcs12(*dev, impl_->ca.cert_pem, "Lobby Tapes " + name, pw);
   if (!p12) { if (err) *err = "could not bundle the certificate"; return std::nullopt; }
   d.run("INSERT INTO devices(user_id,fingerprint,expires_ms,created_ms) VALUES(?,?,?,?)", {uid, nu.fingerprint, exp, now_ms()});
   const auto at = parse_address(address()).value_or(Address{"localhost", 8443});
@@ -666,7 +666,7 @@ bool FriendServer::start(std::string* err) {
   });
   impl_->encoder->start();
   impl_->http->wait_until_ready();
-  log_info("Game Layers server {} listening on {}:{}", version_full(), opt_.bind, port_);
+  log_info("Lobby Tapes server {} listening on {}:{}", version_full(), opt_.bind, port_);
   return true;
 }
 

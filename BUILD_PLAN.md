@@ -1,4 +1,4 @@
-# Game Layers: Build Plan
+# Lobby Tapes: Build Plan
 
 This plan turns `TODO.md`, `DESIGN.md` and `GAME_PACKS.md` into ordered milestones. Each milestone ends with something that can be tested. Later milestones depend on earlier ones.
 
@@ -11,7 +11,7 @@ Tech: C++20, Win32/WinUI, NVENC first. Linux container builds with MinGW-w64 and
 - Repo layout: `src/core`, `src/capture`, `src/audio`, `src/encode`, `src/storage`, `src/detect`, `src/markers`, `src/archive`, `src/sync`, `src/ui`, `tests/`, `packs/`, `docs/`.
 - CMake build with a MinGW-w64 cross toolchain file, plus a native MSVC preset for the Windows PC.
 - CI: cross-compile and run unit tests under Wine on every push.
-- Logging to a rotating file in `%LOCALAPPDATA%\GameLayers\logs`.
+- Logging to a rotating file in `%LOCALAPPDATA%\LobbyTapes\logs`.
 - Config loader for `config.json` with defaults from `DESIGN.md` section 8.
 
 **Done when:** an empty app builds for Windows from Linux, starts, writes a log line and exits cleanly. Unit test harness runs under Wine.

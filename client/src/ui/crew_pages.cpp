@@ -533,7 +533,7 @@ void CrewView::paint_you() {
   button(x_, y_, L"Add another PC", Look::Plain, [this] {
     hub_->call("POST", "/api/new-pc", json::object(), [this](const CrewHub::Answer& a) {
       if (!a.ok) return toast(L"Couldn\u2019t make a line: " + widen(a.error));
-      show_secret(L"Add another PC of yours", L"On that PC, open Game Layers \u203a Crew and paste this line. It asks for your password. The line works once, for 24 hours. Keep it to yourself.",
+      show_secret(L"Add another PC of yours", L"On that PC, open Lobby Tapes \u203a Crew and paste this line. It asks for your password. The line works once, for 24 hours. Keep it to yourself.",
                   widen(jstr(a.body, "line")));
       hub_->refresh();
     });

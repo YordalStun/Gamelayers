@@ -1,4 +1,4 @@
-// Game Layers friend server. Runs on Windows and Linux.
+// Lobby Tapes friend server. Runs on Windows and Linux.
 #include <atomic>
 #include <chrono>
 #include <csignal>
@@ -46,7 +46,7 @@ static int leave(int code) {
 
 static void usage() {
   std::printf(
-      "Game Layers server %s\n\n"
+      "Lobby Tapes server %s\n\n"
       "Run it:\n"
       "  gl_server                           sets itself up the first time, then prints the line\n"
       "                                      that makes your app its owner\n"
@@ -70,7 +70,7 @@ static void usage() {
       "All commands take --data DIR (default: %s).\n",
       version_full().c_str(),
 #ifdef _WIN32
-      "%ProgramData%\\GameLayersServer"
+      "%ProgramData%\\LobbyTapesServer"
 #else
       "./gl-data"
 #endif
@@ -80,7 +80,10 @@ static void usage() {
 static fs::path default_data_dir() {
 #ifdef _WIN32
   const char* pd = std::getenv("ProgramData");
-  return fs::path(pd ? pd : "C:\\ProgramData") / "GameLayersServer";
+  const fs::path base = pd ? pd : "C:\\ProgramData";
+  std::error_code ec;  // a server set up under the old name keeps its folder
+  if (fs::exists(base / "GameLayersServer" / "ca.pem", ec)) return base / "GameLayersServer";
+  return base / "LobbyTapesServer";
 #else
   return fs::path("gl-data");
 #endif
@@ -207,13 +210,13 @@ static int run(int argc, char** argv) {
   std::signal(SIGINT, on_signal);
   std::signal(SIGTERM, on_signal);
   if (!srv.start(&err)) return failed();
-  std::printf("Game Layers server %s on port %d. Press Ctrl+C to stop.\n", version_full().c_str(), srv.port());
+  std::printf("Lobby Tapes server %s on port %d. Press Ctrl+C to stop.\n", version_full().c_str(), srv.port());
   if (!srv.has_owner()) {
     // The line lets whoever has it take over the server, so it is shown on a
     // screen only, never where a service would write it to a log.
     if (on_screen()) {
       if (auto line = srv.setup_line(&err))
-        std::printf("\nMake your app this server's owner: open Game Layers > Crew > Connect > Self-hosted, and paste this line:\n\n  %s\n\n"
+        std::printf("\nMake your app this server's owner: open Lobby Tapes > Crew > Connect > Self-hosted, and paste this line:\n\n  %s\n\n"
                     "It works once, until tomorrow. A new one appears each time the server starts.\n", line->c_str());
     } else {
       std::printf("No owner yet: run gl_server --setup-code for the line that makes your app its owner.\n");

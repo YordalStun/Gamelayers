@@ -53,28 +53,28 @@ jobs:
       - name: Upload Windows app
         uses: actions/upload-artifact@v4
         with:
-          name: GameLayers-${{ steps.pkg.outputs.label }}-win64
-          path: out/GameLayers-${{ steps.pkg.outputs.label }}-win64/
+          name: LobbyTapes-${{ steps.pkg.outputs.label }}-win64
+          path: out/LobbyTapes-${{ steps.pkg.outputs.label }}-win64/
           if-no-files-found: warn
 
       - name: Upload Windows installer
         uses: actions/upload-artifact@v4
         with:
-          name: GameLayers-Setup-${{ steps.pkg.outputs.label }}
-          path: out/GameLayers-Setup-${{ steps.pkg.outputs.label }}.exe
+          name: LobbyTapes-Setup-${{ steps.pkg.outputs.label }}
+          path: out/LobbyTapes-Setup-${{ steps.pkg.outputs.label }}.exe
           if-no-files-found: error
 
       - name: Upload Windows server
         uses: actions/upload-artifact@v4
         with:
-          name: GameLayersServer-${{ steps.pkg.outputs.label }}-win64
-          path: out/GameLayersServer-${{ steps.pkg.outputs.label }}-win64/
+          name: LobbyTapesServer-${{ steps.pkg.outputs.label }}-win64
+          path: out/LobbyTapesServer-${{ steps.pkg.outputs.label }}-win64/
 
       - name: Upload client symbols (to read crash.log offsets)
         uses: actions/upload-artifact@v4
         with:
           name: symbols-${{ steps.pkg.outputs.label }}-win64
-          path: build/win/client/GameLayers.dbg
+          path: build/win/client/LobbyTapes.dbg
           retention-days: 30
 
       - name: Upload tests
@@ -88,6 +88,9 @@ jobs:
     name: Run tests on real Windows
     needs: windows
     runs-on: windows-latest
+    permissions:
+      contents: read
+      actions: read   # to fetch the last Game Layers installer from its own run
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -95,16 +98,16 @@ jobs:
           path: tests
       - uses: actions/download-artifact@v4
         with:
-          name: GameLayersServer-${{ needs.windows.outputs.label }}-win64
+          name: LobbyTapesServer-${{ needs.windows.outputs.label }}-win64
           path: server
       - uses: actions/download-artifact@v4
         continue-on-error: true
         with:
-          name: GameLayers-${{ needs.windows.outputs.label }}-win64
+          name: LobbyTapes-${{ needs.windows.outputs.label }}-win64
           path: client
       - uses: actions/download-artifact@v4
         with:
-          name: GameLayers-Setup-${{ needs.windows.outputs.label }}
+          name: LobbyTapes-Setup-${{ needs.windows.outputs.label }}
           path: setup
       - name: Unit and server tests
         shell: pwsh
@@ -133,11 +136,11 @@ jobs:
         if: success() || failure()
         shell: pwsh
         run: |
-          if (Test-Path ./client/GameLayers.exe) {
+          if (Test-Path ./client/LobbyTapes.exe) {
             # Like a fresh PC: no MinGW/Git runtimes on PATH (they hid a missing DLL before).
             $env:PATH = "$env:SystemRoot\system32;$env:SystemRoot;$env:SystemRoot\System32\Wbem"
-            $p = Start-Process ./client/GameLayers.exe -ArgumentList "--selftest" -Wait -PassThru -NoNewWindow
-            Get-Content "$env:LOCALAPPDATA\GameLayers\logs\selftest.log" -ErrorAction SilentlyContinue
+            $p = Start-Process ./client/LobbyTapes.exe -ArgumentList "--selftest" -Wait -PassThru -NoNewWindow
+            Get-Content "$env:LOCALAPPDATA\LobbyTapes\logs\selftest.log" -ErrorAction SilentlyContinue
             if ($p.ExitCode -ne 0) { throw "self-test failed with exit code $($p.ExitCode)" }
           } else { Write-Host "Client not built yet" }
 
@@ -145,30 +148,30 @@ jobs:
         if: success() || failure()
         shell: pwsh
         run: |
-          if (-not (Test-Path ./client/GameLayers.exe)) { Write-Host "Client not built yet"; exit 0 }
+          if (-not (Test-Path ./client/LobbyTapes.exe)) { Write-Host "Client not built yet"; exit 0 }
           $env:PATH = "$env:SystemRoot\system32;$env:SystemRoot;$env:SystemRoot\System32\Wbem"
-          $p = Start-Process ./client/GameLayers.exe -ArgumentList "--benchmark" -PassThru -NoNewWindow
+          $p = Start-Process ./client/LobbyTapes.exe -ArgumentList "--benchmark" -PassThru -NoNewWindow
           if (-not $p.WaitForExit(120000)) { Stop-Process -Id $p.Id -Force; throw "the PC test didn't finish in 2 minutes" }
-          Get-Content "$env:LOCALAPPDATA\GameLayers\logs\benchmark.log" -ErrorAction SilentlyContinue
+          Get-Content "$env:LOCALAPPDATA\LobbyTapes\logs\benchmark.log" -ErrorAction SilentlyContinue
           if ($p.ExitCode -ne 0) { throw "PC test failed with exit code $($p.ExitCode)" }
 
       - name: Client starts normally and keeps running
         if: success() || failure()
         shell: pwsh
         run: |
-          if (-not (Test-Path ./client/GameLayers.exe)) { Write-Host "Client not built yet"; exit 0 }
+          if (-not (Test-Path ./client/LobbyTapes.exe)) { Write-Host "Client not built yet"; exit 0 }
           $env:PATH = "$env:SystemRoot\system32;$env:SystemRoot;$env:SystemRoot\System32\Wbem"
-          Remove-Item "$env:LOCALAPPDATA\GameLayers\logs\crash.log" -ErrorAction SilentlyContinue
-          $p = Start-Process ./client/GameLayers.exe -PassThru
+          Remove-Item "$env:LOCALAPPDATA\LobbyTapes\logs\crash.log" -ErrorAction SilentlyContinue
+          $p = Start-Process ./client/LobbyTapes.exe -PassThru
           Start-Sleep -Seconds 12
           $alive = -not $p.HasExited
-          Write-Host "--- gamelayers.log"
-          Get-Content "$env:LOCALAPPDATA\GameLayers\logs\gamelayers.log" -ErrorAction SilentlyContinue
+          Write-Host "--- lobbytapes.log"
+          Get-Content "$env:LOCALAPPDATA\LobbyTapes\logs\lobbytapes.log" -ErrorAction SilentlyContinue
           Write-Host "--- crash.log"
-          Get-Content "$env:LOCALAPPDATA\GameLayers\logs\crash.log" -ErrorAction SilentlyContinue
-          if (-not $alive) { throw "GameLayers.exe exited after start (exit code $($p.ExitCode), 0x{0:X8})" -f $p.ExitCode }
+          Get-Content "$env:LOCALAPPDATA\LobbyTapes\logs\crash.log" -ErrorAction SilentlyContinue
+          if (-not $alive) { throw "LobbyTapes.exe exited after start (exit code $($p.ExitCode), 0x{0:X8})" -f $p.ExitCode }
           # Quit the way the installer does: --quit asks the running copy to close itself.
-          $q = Start-Process ./client/GameLayers.exe -ArgumentList "--quit" -Wait -PassThru -NoNewWindow
+          $q = Start-Process ./client/LobbyTapes.exe -ArgumentList "--quit" -Wait -PassThru -NoNewWindow
           if (-not $p.WaitForExit(20000)) { Stop-Process -Id $p.Id -Force; throw "--quit didn't close the running copy" }
           Write-Host "--quit closed the running copy (exit $($q.ExitCode))"
 
@@ -177,37 +180,104 @@ jobs:
         shell: pwsh
         run: |
           $setup = Get-ChildItem setup/*.exe | Select-Object -First 1
-          $dir = "$env:LOCALAPPDATA\Programs\Game Layers"
-          $key = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\GameLayers"
+          $dir = "$env:LOCALAPPDATA\Programs\Lobby Tapes"
+          $key = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\LobbyTapes"
           $p = Start-Process $setup.FullName -ArgumentList "/S" -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "setup exited with $($p.ExitCode)" }
-          if (-not (Test-Path "$dir\GameLayers.exe")) { throw "GameLayers.exe not installed" }
-          if (-not (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Game Layers.lnk")) { throw "no Start menu shortcut" }
+          if (-not (Test-Path "$dir\LobbyTapes.exe")) { throw "LobbyTapes.exe not installed" }
+          if (-not (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Lobby Tapes.lnk")) { throw "no Start menu shortcut" }
           $reg = Get-ItemProperty $key
           Write-Host "Installed: $($reg.DisplayName) $($reg.DisplayVersion), $($reg.EstimatedSize) KB"
-          & "$dir\GameLayers.exe" --version | Out-Host
+          & "$dir\LobbyTapes.exe" --version | Out-Host
           # The installed copy starts and keeps running; installing again (an update) closes it first.
-          $app = Start-Process "$dir\GameLayers.exe" -PassThru
+          $app = Start-Process "$dir\LobbyTapes.exe" -PassThru
           Start-Sleep -Seconds 8
           if ($app.HasExited) { throw "installed copy exited after start ($($app.ExitCode))" }
           $p = Start-Process $setup.FullName -ArgumentList "/S" -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "update install exited with $($p.ExitCode)" }
           if (-not $app.HasExited) { Stop-Process -Id $app.Id -Force; throw "the update didn't close the running copy" }
           Write-Host "Update install closed the running copy and replaced it"
-          $u = Start-Process "$dir\Uninstall Game Layers.exe" -ArgumentList "/S" -Wait -PassThru
+          $u = Start-Process "$dir\Uninstall Lobby Tapes.exe" -ArgumentList "/S" -Wait -PassThru
           Start-Sleep -Seconds 3   # the uninstaller copies itself to TEMP and finishes from there
-          if (Test-Path "$dir\GameLayers.exe") { throw "uninstall left GameLayers.exe behind" }
+          if (Test-Path "$dir\LobbyTapes.exe") { throw "uninstall left LobbyTapes.exe behind" }
           if (Test-Path $key) { throw "uninstall left the Apps & features entry" }
           Write-Host "Uninstalled cleanly"
+
+      # Up to build 104 the app was called Game Layers. The real last one, for as long as GitHub keeps it (March 2027).
+      - uses: actions/download-artifact@v4
+        if: success() || failure()
+        continue-on-error: true
+        with:
+          name: GameLayers-Setup-0.1.0-build104
+          path: setup-old
+          run-id: 51160847538
+          github-token: ${{ github.token }}
+      - name: Update from Game Layers keeps settings, recordings and start with Windows
+        if: success() || failure()
+        shell: pwsh
+        run: |
+          $old = Get-ChildItem setup-old/*.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $old) { Write-Host "Build 104 is no longer there: skipped"; exit 0 }
+          $setup = Get-ChildItem setup/*.exe | Select-Object -First 1
+          $local = $env:LOCALAPPDATA; $videos = [Environment]::GetFolderPath("MyVideos")
+          $run = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"
+          $menu = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs"
+          Remove-Item "$local\LobbyTapes","$local\GameLayers","$videos\LobbyTapes","$videos\GameLayers" -Recurse -Force -ErrorAction SilentlyContinue
+
+          $p = Start-Process $old.FullName -ArgumentList "/S" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "build 104 setup exited with $($p.ExitCode)" }
+          New-Item "$local\GameLayers","$videos\GameLayers\recordings\2026-12-01_2010_lol" -ItemType Directory -Force | Out-Null
+          Set-Content "$local\GameLayers\config.json" '{"storage":{"cap_gb":77}}'
+          Set-Content "$videos\GameLayers\recordings\2026-12-01_2010_lol\recording.mp4" "a match"
+          Set-ItemProperty $run "Game Layers" "`"$local\Programs\Game Layers\GameLayers.exe`" --tray"
+          $app = Start-Process "$local\Programs\Game Layers\GameLayers.exe" -ArgumentList "--tray" -PassThru
+          Start-Sleep -Seconds 8
+          if ($app.HasExited) { throw "build 104 didn't keep running" }
+
+          $p = Start-Process $setup.FullName -ArgumentList "/S" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "setup exited with $($p.ExitCode)" }
+          if (-not $app.HasExited) { Stop-Process -Id $app.Id -Force; throw "the old copy is still running" }
+          if (Test-Path "$local\Programs\Game Layers") { throw "the old program folder is still there" }
+          if (Test-Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\GameLayers") { throw "the old Apps & features entry is still there" }
+          if (Test-Path "$menu\Game Layers.lnk") { throw "the old Start menu shortcut is still there" }
+          if (-not (Test-Path "$menu\Lobby Tapes.lnk")) { throw "no Start menu shortcut" }
+          $r = Get-ItemProperty $run
+          if ($r."Game Layers") { throw "the old start with Windows entry is still there" }
+          if ($r."Lobby Tapes" -notlike "*Lobby Tapes\LobbyTapes.exe*--tray") { throw "start with Windows was lost: $($r.'Lobby Tapes')" }
+
+          $exe = "$local\Programs\Lobby Tapes\LobbyTapes.exe"
+          $app = Start-Process $exe -ArgumentList "--tray" -PassThru
+          Start-Sleep -Seconds 8
+          if ($app.HasExited) { throw "Lobby Tapes exited after start ($($app.ExitCode))" }
+          Start-Process $exe -ArgumentList "--quit" -Wait
+          if ((Get-Content "$local\LobbyTapes\config.json" -Raw | ConvertFrom-Json).storage.cap_gb -ne 77) { throw "the settings didn't come along" }
+          if ((Get-Content "$videos\LobbyTapes\recordings\2026-12-01_2010_lol\recording.mp4") -ne "a match") { throw "the recordings didn't come along" }
+          if (Test-Path "$local\GameLayers") { throw "the old settings folder is still there" }
+          if (Test-Path "$videos\GameLayers") { throw "the old recordings folder is still there" }
+
+          # The same without the installer: the old copy (unzipped by hand) still runs when Lobby Tapes starts.
+          Start-Process $old.FullName -ArgumentList "/S" -Wait
+          $app = Start-Process "$local\Programs\Game Layers\GameLayers.exe" -ArgumentList "--tray" -PassThru
+          Start-Sleep -Seconds 6
+          Set-ItemProperty $run "Game Layers" "`"$local\Programs\Game Layers\GameLayers.exe`" --tray"
+          $new = Start-Process $exe -ArgumentList "--tray" -PassThru
+          Start-Sleep -Seconds 10
+          if (-not $app.HasExited) { throw "Lobby Tapes left the old copy running next to it" }
+          if ($new.HasExited) { throw "Lobby Tapes didn't keep running" }
+          if ((Get-ItemProperty $run)."Game Layers") { throw "the old start with Windows entry is still there" }
+          Start-Process $exe -ArgumentList "--quit" -Wait
+          Start-Process "$local\Programs\Game Layers\Uninstall Game Layers.exe" -ArgumentList "/S" -Wait
+          Start-Process "$local\Programs\Lobby Tapes\Uninstall Lobby Tapes.exe" -ArgumentList "/S" -Wait
+          Write-Host "Everything came along from Game Layers build 104"
 
       - name: Screenshots of the Library and Settings (sample matches)
         if: success() || failure()
         shell: pwsh
         run: |
-          if (-not (Test-Path ./client/GameLayers.exe)) { Write-Host "Client not built yet"; exit 0 }
+          if (-not (Test-Path ./client/LobbyTapes.exe)) { Write-Host "Client not built yet"; exit 0 }
           $env:PATH = "$env:SystemRoot\system32;$env:SystemRoot;$env:SystemRoot\System32\Wbem"
-          $p = Start-Process ./client/GameLayers.exe -ArgumentList "--screenshots","$env:RUNNER_TEMP\shots" -Wait -PassThru -NoNewWindow
-          Get-Content "$env:LOCALAPPDATA\GameLayers\logs\screenshots.log" -ErrorAction SilentlyContinue
+          $p = Start-Process ./client/LobbyTapes.exe -ArgumentList "--screenshots","$env:RUNNER_TEMP\shots" -Wait -PassThru -NoNewWindow
+          Get-Content "$env:LOCALAPPDATA\LobbyTapes\logs\screenshots.log" -ErrorAction SilentlyContinue
           Get-ChildItem "$env:RUNNER_TEMP\shots" -ErrorAction SilentlyContinue | Out-Host
           if ($p.ExitCode -ne 0) { throw "screenshots failed ($($p.ExitCode))" }
 
@@ -223,7 +293,7 @@ jobs:
         if: success() || failure()
         shell: pwsh
         run: |
-          if (-not (Test-Path ./client/GameLayers.exe)) { Write-Host "Client not built yet"; exit 0 }
+          if (-not (Test-Path ./client/LobbyTapes.exe)) { Write-Host "Client not built yet"; exit 0 }
           # The lines and passwords made here only open this throwaway server on localhost.
           $d = "$env:RUNNER_TEMP\gls2"
           ./server/gl_server.exe --data $d --init --host localhost --port 8443 | Out-Host
@@ -232,13 +302,13 @@ jobs:
           Start-Sleep -Seconds 3
           $env:PATH = "$env:SystemRoot\system32;$env:SystemRoot;$env:SystemRoot\System32\Wbem"
           # The owner and a friend, with one-line invites.
-          $p = Start-Process ./client/GameLayers.exe -ArgumentList "--server-test",$line -Wait -PassThru -NoNewWindow
-          Get-Content "$env:LOCALAPPDATA\GameLayers\logs\server-test.log" -ErrorAction SilentlyContinue
+          $p = Start-Process ./client/LobbyTapes.exe -ArgumentList "--server-test",$line -Wait -PassThru -NoNewWindow
+          Get-Content "$env:LOCALAPPDATA\LobbyTapes\logs\server-test.log" -ErrorAction SilentlyContinue
           # Someone let in with a setup file.
           $add = ./server/gl_server.exe --data $d --add-user cy --group "Test crew"
           $pw = ($add | Select-String 'Temporary password: (\S+)').Matches[0].Groups[1].Value
-          $f = Start-Process ./client/GameLayers.exe -ArgumentList "--server-test-file","$d\setup\cy.gl-cert",$pw -Wait -PassThru -NoNewWindow
-          Get-Content "$env:LOCALAPPDATA\GameLayers\logs\server-test.log" -ErrorAction SilentlyContinue
+          $f = Start-Process ./client/LobbyTapes.exe -ArgumentList "--server-test-file","$d\setup\cy.gl-cert",$pw -Wait -PassThru -NoNewWindow
+          Get-Content "$env:LOCALAPPDATA\LobbyTapes\logs\server-test.log" -ErrorAction SilentlyContinue
           Get-ChildItem "$d\logs" -Filter *.log | Get-Content -Tail 40 -ErrorAction SilentlyContinue
           Stop-Process -Id $srv.Id -ErrorAction SilentlyContinue
           if ($p.ExitCode -ne 0) { throw "server test failed with exit code $($p.ExitCode)" }
@@ -265,5 +335,5 @@ jobs:
           cat out/label.env >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
-          name: GameLayersServer-${{ steps.pkg.outputs.label }}-linux-x64
-          path: out/GameLayersServer-${{ steps.pkg.outputs.label }}-linux-x64/
+          name: LobbyTapesServer-${{ steps.pkg.outputs.label }}-linux-x64
+          path: out/LobbyTapesServer-${{ steps.pkg.outputs.label }}-linux-x64/

@@ -43,7 +43,7 @@ def splash(t,total=1.8,forest=True):    # -> premultiplied RGBA card
     e=(rrect(w,h,1,1,w-1,h-1,18*S)-rrect(w,h,1+S,1+S,w-1-S,h-1-S,17*S))[...,None]; o=o*(1-.10*e)+e*(.16 if forest else .08)
     k=eo(t/.6); sz=(96+16*k)*S; m=mark(w,h,w/2,104*S,sz,-8*(1-k),k)
     if forest: sh=cv2.GaussianBlur(m[...,3],(0,0),9*S)[...,None]; o=o*(1-.55*sh); gl=np.exp(-(((xx-w/2)**2+(yy-104*S)**2)/(2*(70*S)**2)))[...,None]*eo((t-.45)/.5)*.20; o=1-(1-o)*(1-gl*np.array([.45,.78,1.]))
-    o=on(o,m); ta=eo((t-.35)/.4); o=on(o,text(w,h,'Game Layers',w/2,191*S,28*.96,'SemiBold',TX,ta,True)); o=on(o,text(w,h,'Version 0.1.0 build 71',w/2,224*S,13*.96,'Regular',MU if not forest else hx(0xC9CDBE),ta,True))
+    o=on(o,m); ta=eo((t-.35)/.4); o=on(o,text(w,h,'Lobby Tapes',w/2,191*S,28*.96,'SemiBold',TX,ta,True)); o=on(o,text(w,h,'Version 0.1.0 build 71',w/2,224*S,13*.96,'Regular',MU if not forest else hx(0xC9CDBE),ta,True))
     p=np.clip(t/max(.1,total-.4),0,1); L=rrect(w,h,120*S,252*S,(120+200*p)*S+1,255*S,1.5*S)[...,None]; g=np.clip((xx-120*S)/(200*S),0,1)[...,None]
     c=(np.where(g<.5,CY+(VI-CY)*g*2,VI+(PK-VI)*(g*2-1)) if not forest else hx(0x5FA83A)*(1-g)+hx(0xFFD27A)*g); o=o*(1-L)+c*L
     if forest:      # one leaf drifts down, brushes the logo and settles on the loading line

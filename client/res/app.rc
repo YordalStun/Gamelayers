@@ -1,7 +1,7 @@
 #include <windows.h>
 #include "gl/build_info.h"
 
-1 ICON "gamelayers.ico"
+1 ICON "lobbytapes.ico"
 CREATEPROCESS_MANIFEST_RESOURCE_ID RT_MANIFEST "app.manifest"
 
 VS_VERSION_INFO VERSIONINFO
@@ -14,12 +14,12 @@ BEGIN
   BEGIN
     BLOCK "040904B0"
     BEGIN
-      VALUE "CompanyName", "Game Layers"
-      VALUE "FileDescription", "Game Layers recorder"
+      VALUE "CompanyName", "Lobby Tapes"
+      VALUE "FileDescription", "Lobby Tapes recorder"
       VALUE "FileVersion", GL_VERSION_FULL
-      VALUE "ProductName", "Game Layers"
+      VALUE "ProductName", "Lobby Tapes"
       VALUE "ProductVersion", GL_VERSION_FULL
-      VALUE "OriginalFilename", "GameLayers.exe"
+      VALUE "OriginalFilename", "LobbyTapes.exe"
     END
   END
   BLOCK "VarFileInfo"

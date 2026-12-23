@@ -118,9 +118,9 @@ void CrewHub::start(HINSTANCE inst) {
   WNDCLASSW wc{};
   wc.lpfnWndProc = proc;
   wc.hInstance = inst;
-  wc.lpszClassName = L"GameLayersCrewHub";
+  wc.lpszClassName = L"LobbyTapesCrewHub";
   RegisterClassW(&wc);
-  hwnd_ = CreateWindowExW(0, L"GameLayersCrewHub", L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, inst, nullptr);
+  hwnd_ = CreateWindowExW(0, L"LobbyTapesCrewHub", L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, inst, nullptr);
   th_ = std::thread([this] { guarded("downloads", [this] { downloader(); }); });
 }
 

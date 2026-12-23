@@ -40,7 +40,7 @@ std::string unb64(const std::string& in) {
 // The certificate password is kept encrypted to this Windows account (DPAPI).
 std::string protect(const std::string& s) {
   DATA_BLOB in{(DWORD)s.size(), (BYTE*)s.data()}, out{};
-  if (!CryptProtectData(&in, L"Game Layers", nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &out)) return {};
+  if (!CryptProtectData(&in, L"Lobby Tapes", nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &out)) return {};
   std::string r((char*)out.pbData, out.cbData);
   LocalFree(out.pbData);
   return b64(r);
@@ -221,7 +221,7 @@ bool import_setup_file(const std::wstring& path, std::string* err) {
   auto txt = read_file(path);
   auto j = parse_object(txt ? *txt : "");
   if (!txt || j.is_discarded() || j.value("type", "") != "gamelayers-setup") {
-    *err = "That isn't a Game Layers setup file.";
+    *err = "That isn't a Lobby Tapes setup file.";
     return false;
   }
   if (!parse_url(j.value("server_url", ""))) { *err = "The setup file has no server address."; return false; }
@@ -490,7 +490,7 @@ bool JoinDoor::knock(std::string* err) {
   if (!h.status) *err = "Can't reach " + inv_.address() + ": " + h.error + ". Is the server on, and is the address right?";
   else {
     const std::string ca = parse_object(h.body).value("ca_pem", "");
-    if (h.status != 200 || ca.empty()) *err = "There's something at " + inv_.address() + ", but it isn't a Game Layers server (or it's an old one).";
+    if (h.status != 200 || ca.empty()) *err = "There's something at " + inv_.address() + ", but it isn't a Lobby Tapes server (or it's an old one).";
     else if (authority_tag(sha256_hex(pem_to_der(ca))) != inv_.tag || !shown || !signed_by(shown, ca))
       *err = "The server at " + inv_.address() + " isn't the one this invite was made for. Ask for a fresh invite.";
     else { ca_pem_ = ca; ok = true; }

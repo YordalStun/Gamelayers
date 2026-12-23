@@ -24,7 +24,7 @@ void WelcomeWindow::create(HINSTANCE inst, const std::wstring& build) {
   WNDCLASSEXW wc{sizeof(wc)};
   wc.lpfnWndProc = proc;
   wc.hInstance = inst;
-  wc.lpszClassName = L"GameLayersWelcome";
+  wc.lpszClassName = L"LobbyTapesWelcome";
   wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
   wc.hIcon = make_app_icon(32);
   wc.hIconSm = make_app_icon(16);
@@ -33,13 +33,13 @@ void WelcomeWindow::create(HINSTANCE inst, const std::wstring& build) {
   const UINT dpi = GetDpiForSystem();
   const int w = MulDiv(860, dpi, 96), h = MulDiv(620, dpi, 96);
   const int x = (GetSystemMetrics(SM_CXSCREEN) - w) / 2, y = (GetSystemMetrics(SM_CYSCREEN) - h) / 2;
-  hwnd_ = CreateWindowExW(0, L"GameLayersWelcome", L"Welcome to Game Layers", WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
+  hwnd_ = CreateWindowExW(0, L"LobbyTapesWelcome", L"Welcome to Lobby Tapes", WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
                           x, y, w, h, nullptr, nullptr, inst, this);
 }
 
 void WelcomeWindow::show(const Config& cfg, int step) {
   cfg_ = cfg;
-  cfg_.start_with_windows = true;  // suggested: recording only works while Game Layers runs
+  cfg_.start_with_windows = true;  // suggested: recording only works while Lobby Tapes runs
   step_ = std::clamp(step, 0, kSteps - 1);
   finished_ = false;
   ShowWindow(hwnd_, SW_SHOW);
@@ -209,7 +209,7 @@ void WelcomeWindow::paint() {
 
   if (step_ == 0) {
     draw_mark(cv_.rt(), {px - 6, y - 4, px + 58, y + 60});
-    cv_.text(L"Welcome to Game Layers", {px + 72, y, px + cw, y + 40}, 28, kText, 1, DWRITE_FONT_WEIGHT_BOLD);
+    cv_.text(L"Welcome to Lobby Tapes", {px + 72, y, px + cw, y + 40}, 28, kText, 1, DWRITE_FONT_WEIGHT_BOLD);
     cv_.text(build_, {px + 74, y + 38, px + cw, y + 58}, 12.5f, kMuted);
     y += 92;
     feature(kCyan, L"Records League of Legends and Counter-Strike 2 by itself",

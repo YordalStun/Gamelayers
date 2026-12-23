@@ -151,13 +151,13 @@ void LibraryWindow::create(HINSTANCE inst, const std::wstring& root, const std::
   WNDCLASSEXW wc{sizeof(wc)};
   wc.lpfnWndProc = proc;
   wc.hInstance = inst;
-  wc.lpszClassName = L"GameLayersLibrary";
+  wc.lpszClassName = L"LobbyTapesLibrary";
   wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
   wc.hbrBackground = nullptr;
   wc.hIcon = make_app_icon(32);
   wc.hIconSm = make_app_icon(16);
   RegisterClassExW(&wc);
-  hwnd_ = CreateWindowExW(0, L"GameLayersLibrary", (L"Game Layers \u2014 " + build).c_str(),
+  hwnd_ = CreateWindowExW(0, L"LobbyTapesLibrary", (L"Lobby Tapes \u2014 " + build).c_str(),
                           WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT, 1280, 800, nullptr,
                           nullptr, inst, this);
 }
@@ -625,7 +625,7 @@ void LibraryWindow::play_from(int64_t ms) {
   const int want_audio = angle_id_.empty() ? audio_ : 0;  // a friend's copy has one track
   if (!player_.is_open() || player_.file() != file || player_.audio_track() != want_audio) {
     if (!player_.open(hwnd_, file, want_audio)) {
-      MessageBoxW(hwnd_, L"Windows couldn't open this video. Try \"Open in your player\".", L"Game Layers",
+      MessageBoxW(hwnd_, L"Windows couldn't open this video. Try \"Open in your player\".", L"Lobby Tapes",
                   MB_ICONWARNING);
       return;
     }
@@ -649,7 +649,7 @@ void LibraryWindow::delete_match() {
   if (!e) return;
   auto msg = std::format(L"Delete this {} match from {}?\n\nIt goes to the Recycle Bin ({}), so you can still get it back.",
                          w(e->s.game_name), when(e->s), gb(e->bytes));
-  if (MessageBoxW(hwnd_, msg.c_str(), L"Game Layers", MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) != IDYES) return;
+  if (MessageBoxW(hwnd_, msg.c_str(), L"Lobby Tapes", MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) != IDYES) return;
   player_.close();
   std::wstring from = e->folder;
   from.push_back(L'\0');  // double-null terminated
@@ -659,7 +659,7 @@ void LibraryWindow::delete_match() {
   op.pFrom = from.c_str();
   op.fFlags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT;
   if (SHFileOperationW(&op) != 0 || op.fAnyOperationsAborted) {
-    MessageBoxW(hwnd_, L"Couldn't move it to the Recycle Bin. Is the video open in another program?", L"Game Layers",
+    MessageBoxW(hwnd_, L"Couldn't move it to the Recycle Bin. Is the video open in another program?", L"Lobby Tapes",
                 MB_ICONWARNING);
     return;
   }
@@ -1066,7 +1066,7 @@ void LibraryWindow::paint_header() {
   cv_.fill({0, 0, W, kHead}, kNight);
   cv_.line({0, kHead - 0.5f}, {W, kHead - 0.5f}, 0xFFFFFF, 0.07f);
   draw_mark(cv_.rt(), {kPad - 6, 12, kPad + 46, 64});
-  cv_.text(L"Game Layers", {kPad + 56, 14, kPad + 400, 42}, 21, kText, 1, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+  cv_.text(L"Lobby Tapes", {kPad + 56, 14, kPad + 400, 42}, 21, kText, 1, DWRITE_FONT_WEIGHT_SEMI_BOLD);
   cv_.text(build_, {kPad + 56, 40, kPad + 400, 60}, 12.5f, kMuted);
 
   // Buttons on the right: Settings, Crew, Recordings folder.
@@ -1114,7 +1114,7 @@ void LibraryWindow::paint_home() {
     draw_mark(cv_.rt(), {W / 2 - 40, y + 40, W / 2 + 40, y + 120}, 0.9f);
     cv_.text(L"No recordings yet", {kPad, y + 138, W - kPad, y + 170}, 20, kText, 1, DWRITE_FONT_WEIGHT_SEMI_BOLD,
              DWRITE_TEXT_ALIGNMENT_CENTER);
-    cv_.para(L"Start a League of Legends match and Game Layers records it by itself.\nPress Ctrl+Alt+M during a game "
+    cv_.para(L"Start a League of Legends match and Lobby Tapes records it by itself.\nPress Ctrl+Alt+M during a game "
              L"to mark a moment. Your matches show up here when the game closes.",
              {W / 2 - 330, y + 178, W / 2 + 330, y + 260}, 14.5f, kMuted, 1, DWRITE_TEXT_ALIGNMENT_CENTER);
     content_h_ = 0;

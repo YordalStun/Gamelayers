@@ -24,7 +24,7 @@ bool is_never_a_game(std::string_view exe_in) {
       "steam.exe", "steamwebhelper.exe", "epicgameslauncher.exe", "eadesktop.exe", "origin.exe", "battle.net.exe",
       "upc.exe", "ubisoftconnect.exe", "galaxyclient.exe", "riotclientservices.exe", "riotclientux.exe",
       "leagueclientux.exe", "leagueclient.exe", "xboxpcapp.exe", "gamebar.exe", "nvidia overlay.exe", "nvcontainer.exe",
-      "amdrsserv.exe", "radeonsoftware.exe", "gamelayers.exe",
+      "amdrsserv.exe", "radeonsoftware.exe", "lobbytapes.exe", "gamelayers.exe",
       // work apps that present full-screen
       "powerpnt.exe", "winword.exe", "excel.exe", "outlook.exe", "onenote.exe", "acrord32.exe", "acrobat.exe",
       "code.exe", "devenv.exe", "windowsterminal.exe", "cmd.exe", "powershell.exe", "pwsh.exe", "notepad.exe",

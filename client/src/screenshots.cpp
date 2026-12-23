@@ -217,7 +217,7 @@ void make_demo(const fs::path& root) {
 int run_screenshots(HINSTANCE inst, const fs::path& out) {
   std::error_code ec;
   fs::create_directories(out, ec);
-  const fs::path root = fs::temp_directory_path() / L"GameLayersDemo";
+  const fs::path root = fs::temp_directory_path() / L"LobbyTapesDemo";
   make_demo(root);
   const std::wstring build = widen(version_full());
   int saved = 0;

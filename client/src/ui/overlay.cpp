@@ -40,7 +40,7 @@ void paint_splash(HWND h, SplashState* s) {
     draw_mark(rt, {cx - size / 2, cy - size / 2, cx + size / 2, cy + size / 2}, k);
     rt->SetTransform(D2D1::Matrix3x2F::Identity());
     const float ta = ease_out((t - 0.35f) / 0.4f);
-    draw_text(rt, L"Game Layers", {0, 172, (float)kSplashW, 210}, 28, kText, DWRITE_FONT_WEIGHT_SEMI_BOLD,
+    draw_text(rt, L"Lobby Tapes", {0, 172, (float)kSplashW, 210}, 28, kText, DWRITE_FONT_WEIGHT_SEMI_BOLD,
               DWRITE_TEXT_ALIGNMENT_CENTER, ta);
     draw_text(rt, s->build, {0, 212, (float)kSplashW, 236}, 13, kMuted, DWRITE_FONT_WEIGHT_NORMAL,
               DWRITE_TEXT_ALIGNMENT_CENTER, ta);
@@ -118,7 +118,7 @@ void show_splash(HINSTANCE inst, const std::wstring& build_text, int duration_ms
     WNDCLASSW wc{};
     wc.lpfnWndProc = splash_proc;
     wc.hInstance = inst;
-    wc.lpszClassName = L"GameLayersSplash";
+    wc.lpszClassName = L"LobbyTapesSplash";
     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
     RegisterClassW(&wc);
     reg = true;
@@ -128,7 +128,7 @@ void show_splash(HINSTANCE inst, const std::wstring& build_text, int duration_ms
   SystemParametersInfoW(SPI_GETWORKAREA, 0, &wa, 0);
   s->x = wa.left + (wa.right - wa.left - kSplashW) / 2;
   s->y = wa.top + (wa.bottom - wa.top - kSplashH) / 2;
-  HWND h = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST, L"GameLayersSplash", L"Game Layers", WS_POPUP,
+  HWND h = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST, L"LobbyTapesSplash", L"Lobby Tapes", WS_POPUP,
                            s->x, s->y, kSplashW, kSplashH, nullptr, nullptr, inst, nullptr);
   if (!h) { delete s; return; }
   SetWindowLongPtrW(h, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(s));
@@ -145,10 +145,10 @@ void Badge::init(HINSTANCE inst) {
   WNDCLASSW wc{};
   wc.lpfnWndProc = proc;
   wc.hInstance = inst;
-  wc.lpszClassName = L"GameLayersBadge";
+  wc.lpszClassName = L"LobbyTapesBadge";
   RegisterClassW(&wc);
   hwnd_ = CreateWindowExW(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE,
-                          L"GameLayersBadge", L"", WS_POPUP, 0, 0, 10, 10, nullptr, nullptr, inst, nullptr);
+                          L"LobbyTapesBadge", L"", WS_POPUP, 0, 0, 10, 10, nullptr, nullptr, inst, nullptr);
   SetWindowLongPtrW(hwnd_, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
 }
 

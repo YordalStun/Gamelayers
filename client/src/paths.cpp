@@ -12,10 +12,13 @@ static fs::path known(REFKNOWNFOLDERID id) {
   return out;
 }
 
+// Both folders are decided once per run (see take_over_folder), so nothing moves while the app is open.
 fs::path app_data() {
-  fs::path p = known(FOLDERID_LocalAppData);
-  if (p.empty()) p = fs::temp_directory_path();
-  p /= L"GameLayers";
+  static const fs::path p = [] {
+    fs::path base = known(FOLDERID_LocalAppData);
+    if (base.empty()) base = fs::temp_directory_path();
+    return take_over_folder(base / L"GameLayers", base / L"LobbyTapes", L"config.json");
+  }();
   std::error_code ec;
   fs::create_directories(p, ec);
   return p;
@@ -34,9 +37,16 @@ fs::path recordings(const Config& c) {
   fs::path p;
   if (!c.recordings_dir.empty()) p = widen(c.recordings_dir);
   else {
-    p = known(FOLDERID_Videos);
-    if (p.empty()) p = known(FOLDERID_Profile) / L"Videos";
-    p = p / L"GameLayers" / L"recordings";
+    static const fs::path standard = [] {
+      fs::path v = known(FOLDERID_Videos);
+      if (v.empty()) v = known(FOLDERID_Profile) / L"Videos";
+      const fs::path was = v / L"GameLayers" / L"recordings";
+      const fs::path use = take_over_folder(was, v / L"LobbyTapes" / L"recordings");
+      std::error_code ec;
+      fs::remove(was.parent_path(), ec);  // only if nothing else is in it
+      return use;
+    }();
+    p = standard;
   }
   std::error_code ec;
   fs::create_directories(p, ec);

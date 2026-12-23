@@ -7,7 +7,7 @@
 
 namespace gl::ui {
 
-// First run: what Game Layers does, the few choices that matter, and the
+// First run: what Lobby Tapes does, the few choices that matter, and the
 // Crew Clips server. Three steps; closing the window counts as "skip".
 class WelcomeWindow {
  public:

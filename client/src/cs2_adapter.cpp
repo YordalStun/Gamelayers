@@ -53,6 +53,12 @@ Cs2Install install_cs2_config() {
     out.cfg_file = file.wstring();
     const auto old = read_file(file);
     out.token = old ? cs2::token_in_config(*old) : std::string();
+    // Under the app's old name: keep its token and take it away, or CS2 would send everything twice.
+    const fs::path before = cfg_dir / widen(cs2::kOldCfgName);
+    if (const auto was = read_file(before)) {
+      if (out.token.empty()) out.token = cs2::token_in_config(*was);
+      fs::remove(before, ec);
+    }
     if (out.token.empty()) out.token = random_hex(16);
     const std::string text = cs2::gsi_config(cs2::kPort, out.token);
     if (old && *old == text) return out;  // already there and up to date
@@ -222,7 +228,7 @@ std::unique_ptr<GameAdapter> make_adapter(const std::string& id) {
 std::wstring prepare_packs() {
   auto r = install_cs2_config();
   if (r.written && FindWindowW(nullptr, L"Counter-Strike 2"))
-    return L"Restart Counter-Strike 2 once so it starts sending kills and rounds to Game Layers.";
+    return L"Restart Counter-Strike 2 once so it starts sending kills and rounds to Lobby Tapes.";
   return {};
 }
 

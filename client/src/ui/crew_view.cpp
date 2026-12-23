@@ -80,10 +80,10 @@ void CrewView::create(HINSTANCE inst, HWND parent, CrewHub* hub) {
   WNDCLASSEXW wc{sizeof(wc)};
   wc.lpfnWndProc = proc;
   wc.hInstance = inst;
-  wc.lpszClassName = L"GameLayersCrew";
+  wc.lpszClassName = L"LobbyTapesCrew";
   wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
   RegisterClassExW(&wc);
-  hwnd_ = CreateWindowExW(WS_EX_CONTROLPARENT, L"GameLayersCrew", L"Crew", WS_CHILD | WS_CLIPSIBLINGS | WS_CLIPCHILDREN, 0, 0, 100, 100, parent, nullptr, inst, this);
+  hwnd_ = CreateWindowExW(WS_EX_CONTROLPARENT, L"LobbyTapesCrew", L"Crew", WS_CHILD | WS_CLIPSIBLINGS | WS_CLIPCHILDREN, 0, 0, 100, 100, parent, nullptr, inst, this);
   hub_->on_data([this] { data_changed(); });
 }
 
@@ -385,7 +385,7 @@ void CrewView::copy(const std::wstring& t, const std::wstring& said) {
 }
 
 bool CrewView::sure(const std::wstring& q, bool danger) {
-  return MessageBoxW(hwnd_, q.c_str(), L"Game Layers", MB_YESNO | (danger ? MB_ICONWARNING : MB_ICONQUESTION) | MB_DEFBUTTON2) == IDYES;
+  return MessageBoxW(hwnd_, q.c_str(), L"Lobby Tapes", MB_YESNO | (danger ? MB_ICONWARNING : MB_ICONQUESTION) | MB_DEFBUTTON2) == IDYES;
 }
 
 // ---------------------------------------------------------------- pieces

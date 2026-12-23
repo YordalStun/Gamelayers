@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Packages build output into zips named with the shared build number, e.g.
-#   GameLayers-0.1.0-build57-win64.zip
-#   GameLayersServer-0.1.0-build57-win64.zip
-#   GameLayersServer-0.1.0-build57-linux-x64.tar.gz
+#   LobbyTapes-0.1.0-build57-win64.zip
+#   LobbyTapesServer-0.1.0-build57-win64.zip
+#   LobbyTapesServer-0.1.0-build57-linux-x64.tar.gz
 # Usage: tools/package.sh <build-dir> <out-dir> <win64|linux-x64>
 set -euo pipefail
 BUILD="$1"; OUT="$2"; PLATFORM="$3"
@@ -37,15 +37,15 @@ check_deps() {
 }
 
 if [ "$PLATFORM" = "win64" ]; then
-  if [ -f "$BUILD/client/GameLayers.exe" ]; then
-    D="$OUT/GameLayers-$LABEL-win64"; rm -rf "$D"; mkdir -p "$D/licenses"
-    cp "$BUILD/client/GameLayers.exe" "$D/"
+  if [ -f "$BUILD/client/LobbyTapes.exe" ]; then
+    D="$OUT/LobbyTapes-$LABEL-win64"; rm -rf "$D"; mkdir -p "$D/licenses"
+    cp "$BUILD/client/LobbyTapes.exe" "$D/"
     cp "$ROOT"/third_party/ffmpeg-win64/bin/*.dll "$D/"
     rm -f "$D"/avfilter-*.dll  # only ffmpeg.exe, on the server, uses it
     cp "$ROOT"/third_party/ffmpeg-win64/LICENSE-*.txt "$D/licenses/"
     echo "$STAMP" > "$D/BUILD.txt"
     check_deps "$D"
-    (cd "$OUT" && zip -qr "GameLayers-$LABEL-win64.zip" "GameLayers-$LABEL-win64")
+    (cd "$OUT" && zip -qr "LobbyTapes-$LABEL-win64.zip" "LobbyTapes-$LABEL-win64")
     # Installer (per-user, no admin) when NSIS is available.
     if command -v makensis >/dev/null; then
       L="$(cd "$OUT" && pwd)/nsis-lists"; rm -rf "$L"; mkdir -p "$L"
@@ -59,14 +59,14 @@ if [ "$PLATFORM" = "win64" ]; then
         echo "Delete \"\$INSTDIR\\$win\"" >> "$L/unfiles.nsh"
       done
       echo "SetOutPath \"\$INSTDIR\"" >> "$L/files.nsh"
-      makensis -V2 -DLIST="$L" -DVER="$VER" -DNUM="$NUM" -DOUT="$(cd "$OUT" && pwd)/GameLayers-Setup-$LABEL.exe" \
-        "$ROOT/installer/gamelayers.nsi"
-      echo "Installer: GameLayers-Setup-$LABEL.exe"
+      makensis -V2 -DLIST="$L" -DVER="$VER" -DNUM="$NUM" -DOUT="$(cd "$OUT" && pwd)/LobbyTapes-Setup-$LABEL.exe" \
+        "$ROOT/installer/lobbytapes.nsi"
+      echo "Installer: LobbyTapes-Setup-$LABEL.exe"
     else
       echo "makensis not found: no installer this time"
     fi
   fi
-  D="$OUT/GameLayersServer-$LABEL-win64"; rm -rf "$D"; mkdir -p "$D/licenses"
+  D="$OUT/LobbyTapesServer-$LABEL-win64"; rm -rf "$D"; mkdir -p "$D/licenses"
   cp "$BUILD/server/gl_server.exe" "$D/"
   cp "$ROOT/third_party/openssl-win64/LICENSE-OpenSSL.txt" "$D/licenses/"
   # ffmpeg makes shared videos smaller in the quiet hours. On Linux it's a system package.
@@ -75,13 +75,13 @@ if [ "$PLATFORM" = "win64" ]; then
   cp "$ROOT/docs/SERVER.md" "$D/README.md" 2>/dev/null || true
   echo "$STAMP" > "$D/BUILD.txt"
   check_deps "$D"
-  (cd "$OUT" && zip -qr "GameLayersServer-$LABEL-win64.zip" "GameLayersServer-$LABEL-win64")
+  (cd "$OUT" && zip -qr "LobbyTapesServer-$LABEL-win64.zip" "LobbyTapesServer-$LABEL-win64")
   mkdir -p "$OUT/tests" && cp "$BUILD/tests/gl_tests.exe" "$OUT/tests/"
 else
-  D="$OUT/GameLayersServer-$LABEL-$PLATFORM"; rm -rf "$D"; mkdir -p "$D"
+  D="$OUT/LobbyTapesServer-$LABEL-$PLATFORM"; rm -rf "$D"; mkdir -p "$D"
   cp "$BUILD/server/gl_server" "$D/"
   cp "$ROOT/docs/SERVER.md" "$D/README.md" 2>/dev/null || true
   echo "$STAMP" > "$D/BUILD.txt"
-  (cd "$OUT" && tar czf "GameLayersServer-$LABEL-$PLATFORM.tar.gz" "GameLayersServer-$LABEL-$PLATFORM")
+  (cd "$OUT" && tar czf "LobbyTapesServer-$LABEL-$PLATFORM.tar.gz" "LobbyTapesServer-$LABEL-$PLATFORM")
 fi
 echo "Packaged $LABEL ($PLATFORM) into $OUT"

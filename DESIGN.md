@@ -1,4 +1,4 @@
-# Game Layers: Design
+# Lobby Tapes: Design
 
 This document turns the features in `TODO.md` into a technical design. It is written so an AI or developer can start building from it. Items marked **Open** still need an answer.
 
@@ -336,7 +336,7 @@ Peer-to-peer video was dropped: friends are often mid-game, and sending a 20 GB 
 
 ```
 +--------------------------------------------------------------+
-| Game Layers                                    [ _ ] [ X ]   |
+| Lobby Tapes                                    [ _ ] [ X ]   |
 +------------+-------------------------------------------------+
 | Library    |  Session: League of Legends  12 Dec 21:14       |
 |  * Today   |  +-------------------------------------------+  |
@@ -380,7 +380,7 @@ Peer-to-peer video was dropped: friends are often mid-game, and sending a 20 GB 
 ## 8. Data layout on disk
 
 ```
-%USERPROFILE%\Videos\GameLayers\
+%USERPROFILE%\Videos\LobbyTapes\
   recordings\
     2026-12-20_2114_lol\
       recording.mp4        # recording.mkv while recording, or if the remux failed

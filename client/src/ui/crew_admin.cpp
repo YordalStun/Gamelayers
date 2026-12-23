@@ -234,7 +234,7 @@ void CrewView::paint_people() {
         if (const int i = menu(items); i >= 0) tell(at + "/cap", {{"weekly_cap_gb", sizes[i]}}, name + L" can share " + gb_text(sizes[i]) + L" a week");
       } else if (what == "pc") {
         tell(at + "/new-pc", json::object(), L"", [this, name](const json& b) {
-          show_secret(L"A new PC for " + name, L"They paste this line in Game Layers \u203a Crew on that PC and type their password. It works once, for 24 hours. Send it only to them.", wstr(b, "line"));
+          show_secret(L"A new PC for " + name, L"They paste this line in Lobby Tapes \u203a Crew on that PC and type their password. It works once, for 24 hours. Send it only to them.", wstr(b, "line"));
         });
       } else if (what == "password") {
         if (!sure(L"Give " + name + L" a one-time password?\n\nTheir old password stops working and they\u2019re signed out everywhere. They choose a new one when they sign in.")) return;

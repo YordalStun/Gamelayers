@@ -13,7 +13,8 @@ namespace gl::cs2 {
 // game state as JSON to the address in that file whenever it changes. Ours
 // points at a small listener on this PC (127.0.0.1 only).
 constexpr int kPort = 29170;
-constexpr const char* kCfgName = "gamestate_integration_gamelayers.cfg";
+constexpr const char* kCfgName = "gamestate_integration_lobbytapes.cfg";
+constexpr const char* kOldCfgName = "gamestate_integration_gamelayers.cfg";  // up to build 104
 constexpr const char* kGameProcess = "cs2.exe";
 
 // The cfg file's text. `token` comes back in every POST, so we only accept ours.

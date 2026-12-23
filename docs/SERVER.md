@@ -1,4 +1,4 @@
-# Game Layers server (self-hosted)
+# Lobby Tapes server (self-hosted)
 
 One program, `gl_server` (`gl_server.exe` on Windows). It keeps your crew's shared videos and
 tells everyone who's online. It runs the same on Windows and Linux, on a PC that stays on or on a
@@ -6,7 +6,7 @@ small rented server.
 
 ## Start it
 
-**Windows:** unpack `GameLayersServer-…-win64.zip` into a folder that can stay there, and start
+**Windows:** unpack `LobbyTapesServer-…-win64.zip` into a folder that can stay there, and start
 `gl_server.exe`. If Windows asks about the firewall, allow it.
 
 **Linux:** unpack the `.tar.gz`, install ffmpeg (`sudo apt install ffmpeg`), and run `./gl_server`.
@@ -14,10 +14,10 @@ small rented server.
 The first start sets everything up by itself and shows **one line**, like
 
 ```
-friends.example.net/S-K7QF-9TMB-X4…/ABCDEFGH…
+203.0.113.7/K7QF-9TMB-X4/ABCDEFGHJKLMNPQRSTUV
 ```
 
-In Game Layers on your PC, open **Crew**, paste the line under **Self-hosted**, and choose your name,
+In Lobby Tapes on your PC, open **Crew**, paste the line under **Self-hosted**, and choose your name,
 a user name, a password and the name of your crew. That makes you the owner. The line works once,
 so nobody else can use it afterwards. Need it again before you've used it? `gl_server --setup-code`.
 
@@ -61,7 +61,7 @@ needs ffmpeg: the Windows package has it, on Linux it comes from your system.
 
 ```
 [Unit]
-Description=Game Layers server
+Description=Lobby Tapes server
 After=network-online.target
 
 [Service]
@@ -88,7 +88,7 @@ says so when they differ.
 
 ## Backups and moving
 
-Everything is in the data folder (`%ProgramData%\GameLayersServer` on Windows, `./gl-data` on Linux, or
+Everything is in the data folder (`%ProgramData%\LobbyTapesServer` on Windows, `./gl-data` on Linux, or
 what you give with `--data DIR`). Copy that folder while the server is stopped. It holds the server's
 private keys, so keep the copy to yourself. If the address changes when you move, set the new one under
 **Speed & address** and send your friends a new-PC line, or keep a name that follows the server.

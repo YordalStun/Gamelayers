@@ -72,7 +72,7 @@ void CrewView::paint_connect() {
   cv_.text(L"Nobody in your crew has a server yet?", {x_, y_, x_ + w_, y_ + 24}, 15, kText, 1, DWRITE_FONT_WEIGHT_SEMI_BOLD);
   y_ += 30;
   const wchar_t* steps[] = {
-      L"Put Game Layers Server on a PC that stays on, or on a small rented one, and start gl_server.",
+      L"Put Lobby Tapes Server on a PC that stays on, or on a small rented one, and start gl_server.",
       L"It shows one line. Copy it and paste it above: that makes you the owner of the crew.",
       L"Send your friends the invite from your Crew page. They paste it here too."};
   for (int i = 0; i < 3; ++i) {
