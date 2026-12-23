@@ -314,7 +314,9 @@ Today's three welcome pages are thrown out. The new setup starts from a blank pa
   3. **What we suggest:** recording quality, format for old matches, look, and how the drive did. One button takes it all; "Change something" opens the choices.
   4. **Folders:** main recordings first, then the archive. The archive starts on the drive with the most room.
   5. **Space:** how much each folder may use, shown in GB and in hours of matches.
-  6. **You're all set,** in the glade.
+  6. **Start with your PC?** Starts quietly in the tray when Windows starts. Yes or no.
+  7. **Want to join a crew?** A cosy hut stands in the glade, its windows glowing. No goes to the main screen. Yes: the door opens and the camera walks in, to a fire.
+  8. **In the hut:** everything needed to join the crew, then the main screen. What the app and server still need: `docs/CREW_JOIN.md`.
 - [ ] **Custom route:** the user makes each choice, theme included. Not designed yet.
 - Low performance mode and "animations off" fade between screens instead of walking.
 
