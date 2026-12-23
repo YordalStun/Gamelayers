@@ -1,5 +1,6 @@
 # comp4.py: puts the 4K film together: real frames (w/), stops with their really moving leaves (p/, l<k>/), sunbeams, fire, screens, mouse.
 #   comp4.py run <part> <parts> [lo hi]   |  comp4.py at <frame> ...  (small pictures for checks)      frames from 3000 on: the "Not now" ending
+import fcntl as _f,os as _o; _lk=open(_o.path.dirname(_o.path.abspath(__file__))+'/comp.lock','w'); _f.flock(_lk,_f.LOCK_EX)      # one at a time: two next to a render need more memory than there is
 import os,sys; os.environ.setdefault('NUMBA_NUM_THREADS','2'); F0=os.path.dirname(os.path.abspath(__file__))+'/'; sys.path[:0]=[F0]; import tl; sys.path.insert(0,F0+'../hut'); os.chdir(F0+'../setup'); import hc,numpy as np,cv2,math,json,time,OpenEXR,fx,cam; from hc import S; cv2.setNumThreads(2)
 W=int(os.environ.get('OW','3840')); Q=W/1280; H=int(768*Q); P=fx.P; FPS=30; OFF=tl.OFF; LENS_=cam.LENS*16/9/(1280/768); yy,xx=np.mgrid[0:H,0:W].astype(np.float32); xx=(xx+.5)/Q-.5; yy=(yy+.5)/Q-.5
 def rd(f):      # colour (and how solid), distance

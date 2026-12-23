@@ -59,7 +59,7 @@ def put(img,k,t,gain,AL,d):      # one layer, hidden by whatever tree or leaf is
     if not J: return
     E=np.array([j[3] for j in J]).reshape(-1,2); x0,y0=np.maximum(np.floor(E.min(0)).astype(int)-3,0); x1,y1=np.minimum(np.ceil(E.max(0)).astype(int)+3,(W,H))
     if x1<=x0 or y1<=y0: return
-    R=(slice(y0,y1),slice(x0,x1)); A=np.zeros((y1-y0,x1-x0,4),np.float32); w=max(6.,float(np.mean([abs(j[3][1][0]-j[3][0][0]) for j in J]))); lock=float(S((t-LAY['b']['t1']+.12)/.3)); zg,zl=Dg[R]/VL[R],d[R]/VL[R]; al=AL[R]
+    R=(slice(y0,y1),slice(x0,x1)); A=np.zeros((y1-y0,x1-x0,4),np.float32); w=max(6.,float(np.mean([abs(j[3][1][0]-j[3][0][0]) for j in J]))); lock=float(S((t-LAY['b']['t1']+.12)/.3))*(1-float(S((t-8.06)/.22))); zg,zl=Dg[R]/VL[R],d[R]/VL[R]; al=AL[R]
     def fit(q): s=[a for a in SPR[q] if a.shape[0]>=1.4*w] or [SPR[q][0]]; s=s[-1]; sm=max(0.,s.shape[0]/w/2.2-.5); return cv2.GaussianBlur(s,(0,0),sm) if sm>.3 else s
     src=fit(k); rim=fit('r') if k=='b' else None; z=src.shape[0]
     for x,zz,on,pt in J:
