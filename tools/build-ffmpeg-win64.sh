@@ -4,6 +4,8 @@
 # HEVC, AV1), Windows Media Foundation encoders (software fallback), AV1 and
 # H.266 on the processor for shrinking old matches (SVT-AV1 and VVenC, both BSD),
 # H.264/HEVC decode for verification, D3D11 hardware frames.
+# ffmpeg.exe, ffprobe.exe and the filter library are for the server package only:
+# the server runs them to shrink shared games in its quiet hours.
 # Output: third_party/ffmpeg-win64/{include,lib,bin}
 set -euo pipefail
 
@@ -18,8 +20,8 @@ JOBS="${JOBS:-$(nproc)}"
 CROSS="${CROSS:-x86_64-w64-mingw32}"
 
 # Bump when the configure flags change, so cached builds are redone.
-RECIPE=5  # 3: Windows threads, winpthread linked in. 4: D3D11 hardware decoding (overnight compression)
-          # 5: SVT-AV1 and VVenC encoders, H.266 decoding
+RECIPE=6  # 3: Windows threads, winpthread linked in. 4: D3D11 hardware decoding (overnight compression)
+          # 5: SVT-AV1 and VVenC encoders, H.266 decoding. 6: ffmpeg.exe and ffprobe.exe for the server
 STAMP="$OUT/.stamp-$FFMPEG_VERSION-r$RECIPE"
 if [ -f "$STAMP" ]; then
   echo "FFmpeg $FFMPEG_VERSION already built in $OUT"; exit 0
@@ -71,19 +73,20 @@ PKG_CONFIG_PATH="$NVPREFIX/lib/pkgconfig:$CODECS/lib/pkgconfig" ./configure \
   --pkg-config=pkg-config --pkg-config-flags=--static \
   --enable-shared --disable-static \
   --disable-programs --disable-doc --disable-debug \
-  --disable-autodetect --disable-network --disable-avdevice --disable-avfilter \
+  --disable-autodetect --disable-network --disable-avdevice \
   --disable-everything --disable-x86asm \
+  --enable-ffmpeg --enable-ffprobe --enable-filter=scale,fps \
   --enable-w32threads --disable-pthreads \
   --enable-ffnvcodec --enable-nvenc --enable-libsvtav1 --enable-libvvenc \
   --enable-d3d11va --enable-mediafoundation \
-  --enable-encoder=h264_nvenc,hevc_nvenc,av1_nvenc,h264_mf,hevc_mf,libsvtav1,libvvenc,aac \
-  --enable-decoder=h264,hevc,vvc,aac \
+  --enable-encoder=h264_nvenc,hevc_nvenc,av1_nvenc,h264_mf,hevc_mf,libsvtav1,libvvenc,aac,wrapped_avframe \
+  --enable-decoder=h264,hevc,vvc,aac,rawvideo \
   --enable-hwaccel=h264_d3d11va,hevc_d3d11va,h264_d3d11va2,hevc_d3d11va2 \
-  --enable-muxer=matroska,mp4,mov \
-  --enable-demuxer=matroska,mov \
+  --enable-muxer=matroska,mp4,mov,null,streamhash \
+  --enable-demuxer=matroska,mov,rawvideo \
   --enable-parser=h264,hevc,vvc,av1,aac \
   --enable-bsf=h264_mp4toannexb,hevc_mp4toannexb,vvc_mp4toannexb,aac_adtstoasc,extract_extradata,av1_frame_split \
-  --enable-protocol=file \
+  --enable-protocol=file,pipe \
   --enable-swscale --enable-swresample \
   --extra-cflags="-O2" --extra-ldflags="-static-libgcc" --extra-libs="-Wl,-Bstatic -lstdc++ -lwinpthread -Wl,-Bdynamic" >"$WORK/configure.log" 2>&1 || { tail -40 "$WORK/configure.log"; exit 1; }
 

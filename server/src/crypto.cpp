@@ -5,7 +5,6 @@
 #include <memory>
 #include <openssl/bio.h>
 #include <openssl/evp.h>
-#include <openssl/hmac.h>
 #include <openssl/pem.h>
 #include <openssl/pkcs12.h>
 #include <openssl/rand.h>
@@ -126,31 +125,6 @@ std::optional<std::string> unbase64(const std::string& text) {
   out.resize(static_cast<size_t>(n) - pad);
   return out;
 }
-static const char* kB32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
-std::string base32(const std::string& bin) {
-  std::string out;
-  int buf = 0, bits = 0;
-  for (unsigned char c : bin) {
-    buf = (buf << 8) | c; bits += 8;
-    while (bits >= 5) { out += kB32[(buf >> (bits - 5)) & 31]; bits -= 5; }
-  }
-  if (bits > 0) out += kB32[(buf << (5 - bits)) & 31];
-  return out;
-}
-std::optional<std::string> unbase32(const std::string& text) {
-  std::string out;
-  int buf = 0, bits = 0;
-  for (char c : text) {
-    if (c == '=' || c == ' ' || c == '-') continue;
-    if (c >= 'a' && c <= 'z') c = static_cast<char>(c - 32);
-    const char* p = std::strchr(kB32, c);
-    if (!p || !c) return std::nullopt;
-    buf = (buf << 5) | static_cast<int>(p - kB32); bits += 5;
-    if (bits >= 8) { out += static_cast<char>((buf >> (bits - 8)) & 0xff); bits -= 8; }
-  }
-  return out;
-}
-
 std::string hash_password(const std::string& pw, int iterations) {
   std::string salt = random_bytes(16);
   unsigned char out[32];
@@ -172,30 +146,6 @@ bool verify_password(const std::string& pw, const std::string& stored) {
   PKCS5_PBKDF2_HMAC(pw.data(), static_cast<int>(pw.size()), reinterpret_cast<const unsigned char*>(s.data()),
                     static_cast<int>(s.size()), iter, EVP_sha256(), 32, out);
   return expected.size() == 32 && CRYPTO_memcmp(out, expected.data(), 32) == 0;
-}
-
-std::string totp(const std::string& secret, int64_t t) {
-  uint64_t counter = static_cast<uint64_t>(t / 30);
-  unsigned char msg[8];
-  for (int i = 7; i >= 0; --i) { msg[i] = counter & 0xff; counter >>= 8; }
-  unsigned char md[EVP_MAX_MD_SIZE];
-  unsigned int len = 0;
-  HMAC(EVP_sha1(), secret.data(), static_cast<int>(secret.size()), msg, 8, md, &len);
-  int off = md[len - 1] & 0x0f;
-  uint32_t bin = ((md[off] & 0x7f) << 24) | (md[off + 1] << 16) | (md[off + 2] << 8) | md[off + 3];
-  return std::format("{:06}", bin % 1000000);
-}
-bool totp_verify(const std::string& secret, const std::string& code, int64_t t, int window) {
-  if (code.size() != 6) return false;
-  bool ok = false;
-  for (int w = -window; w <= window; ++w) {
-    std::string c = totp(secret, t + w * 30);
-    ok |= CRYPTO_memcmp(c.data(), code.data(), 6) == 0;
-  }
-  return ok;
-}
-std::string totp_uri(const std::string& secret, const std::string& account, const std::string& issuer) {
-  return std::format("otpauth://totp/{}:{}?secret={}&issuer={}&algorithm=SHA1&digits=6&period=30", issuer, account, base32(secret), issuer);
 }
 
 std::optional<KeyCert> make_ca(const std::string& cn, int days) {
@@ -260,6 +210,20 @@ std::optional<std::string> make_pkcs12(const KeyCert& kc, const std::string& ca_
   i2d_PKCS12_bio(b.get(), p12);
   PKCS12_free(p12);
   return bio_str(b.get());
+}
+
+std::optional<KeyCert> open_pkcs12(const std::string& bundle, const std::string& password) {
+  BioP b(BIO_new_mem_buf(bundle.data(), static_cast<int>(bundle.size())));
+  PKCS12* p12 = d2i_PKCS12_bio(b.get(), nullptr);
+  if (!p12) return std::nullopt;
+  EVP_PKEY* k = nullptr;
+  X509* c = nullptr;
+  const int ok = PKCS12_parse(p12, password.c_str(), &k, &c, nullptr);
+  PKCS12_free(p12);
+  PKey key(k);
+  X509P cert(c);
+  if (ok != 1 || !key || !cert) return std::nullopt;
+  return KeyCert{key_pem(key.get()), cert_pem(cert.get())};
 }
 
 std::string cert_fingerprint_der(const std::string& der) {

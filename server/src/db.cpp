@@ -64,7 +64,8 @@ void Db::set_setting(const std::string& key, const std::string& value) {
   run("INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", {key, value});
 }
 
-void migrate(Db& db) {
+// The tables as they were before there were Admin pages in the app.
+void migrate_v1(Db& db) {
   db.exec(R"SQL(
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS groups (
@@ -102,6 +103,43 @@ CREATE TABLE IF NOT EXISTS lockouts (source TEXT PRIMARY KEY, failures INTEGER N
 CREATE TABLE IF NOT EXISTS audit (id INTEGER PRIMARY KEY, ts_ms INTEGER NOT NULL, who TEXT, what TEXT NOT NULL);
 )SQL");
   if (!db.get_setting("schema")) db.set_setting("schema", "1");
+}
+
+void migrate(Db& db) {
+  migrate_v1(db);
+  if (db.get_setting("schema") == "1") {
+    // 2: names people choose, the owner's account runs the server (no separate
+    // admin certificate), one-time codes, clip requests with notes, encoding.
+    db.exec(R"SQL(
+BEGIN;
+ALTER TABLE users ADD COLUMN display_name TEXT NOT NULL DEFAULT '';
+ALTER TABLE users ADD COLUMN is_admin INTEGER NOT NULL DEFAULT 0;
+UPDATE users SET display_name=username;
+UPDATE users SET is_admin=1 WHERE id=(SELECT u.id FROM users u WHERE u.role='owner' ORDER BY u.group_id, u.id LIMIT 1);
+ALTER TABLE presence ADD COLUMN since_ms INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE presence ADD COLUMN game_name TEXT NOT NULL DEFAULT '';
+ALTER TABLE uploads ADD COLUMN title TEXT NOT NULL DEFAULT '';
+ALTER TABLE uploads ADD COLUMN game_name TEXT NOT NULL DEFAULT '';
+ALTER TABLE uploads ADD COLUMN orig_bytes INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE uploads ADD COLUMN encode_state TEXT NOT NULL DEFAULT '';
+ALTER TABLE uploads ADD COLUMN encode_note TEXT NOT NULL DEFAULT '';
+ALTER TABLE uploads ADD COLUMN encoded_ms INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE requests ADD COLUMN kind TEXT NOT NULL DEFAULT 'range';
+ALTER TABLE requests ADD COLUMN note TEXT NOT NULL DEFAULT '';
+ALTER TABLE requests ADD COLUMN owner_ok INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE requests ADD COLUMN game_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE requests ADD COLUMN game_name TEXT NOT NULL DEFAULT '';
+ALTER TABLE requests ADD COLUMN start_utc TEXT NOT NULL DEFAULT '';
+ALTER TABLE requests ADD COLUMN updated_ms INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE codes (code_hash TEXT PRIMARY KEY, kind TEXT NOT NULL, user_id INTEGER,
+  expires_ms INTEGER NOT NULL, created_ms INTEGER NOT NULL);
+CREATE TABLE traffic (month TEXT PRIMARY KEY, in_bytes INTEGER NOT NULL DEFAULT 0, out_bytes INTEGER NOT NULL DEFAULT 0);
+DELETE FROM tokens WHERE kind='admin';
+DELETE FROM settings WHERE key LIKE 'admin_%';
+UPDATE settings SET value='2' WHERE key='schema';
+COMMIT;
+)SQL");
+  }
 }
 
 }  // namespace gl::db
