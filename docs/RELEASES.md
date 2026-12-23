@@ -29,6 +29,11 @@ Videos go in a release of their own (tag `media-1`, `media-2`…), marked as a p
 the newest. `installer/media.json` lists them (name, tag, size, sha256). The setup and the app get what they
 don't have yet and put it in `%LOCALAPPDATA%\LobbyTapes\media`, so an update doesn't bring big videos again.
 
+1. `tools/make-media.py <folder> media-<number> <out>` with **all** the film's files in one folder. It writes the list
+   and puts only what's new or changed into the out folder.
+2. Make the pre-release with that tag and the files from the out folder. It has to be up **before** the app's release.
+3. Commit `installer/media.json`, then make the app's release as above.
+
 ## How the app does it
 
 - Looks 20 seconds after it opens and every 4 hours (`client/src/updater.cpp`). Off: **Settings › About › Update by itself**.
