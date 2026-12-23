@@ -14,4 +14,6 @@ Sound: `drafts.py <1-5>` makes the five drafts (cinematic, warm analog, heavy ba
 
 Picked: draft 4, clean and modern (`sound/logo-clean-modern.flac`). Button sounds: `uisnd.py`, style A, one soft tap for every button (`sound/button-click.wav`) and a quieter tick when pointing (`sound/button-point.wav`).
 
-Status: the 4K render is running.
+Finish: `final4k.sh 4k` (3840 x 2304) and `final4k.sh small` (1800 x 1080). `chk.py <first> <last>` looks for jumps and broken frames.
+
+Status: done, 240 frames, 8 seconds. Waiting for approval. Next, only after a yes: the walk through the setup, every frame drawn for real.
