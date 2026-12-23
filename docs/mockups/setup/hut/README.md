@@ -12,3 +12,10 @@ All of them run from the forest's working folder, next to the scripts in `docs/m
 
 Status: hut built, first test pictures look right. The walk, the new screens and the sound are being made.
 What joining a crew needs from the app and server: `docs/CREW_JOIN.md`.
+
+Making the film:
+- `run.sh a|b`, `run2.sh`: the walk's pictures, the stops, the door opening and the look up into the light. At most two Blender renders at once (memory).
+- `firesim.py`, `firelook.py`: a small flame simulation, 10 seconds that repeat.
+- `hc.py`: mist, sunbeams, firelight and flames at any point of the way. No mist inside the hut.
+- `panels.html`, `pn2.js`, `cap.js`: the new screens, and the app's empty main screen.
+- `film2.py yes|no`: puts a film together. `snd2.py yes|no`: its sound.

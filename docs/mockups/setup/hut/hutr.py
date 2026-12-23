@@ -6,10 +6,19 @@ if ';' in a[3] or ',' in a[3]:
     np.save(f'../hut/pose_{os.getpid()}.npy',q); a[3]=f'../hut/pose_{os.getpid()}.npy'; a=a[:4]+[','.join(map(str,range(len(q))))]
 os.environ['WIDE']='1'; sys.argv=['walkr.py',*a]
 SH=os.environ.pop('SHADOW',None); exec(hd)
-bpy.data.objects['doorhinge'].rotation_euler[2]=math.radians(float(os.environ.get('DOOR','104'))); cy.max_bounces=6; cy.diffuse_bounces=3; cy.transparent_max_bounces=12; cy.adaptive_threshold=.02
+bpy.data.objects['doorhinge'].rotation_euler[2]=math.radians(float(os.environ.get('DOOR','104'))); 
+for n_,e_ in dict(hutfront=88,hutfire=52,hutfill=50,porch=115,porch2=85).items(): bpy.data.lights[n_].energy=e_
+[setattr(q.inputs['Emission Strength'],'default_value',7.) for q in bpy.data.materials['hutember'].node_tree.nodes if q.type=='BSDF_PRINCIPLED']
+cy.max_bounces=6; cy.diffuse_bounces=3; cy.transparent_max_bounces=12; cy.adaptive_threshold=.02
 if SH: os.environ['SHADOW']='1'; b=hd.index("if os.environ.get('SHADOW')"); exec(hd[b:])
 if os.environ.get('CROP'): x0,x1,y0,y1=[float(v) for v in os.environ['CROP'].split(',')]; s.render.use_border=True; s.render.border_min_x,s.render.border_max_x,s.render.border_min_y,s.render.border_max_y=x0,x1,y0,y1
 os.makedirs(dr,exist_ok=True)
+if os.environ.get('DOORS'):      # the door swinging open, seen from one spot: one picture per video frame
+    setcam(Q[I[0]])
+    for k_,a_ in enumerate(os.environ['DOORS'].split(',')):
+        o=f'{dr}/{k_:03d}.exr'
+        if not os.path.exists(o): bpy.data.objects['doorhinge'].rotation_euler[2]=math.radians(float(a_)); go(o)
+    print('WALKED',flush=True); sys.exit()
 for i in I:
     o=f'{dr}/{i:03d}{os.environ.get("TAG","")}.exr'
     if not os.path.exists(o): setcam(Q[i]); go(o)
