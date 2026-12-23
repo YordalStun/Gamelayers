@@ -46,7 +46,7 @@ namespace {
 constexpr UINT WM_TRAY = WM_APP + 1;
 constexpr UINT WM_MARKER = WM_APP + 2;     // lParam: Marker* (owned by receiver)
 constexpr UINT WM_FINISHED = WM_APP + 3;   // lParam: Session* (owned by receiver)
-constexpr UINT WM_SHOW_LIBRARY = WM_APP + 4;
+constexpr UINT WM_SHOW_LIBRARY = WM_APP + 4;  // wParam: 1 = only look whether an update didn't get in
 constexpr UINT WM_BENCH = WM_APP + 6;      // lParam: ui::BenchView* (owned by receiver)
 constexpr UINT WM_SERVER = WM_APP + 5;     // lParam: ServerState* (owned by receiver)
 enum { HK_MARKER = 1, HK_TOGGLE, HK_LIBRARY };
@@ -399,7 +399,13 @@ LRESULT App::handle(UINT m, WPARAM wp, LPARAM lp) {
       return 0;
     }
     case WM_UPDATE: update_updates(); return 0;
-    case WM_SHOW_LIBRARY: library_.show(); return 0;
+    case WM_SHOW_LIBRARY:
+      if (const auto last = update::last_attempt(); last.build > this_build().build && last.tries > attempt_.tries) {  // its setup came back without closing this copy
+        log_warn("build {} didn't get in (tried {} times)", last.build, last.tries);
+        attempt_ = last;
+      }
+      if (!wp) library_.show();
+      return 0;
     case WM_SYNC_SIGNIN:  // joined, but the password isn't here or no longer works
       hub_.refresh();
       if (!std::exchange(told_signin_, true)) notify(L"Sign in to your crew", L"Open Crew in Lobby Tapes and type your password, so your games can be shared.");
@@ -982,7 +988,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
   // One copy at a time: a second launch just opens the Library of the first.
   HANDLE mutex = CreateMutexW(nullptr, TRUE, L"Local\\LobbyTapesClient");
   if (GetLastError() == ERROR_ALREADY_EXISTS) {
-    if (HWND w = FindWindowW(L"LobbyTapesMain", nullptr)) PostMessageW(w, WM_APP + 4, 0, 0);
+    // Started in the tray (with Windows, or by a setup that couldn't replace the open copy): that one stays as it is.
+    if (HWND w = FindWindowW(L"LobbyTapesMain", nullptr)) PostMessageW(w, WM_SHOW_LIBRARY, tray, 0);
     return 0;
   }
   if (!after_setup && guarded("installing an update", [&] { return install_waiting_update(tray); }, false)) {
