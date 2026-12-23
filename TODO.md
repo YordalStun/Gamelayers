@@ -326,6 +326,7 @@ The three old welcome pages are gone. The new setup is in the app: `client/src/u
   7. **Want to join a crew?** A cosy hut stands in the glade, its windows glowing. No goes to the main screen. Yes: the door opens and the camera walks in, to a fire.
   8. **In the hut:** everything needed to join the crew, then the main screen. What the app and server still need: `docs/CREW_JOIN.md`.
 - [x] **Custom route:** the same walk without the test. The first stop asks for the video quality, the second what happens to old matches and which look you want. Not seen by the user yet.
+- [ ] The look (Forest or low performance) is left out of the setup until the themes are in the app (6.3): turn on `kThemes` in `client/src/ui/setup.cpp` then.
 - [x] It can be opened again: Settings, About, "First setup".
 - [ ] Swap the draft videos for the final 4K ones. They go out as the first automatic update.
 - [ ] Try it on a real gaming PC: does the film run smoothly at the screen's own speed, and does the sound follow it?

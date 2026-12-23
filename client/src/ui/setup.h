@@ -96,7 +96,7 @@ class SetupWindow {
   void faces(const std::vector<std::string>& names, float x, float y, float size, bool centred, bool me);
   void stepper(int id, float y, const char* what, const std::wstring& value, const std::wstring& right, const std::wstring& below, bool first);
   void choice(int id, float y, float h, bool on, const std::wstring& name, const std::wstring& note, const std::wstring& right);
-  void result_row(int n, const char* icon, const std::wstring& what, const std::wstring& value, const std::wstring& right, const std::wstring& below);
+  void result_row(int n, const char* icon, const std::wstring& what, const std::wstring& value, const std::wstring& right, const std::wstring& below, float top);
   float hot(int id) const;
   std::wstring said_quality(const Config& c) const;
 
