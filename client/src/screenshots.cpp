@@ -15,7 +15,8 @@
 #include "gl/version.h"
 #include "thumbs.h"
 #include "ui/gfx.h"
-#include "crew.h"
+#include "crew_hub.h"
+#include "demo_crew.h"
 #include "ui/library.h"
 #include "ui/welcome.h"
 #include "ui/settings.h"
@@ -223,29 +224,18 @@ int run_screenshots(HINSTANCE inst, const fs::path& out) {
 
   ui::LibraryWindow lib;
   lib.create(inst, root.wstring(), build);
+  CrewHub hub;
+  ui::CrewView crew;
   {
-    CrewData c;
-    c.ok = c.configured = true;
-    c.group = "Friday squad";
-    c.me = "you";
-    c.cap_bytes = 20LL << 30;
-    c.used_bytes = 7LL << 30;
-    c.members = {{"you", "member", "idle", "", true},
-                 {"ana", "owner", "in_game", "lol", true},
-                 {"bo", "member", "queue", "lol", false},
-                 {"cy", "member", "offline", "", true}};
     std::string start;
     for (auto& e : fs::directory_iterator(root, ec))
-      if (auto s = load_session(e.path() / L"session.json"); s && s->extra.value("match_key", "") == "demo-match-1")
-        start = s->started_utc;
-    auto shifted = [&](int64_t ms) { return utc_iso(parse_utc_iso(start).value_or(unix_ms()) + ms); };
-    c.videos = {{"a1", "ana", "2026-12-20_2114_lol", "lol", "demo-match-1", shifted(2000), "multicam", 31 * 60'000, 410LL << 20},
-                {"b1", "bo", "2026-12-20_2115_lol", "lol", "demo-match-1", shifted(-1500), "multicam", 30 * 60'000, 395LL << 20},
-                {"a2", "ana", "2026-12-18_1902_lol", "lol", "older-match", shifted(-2 * 86'400'000LL), "full", 60'000, 380LL << 20,
-                 754'000, 814'000}};
-    c.requests = {{1, "bo", "you", "x", "demo-match-1", "pending", "", "", 1'212'000, 1'272'000, 450LL << 20, true},
-                  {2, "you", "ana", "y", "older-match", "approved", "a2", "", 754'000, 814'000, 380LL << 20, false}};
-    lib.set_crew(c, true);
+      if (auto s = load_session(e.path() / L"session.json"); s && s->extra.value("match_key", "") == "demo-match-1") start = s->started_utc;
+    hub.start(inst);
+    hub.set_demo(demo_crew(start), demo_admin());
+    demo_transfers(hub.transfers());
+    crew.create(inst, lib.hwnd(), &hub);
+    crew.recordings = [root] { return root; };
+    lib.set_crew(&hub, &crew);
   }
   lib.set_storage_cap(100);
   lib.on_settings = [] {};
@@ -286,8 +276,44 @@ int run_screenshots(HINSTANCE inst, const fs::path& out) {
   pump(300);
   lib.show_clip_editor();
   saved += shoot(lib.hwnd(), out / L"3b-library-clip-editor.png");
-  lib.show_crew();
-  saved += shoot(lib.hwnd(), out / L"3c-crew.png");
+  // The crew's pages and the owner's Admin pages.
+  {
+    using P = ui::CrewView::Page;
+    const std::pair<P, const wchar_t*> pages[] = {
+        {P::Crew, L"3c-crew.png"}, {P::Clips, L"c2-clips.png"}, {P::Transfers, L"c3-transfers.png"}, {P::You, L"c4-you.png"},
+        {P::Overview, L"a1-admin-overview.png"}, {P::People, L"a2-admin-people.png"}, {P::Storage, L"a3-admin-storage.png"},
+        {P::Encoding, L"a4-admin-encoding.png"}, {P::Address, L"a5-admin-address.png"}, {P::Log, L"a6-admin-log.png"}};
+    for (auto& [page, name] : pages) {
+      lib.show_crew(page);
+      pump(150);
+      saved += shoot(lib.hwnd(), out / name);
+    }
+    lib.show_crew(P::Crew);
+    crew.demo_scroll(9999);
+    saved += shoot(lib.hwnd(), out / L"c1-crew-below.png");
+    lib.show_crew(P::Encoding);
+    crew.demo_scroll(9999);
+    saved += shoot(lib.hwnd(), out / L"a4b-admin-encoding-below.png");
+    crew.demo_scroll(0);
+    crew.demo_ask("ana");
+    saved += shoot(lib.hwnd(), out / L"c5-ask.png");
+    // Before joining: the two ways to connect, then the form behind an invite.
+    CrewData none;
+    hub.set_demo(none, {});
+    crew.demo_connect(nullptr);
+    saved += shoot(lib.hwnd(), out / L"j1-connect.png");
+    const JoinInfo inv = demo_invite();
+    crew.demo_connect(&inv);
+    saved += shoot(lib.hwnd(), out / L"j2-join.png");
+    JoinInfo own;
+    own.kind = "setup";
+    crew.demo_connect(&own);
+    saved += shoot(lib.hwnd(), out / L"j3-owner.png");
+    none.configured = true;
+    none.me = "sam";
+    hub.set_demo(none, {});
+    saved += shoot(lib.hwnd(), out / L"j4-sign-in.png");
+  }
   Config cfg = Config::defaults();
   {
     // Settings as a page of the Library (how the app shows them).
@@ -346,7 +372,7 @@ int run_screenshots(HINSTANCE inst, const fs::path& out) {
   }
   ShowWindow(wel.hwnd(), SW_HIDE);  // hidden without finishing: nothing is saved
   fs::remove_all(root, ec);
-  return saved == 22 ? 0 : 1;
+  return saved == 38 ? 0 : 1;
 }
 
 }  // namespace gl

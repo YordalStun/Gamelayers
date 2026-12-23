@@ -25,7 +25,7 @@ enum HitId { H_NAV = 1, H_TEMPLATE, H_ADVANCED, H_DROP, H_TOGGLE, H_HOTKEY, H_MI
 enum Key {
   K_NONE, K_QUALITY, K_FPS, K_ENCODER, K_CODEC, K_BITRATE, K_MIC, K_DISCORD, K_MIC_MONO, K_AAC, K_HK_MARK, K_HK_TOGGLE,
   K_HK_LIB, K_BADGE, K_SOUND, K_PRE, K_POST, K_OTHER_GAMES, K_DIR, K_CAP, K_RETENTION, K_ARCHIVE_ON,
-  K_ARCHIVE_CODEC, K_ARCHIVE_WINDOW, K_START_WIN, K_SERVER_CONNECT, K_SERVER_SIGNIN, K_SERVER_FORGET, K_SELFTEST,
+  K_ARCHIVE_CODEC, K_ARCHIVE_WINDOW, K_START_WIN, K_SERVER_OPEN, K_SELFTEST,
   K_OPEN_LOGS, K_OPEN_DATA, K_RES, K_BENCH_ASK, K_BENCH_YES, K_BENCH_NO, K_BENCH_STOP, K_BENCH_USE
 };
 const wchar_t* kPages[] = {L"Recording", L"Audio", L"Hotkeys & markers", L"Games", L"Storage", L"Crew Clips", L"About"};
@@ -407,13 +407,7 @@ void SettingsWindow::click(float x, float y) {
           if (!f.empty()) { cfg_.recordings_dir = narrow(f); changed(); }
           break;
         }
-        case K_SERVER_CONNECT: if (on_import_setup) on_import_setup(); break;
-        case K_SERVER_SIGNIN: if (on_sign_in) on_sign_in(); break;
-        case K_SERVER_FORGET:
-          if (MessageBoxW(hwnd_, L"Sign out of Crew Clips on this PC? You can sign in again with your password.",
-                          L"Game Layers", MB_YESNO | MB_ICONQUESTION) == IDYES && on_forget_server)
-            on_forget_server();
-          break;
+        case K_SERVER_OPEN: if (on_open_crew) on_open_crew(); break;
         case K_SELFTEST: if (on_selftest) on_selftest(); break;
         case K_BENCH_ASK: bench_.state = BenchView::Ask; break;
         case K_BENCH_NO: bench_.state = BenchView::Idle; break;
@@ -703,12 +697,8 @@ void SettingsWindow::paint() {
     case 5:  // Crew Clips
       cv_.para(server_text_.empty() ? L"Not connected." : server_text_, {cx, y, cx + cw, y + 44}, 14.5f, kText);
       y += 54;
-      button(K_SERVER_CONNECT, L"Connect to Crew Clips", L"Open the setup file your server admin sent you.",
-             server_configured_ ? L"Use another file\u2026" : L"Open setup file\u2026", !server_configured_);
-      if (server_configured_) {
-        button(K_SERVER_SIGNIN, L"Sign in again", L"If your password changed.", L"Sign in\u2026");
-        button(K_SERVER_FORGET, L"Sign out on this PC", L"Forgets the saved password. Your recordings stay.", L"Sign out");
-      }
+      if (server_configured_) button(K_SERVER_OPEN, L"Your crew account", L"Your name, password, PCs and signing out are on the Crew page.", L"Open", true);
+      else button(K_SERVER_OPEN, L"Connect with your crew", L"Paste the invite a friend sent you, or the line your own server shows.", L"Connect\u2026", true);
       break;
     case 6:  // About
       info(L"Version", build_);

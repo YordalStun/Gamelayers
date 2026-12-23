@@ -2,9 +2,24 @@
 #include <windows.h>
 #include <wincrypt.h>
 #include <winhttp.h>
+#include <algorithm>
 #include "gl/util.h"
 
 namespace gl {
+
+namespace {
+// Why a connection failed, for people.
+std::string connect_error(DWORD e) {
+  switch (e) {
+    case ERROR_WINHTTP_NAME_NOT_RESOLVED: return "that address doesn't exist, or this PC is offline";
+    case ERROR_WINHTTP_CANNOT_CONNECT: return "nothing answers at that address";
+    case ERROR_WINHTTP_TIMEOUT: return "it took too long to answer";
+    case ERROR_WINHTTP_CONNECTION_ERROR: return "the connection dropped";
+    case ERROR_WINHTTP_SECURE_FAILURE: return "the secure connection failed";
+  }
+  return "the connection failed (" + std::to_string(e) + ")";
+}
+}  // namespace
 
 HttpResult http(const HttpRequest& r) {
   HttpResult out;
@@ -33,18 +48,29 @@ HttpResult http(const HttpRequest& r) {
   if (!r.body.empty()) headers += L"Content-Type: " + widen(r.content_type) + L"\r\n";
   if (!r.bearer.empty()) headers += L"Authorization: Bearer " + widen(r.bearer) + L"\r\n";
   if (!r.range.empty()) headers += L"Range: " + widen(r.range) + L"\r\n";
-  BOOL ok = WinHttpSendRequest(q, headers.empty() ? WINHTTP_NO_ADDITIONAL_HEADERS : headers.c_str(), (DWORD)-1L,
-                               (void*)r.body.data(), (DWORD)r.body.size(), (DWORD)r.body.size(), 0);
-  if (!ok || !WinHttpReceiveResponse(q, nullptr)) {
-    out.error = "request failed (" + std::to_string(GetLastError()) + ")";
+  // Headers first: the body (a password, a video) only follows once we know who we're talking to.
+  if (!WinHttpSendRequest(q, headers.empty() ? WINHTTP_NO_ADDITIONAL_HEADERS : headers.c_str(), (DWORD)-1L, WINHTTP_NO_REQUEST_DATA, 0,
+                          (DWORD)r.body.size(), 0)) {
+    out.error = connect_error(GetLastError());
     return done();
   }
   if (r.verify_server) {
     PCCERT_CONTEXT sc = nullptr;
     DWORD sl = sizeof sc;
-    bool ok2 = WinHttpQueryOption(q, WINHTTP_OPTION_SERVER_CERT_CONTEXT, &sc, &sl) && sc && r.verify_server(sc);
+    const bool known = WinHttpQueryOption(q, WINHTTP_OPTION_SERVER_CERT_CONTEXT, &sc, &sl) && sc && r.verify_server(sc);
     if (sc) CertFreeCertificateContext(sc);
-    if (!ok2) { out.error = "server certificate isn't from this group's server"; return done(); }
+    if (!known) { out.error = "this isn't the server your crew uses"; return done(); }
+  }
+  for (size_t sent = 0; sent < r.body.size();) {
+    const DWORD n = (DWORD)std::min<size_t>(r.body.size() - sent, 256 * 1024);
+    DWORD wrote = 0;
+    if (!WinHttpWriteData(q, r.body.data() + sent, n, &wrote) || !wrote) break;  // refused part-way: the reply says why
+    sent += wrote;
+    if (r.on_sent && !r.on_sent(sent)) { out.error = "stopped"; return done(); }
+  }
+  if (!WinHttpReceiveResponse(q, nullptr)) {
+    out.error = connect_error(GetLastError());
+    return done();
   }
   DWORD status = 0, len = sizeof status;
   WinHttpQueryHeaders(q, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, nullptr, &status, &len, nullptr);

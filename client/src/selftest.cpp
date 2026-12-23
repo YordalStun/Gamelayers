@@ -2,6 +2,7 @@
 // without a game or a GPU, so CI on a plain Windows VM can catch breakage.
 #include "selftest.h"
 #include <windows.h>
+#include <algorithm>
 #include <cmath>
 #include <format>
 #include <fstream>
@@ -21,6 +22,10 @@
 #include "paths.h"
 #include "recorder.h"
 #include "crew.h"
+#include "crew_hub.h"
+#include "gl/invite.h"
+#include "gl/json_safe.h"
+#include "sync.h"
 #include "cs2_adapter.h"
 #include "http.h"
 #include "server_link.h"
@@ -397,73 +402,263 @@ int run_selftest() {
 
 }  // namespace gl
 
-// `GameLayers.exe --server-test <file.gl-cert> <temporary password>`: the real
-// sign-in and upload path (WinHTTP, this PC's certificate) against a running server.
+// `GameLayers.exe --server-test <owner's setup line>`:
+// a whole crew, for real, against a running server with nobody in it yet. This PC
+// becomes the owner, then a friend, then the owner again, through the same code
+// the Crew pages use (WinHTTP, certificates in Windows, DPAPI, the sync worker).
 namespace gl {
-int run_server_test(const std::wstring& setup, const std::string& temp_pw) {
+namespace {
+bool wait_for(const std::function<bool()>& f, int seconds) {
+  for (int i = 0; i < seconds * 10; ++i) {
+    if (f()) return true;
+    Sleep(100);
+  }
+  return false;
+}
+std::string why(const std::string& err) { return err.empty() ? "" : ": " + err; }
+}  // namespace
+
+int run_server_test(const std::string& setup_line) {
   Report rep;
   rep.out.open(paths::logs() / L"server-test.log", std::ios::trunc);
   rep.line("Game Layers server test, " + version_full());
-  std::string err;
-  rep.check(import_setup_file(setup, &err), "setup file imports" + (err.empty() ? "" : ": " + err));
+  if (load_server_state().configured) {
+    rep.check(false, "this PC is already in a crew, and the test would replace that. Run it on another PC");
+    return 1;
+  }
+  std::string err, reason;
+  const fs::path root = fs::temp_directory_path() / L"GameLayersServerTest";
+  std::error_code ec;
+  fs::remove_all(root, ec);
+  auto reply_ok = [](const ServerApi::Reply& r) { return r.status >= 200 && r.status < 300; };
+
+  // ---- the owner sets up the crew
+  const auto setup = parse_invite(setup_line, &err);
+  rep.check(setup.has_value(), "setup line reads" + why(err));
+  if (!setup) return 1;
+  JoinInfo info;
+  {
+    Invite wrong = *setup;  // someone in between, pretending to be the server
+    wrong.tag[0] = wrong.tag[0] == 'A' ? 'B' : 'A';
+    std::string e;
+    rep.check(!JoinDoor(wrong).lookup(&info, &e), "a server that isn't the one in the line is refused: " + e);
+  }
+  bool ok = JoinDoor(*setup).lookup(&info, &err);
+  rep.check(ok && info.kind == "setup", "server answers the setup line" + why(err));
+  ok = JoinDoor(*setup).join({"sam", "Sam \u00e9", "a-good-password", "Test crew"}, &reason, &err);
+  rep.check(ok, "becomes the owner" + why(err));
+  if (!ok) return 1;
+
   ServerState st = load_server_state();
   refresh_server_state(st);
-  rep.check(st.reachable, "server reachable with this PC's certificate" + (st.error.empty() ? "" : ": " + st.error));
+  rep.check(st.reachable, "server reachable with this PC's certificate" + why(st.error));
   rep.check(st.reachable && !st.mismatch, "client and server on the same build (" + std::to_string(st.server_build) + ")");
+  CrewData crew = fetch_crew();
+  rep.check(crew.ok && crew.is_admin && crew.group == "Test crew" && crew.name == "Sam \u00e9" && !crew.invite.empty(), "Crew page loads for the owner" + why(crew.error));
+  const std::string crew_line = crew.invite;
 
   ServerApi api;
-  rep.check(api.open(&err), "certificate opens" + (err.empty() ? "" : ": " + err));
-  bool must = false;
-  bool in = api.login(api.username(), temp_pw, &must, &err);
-  rep.check(in, "signs in with the temporary password" + (in ? "" : ": " + err));
-  rep.check(must, "server asks for a new password");
-  rep.check(api.change_password(temp_pw, "a-new-password-1", &err), "changes password" + (err.empty() ? "" : ": " + err));
-  {
-    ServerApi again;  // a fresh start signs in from the saved (DPAPI) password
-    again.open(nullptr);
-    auto r = again.call("GET", "/api/me");
-    rep.check(r.status == 200, "saved sign-in works after a restart (HTTP " + std::to_string(r.status) + ")");
+  rep.check(api.open(&err) && api.has_credentials(), "sign-in is remembered" + why(err));
+  rep.check(api.change_password("a-good-password", "a-new-password-1", &err), "changes password" + why(err));
+  for (const char* page : {"overview", "users", "storage", "settings", "encoding", "log"}) {
+    auto r = api.call("GET", std::string("/admin/") + page);
+    rep.check(r.status == 200, std::string("Admin page answers: ") + page + (r.status == 200 ? "" : " (" + reply_error(r) + ")"));
   }
-  auto p = api.call("POST", "/api/presence", R"({"state":"in_game","game_id":"lol","match_key":"test"})");
-  rep.check(p.status == 200, "presence accepted");
+  auto set = api.call("POST", "/admin/settings", R"({"max_members":6})");
+  rep.check(reply_ok(set) && jint(parse_object(set.body), "max_members") == 6, "Admin changes a setting");
 
-  // Resumable upload in three chunks.
+  // Resumable upload in chunks, and back again.
   std::string data(2'500'000, '\0');
   for (size_t i = 0; i < data.size(); ++i) data[i] = (char)(i * 131 + 7);
   nlohmann::json b = {{"kind", "multicam"}, {"bytes", (int64_t)data.size()}, {"session_id", "selftest"}, {"game_id", "lol"}};
   auto c = api.call("POST", "/api/uploads", b.dump());
   rep.check(c.status == 201, "upload created (HTTP " + std::to_string(c.status) + " " + reply_error(c) + ")");
-  std::string id = c.status == 201 ? nlohmann::json::parse(c.body).value("id", "") : "";
+  const std::string id = jstr(parse_object(c.body), "id");
   int64_t off = 0;
-  const int64_t chunk = 1'000'000;
+  size_t told = 0;
   for (int i = 0; i < 5 && !id.empty() && off < (int64_t)data.size(); ++i) {
-    auto r = api.call("PUT", "/api/uploads/" + id + "?offset=" + std::to_string(off), data.substr((size_t)off, (size_t)chunk),
-                      "application/octet-stream");
+    auto r = api.call("PUT", "/api/uploads/" + id + "?offset=" + std::to_string(off), data.substr((size_t)off, 1'000'000), "application/octet-stream", 30000,
+                      [&](size_t sent) { told = sent; return true; });
     if (r.status != 200) break;
-    off = nlohmann::json::parse(r.body).value("offset", off);
+    off = jint(parse_object(r.body), "offset");
   }
-  rep.check(off == (int64_t)data.size(), "upload completes in chunks (" + std::to_string(off) + " bytes)");
-  auto s = id.empty() ? ServerApi::Reply{} : api.call("GET", "/api/uploads/" + id);
-  rep.check(s.status == 200 && s.body.find("\"ready\"") != std::string::npos, "server marks the copy ready");
-  auto m = id.empty() ? ServerApi::Reply{} : api.call("GET", "/api/uploads/" + id + "/media");
-  rep.check(m.status == 200 && m.body == data, "downloaded copy matches what was sent");
-
-  // The Crew page: group, members, friends' videos (our own copy shows up too), and the
-  // streaming download that friends' views use.
-  CrewData crew = fetch_crew();
-  rep.check(crew.ok, "Crew page loads" + (crew.error.empty() ? "" : ": " + crew.error));
-  const CrewVideo* mine = nullptr;
-  for (auto& v : crew.videos) if (v.id == id) mine = &v;
-  rep.check(mine != nullptr, "the uploaded copy is listed for the group");
+  rep.check(off == (int64_t)data.size() && told == 500'000, "upload completes in chunks and reports progress (" + std::to_string(off) + " bytes)");
+  crew = fetch_crew();
+  const CrewVideo* mine = crew.video(id);
+  rep.check(mine != nullptr, "the uploaded copy is listed for the crew");
   if (mine) {
-    std::error_code ec;
-    fs::remove(crew_cache_file(mine->id), ec);
-    bool dl = download_crew_video(*mine, nullptr, nullptr, &err);
-    auto got = read_file(crew_cache_file(mine->id));
-    rep.check(dl && got && *got == data, "streamed download to the cache matches" + (dl ? "" : ": " + err));
-    fs::remove(crew_cache_file(mine->id), ec);
+    fs::remove(crew_cache_file(id), ec);
+    uint64_t seen = 0;
+    const bool dl = download_crew_video(*mine, nullptr, [&](uint64_t done, uint64_t) { seen = done; }, &err);
+    auto got = read_file(crew_cache_file(id));
+    rep.check(dl && got && *got == data && seen == data.size(), "streamed download matches what was sent" + (dl ? "" : why(err)));
+    fs::remove(crew_cache_file(id), ec);
   }
+  auto pc = api.call("POST", "/api/new-pc", "{}");
+  const std::string own_line = jstr(parse_object(pc.body), "line");
+  rep.check(!own_line.empty(), "makes a line for another PC");
+
+  // ---- a match on this PC, for the friend to ask about
+  const fs::path dir = root / L"2026-01-02_2000_lol";
+  fs::create_directories(dir, ec);
+  bool video = false;
+  const bool have = write_test_mkv(dir / L"recording.mkv", rep, &video) && remux_to_mp4(dir / L"recording.mkv", dir / L"recording.mp4", &err);
+  rep.check(have, "a recording to share" + (have ? "" : why(err)));
+  Session s;
+  s.id = "2026-01-02_2000_lol";
+  s.game_id = "lol";
+  s.game_name = "League of Legends";
+  s.started_utc = utc_iso(unix_ms() - 3'600'000);
+  s.state = SessionState::Complete;
+  s.files.push_back({"recording.mp4", 0, 3000, 640, 360});
+  s.tracks = {{0, "Full mix", "mix"}, {1, "Mic", "mic"}};
+  s.extra["multicam"] = {{"status", "skipped"}};
+  s.extra["clips"] = nlohmann::json::array({{{"label", "Test clip"}, {"file", "recording.mp4"}, {"start_ms", 0}, {"end_ms", 3000}}});
+  save_session(dir / L"session.json", s);
+
+  // Sharing a clip and being online, through the worker the app runs.
+  {
+    TransferBoard board;
+    SyncWorker worker;
+    worker.start(nullptr, root, &board);
+    const auto clips = local_clips(root);
+    rep.check(clips.size() == 1, "saved clips are found");
+    if (!clips.empty()) {
+      const auto item = to_outbox(clips[0]);
+      add_to_outbox(item);
+      worker.wake();
+      const bool sent = wait_for([&] { auto t = board.find(item.key); return t && t->state >= Transfer::Done; }, 40);
+      auto t = board.find(item.key);
+      rep.check(sent && t->state == Transfer::Done && load_outbox().empty(), "a shared clip is sent" + (t ? why(t->note) : ""));
+      crew = fetch_crew();
+      rep.check(std::any_of(crew.videos.begin(), crew.videos.end(), [](auto& v) { return v.kind == "clip" && v.title == "Test clip"; }), "the crew sees the clip");
+    }
+    worker.set_presence("in_game", "lol", "League of Legends", "test-match");
+    rep.check(wait_for([&] {
+      crew = fetch_crew();
+      return !crew.members.empty() && crew.members[0].state == "in_game" && crew.members[0].game == "League of Legends";
+    }, 15), "the crew sees what you're playing");
+    worker.stop();
+    crew = fetch_crew();
+    rep.check(!crew.members.empty() && crew.members[0].state == "offline", "and that you've closed the app");
+  }
+
+  // ---- a friend joins with the invite
+  leave_server();
+  rep.check(!load_server_state().configured && !fetch_crew().configured, "leaving forgets the server");
+  const auto invite = parse_invite(crew_line, &err);
+  ok = invite && JoinDoor(*invite).lookup(&info, &err);
+  rep.check(ok && info.kind == "crew" && info.crew == "Test crew" && info.members.size() == 1 && info.members[0] == "Sam \u00e9", "the invite shows the crew and who's in it" + why(err));
+  if (!invite) return 1;
+  reason.clear();
+  rep.check(!JoinDoor(*invite).join({"sam", "Someone", "another-password", ""}, &reason, &err) && reason == "username_taken", "a taken user name is refused: " + err);
+  err.clear();
+  ok = JoinDoor(*invite).join({"bo", "Big Bo", "another-password", ""}, &reason, &err);
+  rep.check(ok, "a friend joins with a name of their own" + why(err));
+  crew = fetch_crew();
+  rep.check(crew.ok && !crew.is_admin && crew.invite.empty() && crew.members.size() == 2 && crew.name_of("bo") == "Big Bo" && crew.name_of("sam") == "Sam \u00e9",
+            "friends see each other's names, and no admin things" + why(crew.error));
+  {
+    ServerApi friend_api;
+    friend_api.open(nullptr);
+    rep.check(friend_api.call("GET", "/admin/overview").status == 403, "Admin is closed to friends");
+  }
+  ClipAsk ask;
+  ask.owner = "sam";
+  ask.session_id = s.id;
+  ask.game_id = s.game_id;
+  ask.game = s.game_name;
+  ask.start_utc = s.started_utc;
+  ask.range_start_ms = 500;
+  ask.range_end_ms = 2500;
+  err.clear();
+  rep.check(ask_for_clip(ask, &err), "a friend asks for a stretch of a match" + why(err));
+  ClipAsk words;
+  words.owner = "sam";
+  words.note = "that thing you did";
+  rep.check(ask_for_clip(words, &err), "and for a clip in their own words" + why(err));
+
+  // ---- the owner, on a new PC, says yes
+  leave_server();
+  const auto dev = parse_invite(own_line, &err);
+  ok = dev && JoinDoor(*dev).lookup(&info, &err);
+  rep.check(ok && info.kind == "device" && info.username == "sam", "the new-PC line knows whose it is" + why(err));
+  JoinForm back;
+  back.password = "a-new-password-1";
+  err.clear();
+  rep.check(dev && JoinDoor(*dev).join(back, &reason, &err), "the owner is back on a new PC" + why(err));
+  crew = fetch_crew();
+  rep.check(crew.ok && crew.is_admin && crew.requests.size() == 2 && crew.requests[0].needs_me() && crew.requests[0].requester_name == "Big Bo", "both requests are waiting" + why(crew.error));
+  ServerApi owner;
+  owner.open(nullptr);
+  int64_t range = 0;
+  for (auto& r : crew.requests) {
+    if (r.kind == "range") range = r.id;
+    const bool yes = r.kind == "range";
+    rep.check(reply_ok(owner.call("POST", std::format("/api/requests/{}/decision", r.id), yes ? R"({"approve":true})" : R"({"approve":false})")), yes ? "says yes to one" : "and no to the other");
+  }
+  auto request = [&] {
+    crew = fetch_crew();
+    for (auto& r : crew.requests) if (r.id == range) return r;
+    return CrewRequest{};
+  };
+  {
+    TransferBoard board;
+    SyncWorker worker;
+    worker.start(nullptr, root, &board);
+    const std::string key = "req:" + std::to_string(range);
+    const bool ended = wait_for([&] { auto t = board.find(key); return t && t->state >= Transfer::Done; }, 60);
+    auto t = board.find(key);
+    if (video) {
+      rep.check(ended && t->state == Transfer::Done, "it's cut from the recording and sent" + (t ? why(t->note) : ""));
+      const auto r = request();
+      const CrewVideo* v = crew.video(r.upload_id);
+      rep.check(r.status == "approved" && v && v->kind == "full" && v->bytes > 0, "the friend has it (" + r.status + ")");
+      if (v && download_crew_video(*v, nullptr, nullptr, &err)) {
+        auto mi = probe(crew_cache_file(v->id));
+        rep.check(mi && mi->streams == 3 && mi->duration_ms >= 1500 && mi->duration_ms <= 3200, "and it plays, with every sound track (" + std::to_string(mi ? mi->duration_ms : -1) + " ms)");
+        fs::remove(crew_cache_file(v->id), ec);
+      } else {
+        rep.check(false, "the sent clip downloads" + why(err));
+      }
+    } else {
+      rep.check(ended, "no video encoder here, so the request is answered as unavailable (" + request().status + ")", false);
+    }
+    worker.stop();
+  }
+
+  leave_server();
+  fs::remove_all(root, ec);
   rep.line(rep.failed ? std::to_string(rep.failed) + " check(s) failed" : "All server checks passed");
+  return rep.failed ? 1 : 0;
+}
+
+// `GameLayers.exe --server-test-file <file.gl-cert> <one-time password>`: the older
+// way in, with a setup file made on the server.
+int run_setup_file_test(const std::wstring& setup_file, const std::string& temp_pw) {
+  Report rep;
+  rep.out.open(paths::logs() / L"server-test.log", std::ios::trunc);
+  rep.line("Game Layers setup file test, " + version_full());
+  if (load_server_state().configured) {
+    rep.check(false, "this PC is already in a crew, and the test would replace that. Run it on another PC");
+    return 1;
+  }
+  std::string err;
+  rep.check(import_setup_file(setup_file, &err), "setup file imports" + why(err));
+  CrewData crew = fetch_crew();
+  rep.check(crew.configured && !crew.signed_in, "and asks to sign in");
+  ServerApi api;
+  rep.check(api.open(&err), "certificate opens" + why(err));
+  bool must = false;
+  const bool ok = api.login(api.username(), temp_pw, &must, &err);
+  rep.check(ok && must, "one-time password signs in and has to be changed" + (ok ? "" : why(err)));
+  crew = fetch_crew();
+  rep.check(crew.signed_in && crew.must_change_password, "the Crew page asks for a new password");
+  rep.check(api.change_password(temp_pw, "a-third-password", &err), "and takes it" + why(err));
+  crew = fetch_crew();
+  rep.check(crew.ok && crew.members.size() >= 1, "then shows the crew" + why(crew.error));
+  leave_server();
+  rep.line(rep.failed ? std::to_string(rep.failed) + " check(s) failed" : "All setup file checks passed");
   return rep.failed ? 1 : 0;
 }
 }  // namespace gl

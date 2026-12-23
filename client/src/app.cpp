@@ -23,9 +23,10 @@
 #include "recorder.h"
 #include "benchmark.h"
 #include "selftest.h"
+#include "crew_hub.h"
 #include "server_link.h"
 #include "sync.h"
-#include "ui/prompt.h"
+#include "ui/crew_view.h"
 #include "ui/gfx.h"
 #include "ui/library.h"
 #include "ui/settings.h"
@@ -47,7 +48,7 @@ constexpr UINT WM_SHOW_LIBRARY = WM_APP + 4;
 constexpr UINT WM_BENCH = WM_APP + 6;      // lParam: ui::BenchView* (owned by receiver)
 constexpr UINT WM_SERVER = WM_APP + 5;     // lParam: ServerState* (owned by receiver)
 enum { HK_MARKER = 1, HK_TOGGLE, HK_LIBRARY };
-enum { MENU_LIBRARY = 100, MENU_MARK, MENU_PAUSE, MENU_RECORDINGS, MENU_ABOUT, MENU_IMPORT, MENU_SIGNIN, MENU_QUIT, MENU_SETTINGS, MENU_NEVER, MENU_CREW };
+enum { MENU_LIBRARY = 100, MENU_MARK, MENU_PAUSE, MENU_RECORDINGS, MENU_ABOUT, MENU_QUIT, MENU_SETTINGS, MENU_NEVER, MENU_CREW };
 constexpr UINT_PTR TIMER_DETECT = 1, TIMER_STATUS = 2, TIMER_SERVER = 3, TIMER_AFTER_SPLASH = 4;
 
 struct Found {
@@ -121,11 +122,10 @@ class App {
   void about();
   void import_setup();
   void check_server();
-  void sign_in();
+  void account_changed();
   void update_presence();
   void apply_settings(const Config& c);
   void open_settings(int page = 0);
-  void forget_server();
   void never_record_current();
   void selftest_from_ui();
   void start_benchmark();
@@ -138,6 +138,8 @@ class App {
   ui::TrayState tray_state_ = ui::TrayState::Idle;
   HICON tray_icon_ = nullptr;
   ui::Badge badge_;
+  CrewHub hub_;
+  ui::CrewView crew_;
   ui::LibraryWindow library_;
   ui::SettingsWindow settings_;
   ui::WelcomeWindow welcome_;
@@ -163,7 +165,7 @@ class App {
   std::atomic<bool> server_checking_{false};
   SyncWorker sync_;
   ArchiveWorker archive_;
-  bool signing_in_ = false;
+  bool told_signin_ = false;
 };
 
 int App::run(HINSTANCE inst, bool start_in_tray) {
@@ -193,20 +195,32 @@ int App::run(HINSTANCE inst, bool start_in_tray) {
   library_.set_storage_cap(cfg_.storage_cap_gb);
   library_.set_mic_mono(cfg_.mic_mono);
   library_.on_settings = [this] { open_settings(); };
-  library_.on_server_settings = [this] { open_settings(5); };
   settings_.create(inst, widen(version_full()), library_.hwnd());  // a page of the Library, not its own window
   library_.set_settings_view(settings_.hwnd());
   settings_.on_close = [this] { library_.close_settings_page(); };
   settings_.on_changed = [this](const Config& c) { apply_settings(c); };
-  settings_.on_import_setup = [this] { import_setup(); };
-  settings_.on_sign_in = [this] { sign_in(); };
-  settings_.on_forget_server = [this] { forget_server(); };
+  settings_.on_open_crew = [this] { library_.show_crew(server_.configured ? ui::CrewView::Page::You : ui::CrewView::Page::Crew); };
+  hub_.start(inst);
+  hub_.on_notify = [this](const std::wstring& title, const std::wstring& text) { notify(title, text); };
+  hub_.on_wake_sync = [this] { sync_.wake(); };
+  crew_.create(inst, library_.hwnd(), &hub_);
+  crew_.recordings = [this] { return paths::recordings(cfg_); };
+  crew_.on_setup_file = [this] { import_setup(); };
+  crew_.on_account = [this] { account_changed(); };
+  crew_.on_share_games = [this](bool on) {
+    cfg_.share_games = on;
+    save_config(paths::config_file(), cfg_);
+    settings_.set_cfg(cfg_);
+    sync_.set_share_games(on);
+  };
+  crew_.set_share_games(cfg_.share_games);
+  library_.set_crew(&hub_, &crew_);
   settings_.on_selftest = [this] { selftest_from_ui(); };
   settings_.on_bench_start = [this] { start_benchmark(); };
   settings_.on_bench_stop = [this] { bench_cancel_ = true; };
   if (auto last = load_benchmark()) settings_.set_bench({ui::BenchView::Idle, 0, L"", *last});
   welcome_.create(inst, widen(build_label()));
-  welcome_.on_import_setup = [this] { import_setup(); };
+  welcome_.on_connect = [this] { library_.show_crew(); };
   welcome_.on_finish = [this](const Config& c) {
     save_config(paths::config_file(), c);
     apply_settings(c);
@@ -231,7 +245,9 @@ int App::run(HINSTANCE inst, bool start_in_tray) {
   }).detach();
   server_ = load_server_state();
   check_server();
-  sync_.start(hwnd_, paths::recordings(cfg_));
+  sync_.set_share_games(cfg_.share_games);
+  sync_.start(hwnd_, paths::recordings(cfg_), &hub_.transfers());
+  hub_.refresh();
   archive_.start(hwnd_, cfg_);
   // Game packs that need setting up before their game starts (CS2's cfg file).
   if (std::any_of(cfg_.games.begin(), cfg_.games.end(), [](auto& g) { return g.id == "cs2" && g.enabled; }))
@@ -246,6 +262,7 @@ int App::run(HINSTANCE inst, bool start_in_tray) {
   bench_cancel_ = true;
   if (rec_ && rec_->recording()) stop_recording("app closing");
   sync_.stop();
+  hub_.stop();
   archive_.stop();
   while (finishing_ > 0) Sleep(100);  // let MP4 conversion finish
   while (benching_) Sleep(20);        // the PC test stops at once and removes its file
@@ -329,7 +346,11 @@ LRESULT App::handle(UINT m, WPARAM wp, LPARAM lp) {
       return 0;
     }
     case WM_SHOW_LIBRARY: library_.show(); return 0;
-    case WM_SYNC_SIGNIN: sign_in(); return 0;
+    case WM_SYNC_SIGNIN:  // joined, but the password isn't here or no longer works
+      hub_.refresh();
+      if (!std::exchange(told_signin_, true)) notify(L"Sign in to your crew", L"Open Crew in Game Layers and type your password, so your games can be shared.");
+      return 0;
+    case WM_SYNC_CREW: hub_.refresh(); return 0;
     case WM_SYNC_STATUS: update_status(); return 0;
     case WM_COMMAND:
       switch (LOWORD(wp)) {
@@ -347,8 +368,6 @@ LRESULT App::handle(UINT m, WPARAM wp, LPARAM lp) {
         case MENU_ABOUT: about(); break;
         case MENU_SETTINGS: open_settings(); break;
         case MENU_NEVER: never_record_current(); break;
-        case MENU_IMPORT: import_setup(); break;
-        case MENU_SIGNIN: sign_in(); break;
         case MENU_QUIT: DestroyWindow(hwnd_); break;
       }
       return 0;
@@ -401,11 +420,9 @@ void App::tray_menu() {
               recording ? L"Stop this recording" : paused_ ? L"Resume auto-recording" : L"Pause auto-recording");
   if (recording && current_.game == &other_)
     AppendMenuW(m, MF_STRING, MENU_NEVER, (L"Never record " + widen(other_.name)).c_str());
-  if (server_.configured) AppendMenuW(m, MF_STRING, MENU_CREW, L"Crew");
+  AppendMenuW(m, MF_STRING, MENU_CREW, server_.configured ? L"Crew" : L"Connect with your crew\u2026");
   AppendMenuW(m, MF_STRING, MENU_RECORDINGS, L"Open recordings folder");
   AppendMenuW(m, MF_STRING, MENU_SETTINGS, L"Settings…");
-  AppendMenuW(m, MF_STRING, MENU_IMPORT, L"Connect to Crew Clips\u2026");
-  if (server_.configured) AppendMenuW(m, MF_STRING, MENU_SIGNIN, L"Sign in to Crew Clips\u2026");
   AppendMenuW(m, MF_STRING, MENU_ABOUT, L"About");
   AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
   AppendMenuW(m, MF_STRING, MENU_QUIT, L"Quit");
@@ -594,45 +611,18 @@ void App::update_presence() {
   } else if (find_pid("LeagueClientUx.exe")) {
     state = "queue";  // in the League client: lobby, queue or champ select
   }
-  sync_.set_presence(state, current_.game && state == "in_game" ? current_.game->id : "", key);
+  const bool playing = current_.game && state == "in_game";
+  sync_.set_presence(state, playing ? current_.game->id : "", playing ? current_.game->name : "", key);
+  hub_.set_in_game(state == "in_game");
 }
 
-void App::sign_in() {
-  if (signing_in_) return;
-  signing_in_ = true;
-  ServerApi api;
-  std::string err;
-  if (!api.open(&err)) {
-    MessageBoxW(nullptr, L"Connect to Crew Clips first (tray menu \u2192 Connect to Crew Clips).", L"Game Layers",
-                MB_OK | MB_ICONINFORMATION);
-    signing_in_ = false;
-    return;
-  }
-  std::wstring msg = L"Sign in to " + widen(server_.url) + L". The first time, use the temporary password your admin gave you.";
-  std::wstring user = widen(api.username());
-  for (;;) {
-    auto v = ui::prompt(nullptr, L"Sign in \u2014 Game Layers", msg, {{L"User name", user}, {L"Password", L"", true}}, L"Sign in");
-    if (!v) break;
-    user = (*v)[0];
-    bool must_change = false;
-    if (!api.login(narrow(user), narrow((*v)[1]), &must_change, &err)) {
-      msg = L"Couldn't sign in: " + widen(err);
-      continue;
-    }
-    while (must_change) {
-      auto p = ui::prompt(nullptr, L"New password \u2014 Game Layers", L"Choose your own password (at least 8 characters).",
-                          {{L"New password", L"", true}, {L"Type it again", L"", true}}, L"Save");
-      if (!p) break;
-      if ((*p)[0] != (*p)[1]) { MessageBoxW(nullptr, L"The two passwords don't match.", L"Game Layers", MB_OK); continue; }
-      if (api.change_password(narrow((*v)[1]), narrow((*p)[0]), &err)) must_change = false;
-      else MessageBoxW(nullptr, widen(err).c_str(), L"Game Layers", MB_OK | MB_ICONWARNING);
-    }
-    notify(L"Signed in", L"Your games will be shared with your group after each match.");
-    sync_.signed_in();
-    break;
-  }
-  signing_in_ = false;
+// Joined a crew, signed in or out, or left: everything that talks to the server starts over.
+void App::account_changed() {
+  told_signin_ = false;
+  server_ = load_server_state();
+  sync_.signed_in();
   check_server();
+  update_status();
 }
 
 void App::update_status() {
@@ -655,6 +645,7 @@ void App::update_status() {
   st.is_recording = rec_ && rec_->recording();
   library_.set_status(st);
   settings_.set_server_text(st.server, server_.configured);
+  crew_.set_server(st.server, server_.mismatch);
   welcome_.set_server_text(server_.configured ? st.server : L"", server_.configured);
   tray_update();
 }
@@ -691,13 +682,6 @@ void App::apply_settings(const Config& c) {
   }
   archive_.set_config(cfg_);
   log_info("settings saved");
-}
-
-void App::forget_server() {
-  ServerApi api;
-  if (api.open(nullptr)) api.forget_credentials();
-  sync_.wake();
-  check_server();
 }
 
 void App::selftest_from_ui() {
@@ -745,7 +729,7 @@ void App::about() {
 void App::import_setup() {
   wchar_t file[MAX_PATH] = {};
   OPENFILENAMEW of{sizeof(of)};
-  of.hwndOwner = hwnd_;
+  of.hwndOwner = library_.hwnd();
   of.lpstrFilter = L"Game Layers setup file (*.gl-cert)\0*.gl-cert\0All files\0*.*\0";
   of.lpstrFile = file;
   of.nMaxFile = MAX_PATH;
@@ -756,9 +740,9 @@ void App::import_setup() {
     MessageBoxW(nullptr, widen(err).c_str(), L"Game Layers", MB_OK | MB_ICONWARNING);
     return;
   }
-  server_ = load_server_state();
-  check_server();
-  sign_in();
+  account_changed();
+  hub_.refresh();
+  library_.show_crew();  // asks for the user name and password that came with it
 }
 
 void App::check_server() {
@@ -870,11 +854,12 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
       Log::shutdown();
       return rc;
     }
-    if (a == L"--server-test" && i + 2 < argc) {
+    const bool with_file = a == L"--server-test-file" && i + 2 < argc;
+    if (with_file || (a == L"--server-test" && i + 1 < argc)) {
       attach_console();
       CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
       Log::init(paths::logs(), "server-test");
-      int rc = run_server_test(argv[i + 1], narrow(argv[i + 2]));
+      int rc = with_file ? run_setup_file_test(argv[i + 1], narrow(argv[i + 2])) : run_server_test(narrow(argv[i + 1]));
       std::printf("server test %s\n", rc == 0 ? "passed" : "FAILED");
       Log::shutdown();
       return rc;

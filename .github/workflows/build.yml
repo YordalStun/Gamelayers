@@ -224,19 +224,25 @@ jobs:
         shell: pwsh
         run: |
           if (-not (Test-Path ./client/GameLayers.exe)) { Write-Host "Client not built yet"; exit 0 }
+          # The lines and passwords made here only open this throwaway server on localhost.
           $d = "$env:RUNNER_TEMP\gls2"
           ./server/gl_server.exe --data $d --init --host localhost --port 8443 | Out-Host
-          ./server/gl_server.exe --data $d --create-group Crew | Out-Host
-          $add = ./server/gl_server.exe --data $d --add-user sam --group Crew --role owner
-          $add | Out-Host
-          $pw = ($add | Select-String 'Temporary password: (\S+)').Matches[0].Groups[1].Value
+          $line = (./server/gl_server.exe --data $d --setup-code | Select-Object -Last 1).Trim()
           $srv = Start-Process ./server/gl_server.exe -ArgumentList "--data",$d,"--port","8443" -PassThru -NoNewWindow
           Start-Sleep -Seconds 3
           $env:PATH = "$env:SystemRoot\system32;$env:SystemRoot;$env:SystemRoot\System32\Wbem"
-          $p = Start-Process ./client/GameLayers.exe -ArgumentList "--server-test","$d\setup\sam.gl-cert",$pw -Wait -PassThru -NoNewWindow
+          # The owner and a friend, with one-line invites.
+          $p = Start-Process ./client/GameLayers.exe -ArgumentList "--server-test",$line -Wait -PassThru -NoNewWindow
           Get-Content "$env:LOCALAPPDATA\GameLayers\logs\server-test.log" -ErrorAction SilentlyContinue
+          # Someone let in with a setup file.
+          $add = ./server/gl_server.exe --data $d --add-user cy --group "Test crew"
+          $pw = ($add | Select-String 'Temporary password: (\S+)').Matches[0].Groups[1].Value
+          $f = Start-Process ./client/GameLayers.exe -ArgumentList "--server-test-file","$d\setup\cy.gl-cert",$pw -Wait -PassThru -NoNewWindow
+          Get-Content "$env:LOCALAPPDATA\GameLayers\logs\server-test.log" -ErrorAction SilentlyContinue
+          Get-ChildItem "$d\logs" -Filter *.log | Get-Content -Tail 40 -ErrorAction SilentlyContinue
           Stop-Process -Id $srv.Id -ErrorAction SilentlyContinue
           if ($p.ExitCode -ne 0) { throw "server test failed with exit code $($p.ExitCode)" }
+          if ($f.ExitCode -ne 0) { throw "setup file test failed with exit code $($f.ExitCode)" }
 
   linux-server:
     name: Linux server

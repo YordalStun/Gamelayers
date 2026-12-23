@@ -22,9 +22,7 @@ struct BenchView {
 class SettingsWindow {
  public:
   std::function<void(const Config&)> on_changed;
-  std::function<void()> on_import_setup;   // "Connect to Crew Clips…"
-  std::function<void()> on_sign_in;
-  std::function<void()> on_forget_server;
+  std::function<void()> on_open_crew;      // the Crew page: connecting, your name, password, PCs
   std::function<void()> on_selftest;       // run the self-test, show the result
 
   std::function<void()> on_bench_start;    // the user said yes to the PC test

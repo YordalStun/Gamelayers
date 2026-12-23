@@ -12,7 +12,7 @@
 namespace gl::ui {
 namespace {
 
-enum { H_NEXT = 1, H_BACK, H_SKIP, H_TOGGLE, H_FOLDER, H_IMPORT, H_DOT };
+enum { H_NEXT = 1, H_BACK, H_SKIP, H_TOGGLE, H_FOLDER, H_CONNECT, H_DOT };
 enum { T_START, T_OTHER, T_BADGE, T_SOUND };
 constexpr int kSteps = 3;
 
@@ -162,7 +162,10 @@ void WelcomeWindow::click(float x, float y) {
       if (!f.empty()) cfg_.recordings_dir = narrow(f);
       break;
     }
-    case H_IMPORT: if (on_import_setup) on_import_setup(); break;
+    case H_CONNECT:
+      finish();
+      if (on_connect) on_connect();
+      return;
   }
   InvalidateRect(hwnd_, nullptr, FALSE);
 }
@@ -249,12 +252,12 @@ void WelcomeWindow::paint() {
     y += 104;
     D2D1_RECT_F box{px, y, px + cw, y + 120};
     cv_.fill(box, kPanel, 1, 14);
-    cv_.text(server_configured_ ? L"Connected" : L"Got a setup file from a friend?", {px + 20, y + 16, px + cw - 20, y + 40},
+    cv_.text(server_configured_ ? L"Connected" : L"Got an invite from a friend?", {px + 20, y + 16, px + cw - 20, y + 40},
              16, server_configured_ ? kGreen : kText, 1, DWRITE_FONT_WEIGHT_SEMI_BOLD);
-    cv_.text(server_text_.empty() ? std::wstring(L"It ends in .gl-cert. You can also do this later from the tray menu.")
+    cv_.text(server_text_.empty() ? std::wstring(L"It\u2019s one line to paste. You can also do this later, on the Crew page.")
                                   : server_text_,
              {px + 20, y + 42, px + cw - 20, y + 64}, 13, kMuted);
-    if (!server_configured_) button({px + 20, y + 72, px + 260, y + 108}, L"Import a setup file\u2026", H_IMPORT, false);
+    if (!server_configured_) button({px + 20, y + 72, px + 260, y + 108}, L"Connect with your crew\u2026", H_CONNECT, false);
     y += 136;
     cv_.text(L"No Crew Clips? Everything else works on its own.", {px, y, px + cw, y + 24}, 13.5f, kMuted);
   }

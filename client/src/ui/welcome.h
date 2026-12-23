@@ -12,7 +12,7 @@ namespace gl::ui {
 class WelcomeWindow {
  public:
   std::function<void(const Config&)> on_finish;  // welcome_done is set
-  std::function<void()> on_import_setup;
+  std::function<void()> on_connect;       // "Connect with your crew": finishes the walkthrough first
 
   void create(HINSTANCE inst, const std::wstring& build_text);
   void show(const Config& cfg, int step = 0);

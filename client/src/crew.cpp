@@ -1,66 +1,282 @@
 #include "crew.h"
 #include <algorithm>
+#include <cmath>
 #include <format>
-#include <fstream>
+#include <mutex>
 #include "gl/json_safe.h"
 #include "gl/log.h"
-#include "gl/session.h"
-#include "muxer.h"
 #include "paths.h"
 #include "server_link.h"
 
 namespace gl {
 using nlohmann::json;
 
-namespace {
-
-int64_t i64(const json& j, const char* k) {
+int64_t jint(const json& j, const char* k) {
+  if (!j.is_object()) return 0;
   auto it = j.find(k);
-  return it != j.end() && it->is_number() ? it->get<int64_t>() : 0;
+  if (it == j.end() || !it->is_number()) return 0;
+  if (it->is_number_integer()) return it->get<int64_t>();
+  const double v = it->get<double>();
+  return std::isfinite(v) && std::abs(v) < 9e18 ? (int64_t)std::llround(v) : 0;
 }
-std::string str(const json& j, const char* k) {
+double jnum(const json& j, const char* k) {
+  if (!j.is_object()) return 0;
+  auto it = j.find(k);
+  return it != j.end() && it->is_number() ? it->get<double>() : 0;
+}
+std::string jstr(const json& j, const char* k) {
+  if (!j.is_object()) return {};
   auto it = j.find(k);
   return it != j.end() && it->is_string() ? it->get<std::string>() : std::string();
 }
+bool jbool(const json& j, const char* k, bool fallback) {
+  if (!j.is_object()) return fallback;
+  auto it = j.find(k);
+  return it != j.end() && it->is_boolean() ? it->get<bool>() : fallback;
+}
+const json& jlist(const json& j, const char* k) {
+  static const json none = json::array();
+  if (!j.is_object()) return none;
+  auto it = j.find(k);
+  return it != j.end() && it->is_array() ? *it : none;
+}
+const json& jobj(const json& j, const char* k) {
+  static const json none = json::object();
+  if (!j.is_object()) return none;
+  auto it = j.find(k);
+  return it != j.end() && it->is_object() ? *it : none;
+}
 
+const CrewVideo* CrewData::video(const std::string& id) const {
+  for (auto& v : videos) if (v.id == id) return &v;
+  return nullptr;
+}
+std::string CrewData::name_of(const std::string& username) const {
+  for (auto& m : members) if (m.username == username) return m.name.empty() ? username : m.name;
+  return username;
+}
+
+namespace {
 bool open_api(ServerApi& api, std::string* err) {
   if (!api.open(err)) return false;
   if (!api.has_credentials()) {
-    if (err) *err = "sign in to Crew Clips first (Settings \u203a Crew Clips)";
+    if (err) *err = "sign in on the Crew page first";
     return false;
   }
   return true;
 }
+}  // namespace
 
-// Uploads `file` to an upload id, resuming from wherever the server got to.
-bool push_file(ServerApi& api, const std::string& id, const fs::path& file, int64_t chunk,
-               const std::function<bool()>& cancel, const std::function<void(double)>& progress, std::string* err) {
-  std::error_code ec;
-  const int64_t bytes = (int64_t)fs::file_size(file, ec);
-  auto q = api.call("GET", "/api/uploads/" + id);
-  int64_t offset = q.status == 200 ? i64(parse_object(q.body), "offset") : 0;
-  std::ifstream in(file, std::ios::binary);
-  std::string buf;
-  while (offset < bytes) {
-    if (cancel && cancel()) { if (err) *err = "stopped"; return false; }
-    const int64_t n = std::min(chunk, bytes - offset);
-    buf.resize((size_t)n);
-    in.seekg(offset);
-    in.read(buf.data(), n);
-    auto r = api.call("PUT", "/api/uploads/" + id + "?offset=" + std::to_string(offset), buf, "application/octet-stream", 120'000);
-    auto j = parse_object(r.body);
-    if ((r.status != 200 && r.status != 409) || !j.contains("offset")) {
-      if (err) *err = reply_error(r);
-      return false;
-    }
-    offset = i64(j, "offset");
-    if (progress) progress(0.5 + 0.5 * (double)offset / (double)std::max<int64_t>(1, bytes));
+CrewData fetch_crew() {
+  CrewData d;
+  ServerApi api;
+  std::string err;
+  if (!load_server_state().configured) return d;
+  d.configured = true;
+  if (!api.open(&err)) { d.error = err; return d; }
+  d.me = d.name = api.username();
+  if (!api.has_credentials()) return d;
+  d.signed_in = true;
+  auto me = api.call("GET", "/api/me");
+  if (me.status != 200) {
+    d.error = reply_error(me);
+    ServerApi again;  // a password that no longer works has been forgotten: ask for the new one
+    d.signed_in = again.open(nullptr) && again.has_credentials();
+    return d;
   }
-  return true;
+  const auto mj = parse_object(me.body);
+  d.me = jstr(mj, "username");
+  d.name = jstr(mj, "name");
+  if (d.name.empty()) d.name = d.me;
+  d.is_admin = jbool(mj, "is_admin");
+  d.must_change_password = jbool(mj, "must_change_password");
+  d.invite = jstr(mj, "invite");
+  d.cap_bytes = jint(mj, "weekly_cap_bytes");
+  d.used_bytes = jint(mj, "used_bytes");
+  d.group = jstr(mj, "group");
+  if (auto n = jint(mj, "retention_days")) d.retention_days = (int)n;
+  for (auto& p : jlist(mj, "pcs")) d.pcs.push_back({jbool(p, "this_pc"), jstr(p, "added_utc"), jstr(p, "expires_utc")});
+
+  auto g = api.call("GET", "/api/group");
+  if (g.status != 200) {
+    d.error = g.status == 404 ? "You're not in a crew yet. Ask the owner for an invite." : reply_error(g);
+    return d;
+  }
+  const auto gj = parse_object(g.body);
+  for (auto& m : jlist(gj, "members")) {
+    CrewMember c;
+    c.username = jstr(m, "username");
+    c.name = jstr(m, "name");
+    if (c.name.empty()) c.name = c.username;
+    c.role = jstr(m, "role");
+    c.state = jstr(m, "state");
+    c.game_id = jstr(m, "game_id");
+    c.game = jstr(m, "game");
+    c.since_utc = jstr(m, "since_utc");
+    c.last_seen_utc = jstr(m, "last_seen_utc");
+    c.build_ok = jbool(m, "build_matches", true) || c.state == "offline";
+    d.members.push_back(std::move(c));
+  }
+  const auto videos = api.call("GET", "/api/multicam");
+  const auto vj = parse_object(videos.body);
+  for (auto& x : jlist(vj, "videos")) {
+    CrewVideo c;
+    c.id = jstr(x, "id");
+    c.owner = jstr(x, "owner");
+    c.owner_name = jstr(x, "owner_name");
+    if (c.owner_name.empty()) c.owner_name = c.owner;
+    c.session_id = jstr(x, "session_id");
+    c.game_id = jstr(x, "game_id");
+    c.game = jstr(x, "game");
+    c.match_key = jstr(x, "match_key");
+    c.start_utc = jstr(x, "start_utc");
+    c.kind = jstr(x, "kind");
+    c.title = jstr(x, "title");
+    c.duration_ms = jint(x, "duration_ms");
+    c.bytes = jint(x, "bytes");
+    c.range_start_ms = jint(x, "range_start_ms");
+    c.range_end_ms = jint(x, "range_end_ms");
+    c.shared_utc = jstr(x, "shared_utc");
+    c.until_utc = jstr(x, "until_utc");
+    if (!c.id.empty()) d.videos.push_back(std::move(c));
+  }
+  const auto requests = api.call("GET", "/api/requests");
+  const auto rj = parse_object(requests.body);
+  for (auto& x : jlist(rj, "requests")) {
+    CrewRequest c;
+    c.id = jint(x, "id");
+    c.kind = jstr(x, "kind");
+    c.requester = jstr(x, "requester");
+    c.requester_name = jstr(x, "requester_name");
+    c.owner = jstr(x, "owner");
+    c.owner_name = jstr(x, "owner_name");
+    c.session_id = jstr(x, "session_id");
+    c.game_id = jstr(x, "game_id");
+    c.game = jstr(x, "game");
+    c.match_key = jstr(x, "match_key");
+    c.start_utc = jstr(x, "start_utc");
+    c.note = jstr(x, "note");
+    c.status = jstr(x, "status");
+    c.upload_id = jstr(x, "upload_id");
+    c.created_utc = jstr(x, "created_utc");
+    c.range_start_ms = jint(x, "range_start_ms");
+    c.range_end_ms = jint(x, "range_end_ms");
+    c.est_bytes = jint(x, "est_bytes");
+    c.sent_bytes = jint(x, "sent_bytes");
+    c.bytes = jint(x, "bytes");
+    c.for_me = jbool(x, "for_me");
+    c.mine = jbool(x, "mine");
+    c.owner_ok = jbool(x, "owner_ok");
+    d.requests.push_back(std::move(c));
+  }
+  d.ok = videos.status == 200 && requests.status == 200;
+  if (!d.ok) d.error = reply_error(videos.status == 200 ? requests : videos);
+  return d;
 }
 
-std::optional<std::pair<fs::path, Session>> find_session(const fs::path& root, const std::string& id) {
+fs::path crew_cache_file(const std::string& upload_id) {
+  std::string safe;
+  for (char c : upload_id)
+    if (std::isalnum((unsigned char)c)) safe += c;
+  return paths::app_data() / L"crew" / widen(safe + ".mp4");
+}
+
+bool crew_cached(const CrewVideo& v) {
+  // Finished downloads only: a half one has another name. The server may have made its
+  // copy smaller since; the bigger one here is just as good.
   std::error_code ec;
+  const auto f = crew_cache_file(v.id);
+  return fs::exists(f, ec) && fs::file_size(f, ec) > 0;
+}
+
+bool download_crew_video(const CrewVideo& v, const std::function<bool()>& cancel,
+                         const std::function<void(uint64_t, uint64_t)>& progress, std::string* err) {
+  if (crew_cached(v)) return true;
+  const fs::path dst = crew_cache_file(v.id);
+  std::error_code ec;
+  fs::create_directories(dst.parent_path(), ec);
+  const auto space = fs::space(dst.parent_path(), ec);
+  if (!ec && (int64_t)space.available < v.bytes + (200LL << 20)) {
+    if (err) *err = "there isn't enough space on this PC";
+    return false;
+  }
+  ServerApi api;
+  if (!open_api(api, err)) return false;
+  return api.download("/api/uploads/" + v.id + "/media", v.bytes, dst, cancel, progress, err);
+}
+
+bool ask_for_clip(const ClipAsk& a, std::string* err) {
+  ServerApi api;
+  if (!open_api(api, err)) return false;
+  json b = {{"owner", a.owner}, {"note", a.note}};
+  if (a.session_id.empty()) b["kind"] = "any";
+  else {
+    // About 60 Mbit/s at full quality plus audio: a rough size so the owner knows what they're sending.
+    b.update({{"kind", "range"}, {"session_id", a.session_id}, {"game_id", a.game_id}, {"game_name", a.game}, {"match_key", a.match_key},
+              {"start_utc", a.start_utc}, {"range_start_ms", a.range_start_ms}, {"range_end_ms", a.range_end_ms},
+              {"est_bytes", (a.range_end_ms - a.range_start_ms) * 60'000'000LL / 8 / 1000}});
+  }
+  auto r = api.call("POST", "/api/requests", b.dump(-1, ' ', false, json::error_handler_t::replace));
+  if (r.status == 200 || r.status == 201) return true;
+  if (err) *err = reply_error(r);
+  return false;
+}
+
+// ---------------------------------------------------------------- outbox
+
+namespace {
+std::mutex g_outbox_mu;
+fs::path outbox_file() { return paths::app_data() / L"crew" / L"outbox.json"; }
+
+std::vector<OutboxItem> read_outbox() {
+  std::vector<OutboxItem> out;
+  const auto t = read_file(outbox_file());
+  const json j = parse_object(t ? *t : "");
+  for (auto& x : jlist(j, "items")) {
+    OutboxItem i{jstr(x, "key"), jstr(x, "file"), jstr(x, "title"), jstr(x, "session_id"), jstr(x, "game_id"), jstr(x, "game"),
+                 jstr(x, "match_key"), jstr(x, "start_utc"), jint(x, "duration_ms"), jint(x, "range_start_ms"), jint(x, "range_end_ms"),
+                 jint(x, "request_id"), jstr(x, "upload_id")};
+    if (!i.key.empty() && !i.file.empty()) out.push_back(std::move(i));
+  }
+  return out;
+}
+void write_outbox(const std::vector<OutboxItem>& items) {
+  json list = json::array();
+  for (auto& i : items)
+    list.push_back({{"key", i.key}, {"file", i.file}, {"title", i.title}, {"session_id", i.session_id}, {"game_id", i.game_id}, {"game", i.game},
+                    {"match_key", i.match_key}, {"start_utc", i.start_utc}, {"duration_ms", i.duration_ms}, {"range_start_ms", i.range_start_ms},
+                    {"range_end_ms", i.range_end_ms}, {"request_id", i.request_id}, {"upload_id", i.upload_id}});
+  std::error_code ec;
+  fs::create_directories(outbox_file().parent_path(), ec);
+  atomic_write(outbox_file(), json{{"items", list}}.dump(2, ' ', false, json::error_handler_t::replace));
+}
+}  // namespace
+
+std::vector<OutboxItem> load_outbox() {
+  std::lock_guard lk(g_outbox_mu);
+  return read_outbox();
+}
+void add_to_outbox(OutboxItem item) {
+  std::lock_guard lk(g_outbox_mu);
+  auto items = read_outbox();
+  auto it = std::find_if(items.begin(), items.end(), [&](auto& i) { return i.key == item.key; });
+  if (it != items.end()) *it = std::move(item);
+  else items.push_back(std::move(item));
+  write_outbox(items);
+}
+void drop_from_outbox(const std::string& key) {
+  std::lock_guard lk(g_outbox_mu);
+  auto items = read_outbox();
+  if (std::erase_if(items, [&](auto& i) { return i.key == key; })) write_outbox(items);
+}
+
+// ---------------------------------------------------------------- what's on this PC
+
+std::optional<std::pair<fs::path, Session>> find_session(const fs::path& root, const std::string& id) {
+  if (id.empty()) return std::nullopt;
+  std::error_code ec;
+  // Session folders carry their id as their name; look inside the rest only if that fails.
+  if (auto s = load_session(root / widen(id) / L"session.json"); s && s->id == id) return std::make_pair(root / widen(id), *s);
   for (auto it = fs::recursive_directory_iterator(root, fs::directory_options::skip_permission_denied, ec);
        it != fs::recursive_directory_iterator(); it.increment(ec)) {
     if (ec) break;
@@ -72,192 +288,59 @@ std::optional<std::pair<fs::path, Session>> find_session(const fs::path& root, c
   return std::nullopt;
 }
 
-}  // namespace
-
-CrewData fetch_crew() {
-  CrewData d;
-  ServerApi api;
-  std::string err;
-  if (!api.open(&err)) {
-    d.error = "No Crew Clips yet. Import the setup file your friend sent you in Settings \u203a Crew Clips.";
-    return d;
-  }
-  d.configured = true;
-  if (!api.has_credentials()) {
-    d.error = "Sign in to Crew Clips in Settings \u203a Crew Clips.";
-    return d;
-  }
-  d.me = api.username();
-  auto me = api.call("GET", "/api/me");
-  if (me.status != 200) {
-    d.error = "Can't reach Crew Clips: " + reply_error(me);
-    return d;
-  }
-  auto mj = parse_object(me.body);
-  d.cap_bytes = i64(mj, "weekly_cap_bytes");
-  d.used_bytes = i64(mj, "used_bytes");
-  d.week_resets_utc = str(mj, "week_resets_utc");
-  d.group = str(mj, "group");
-  if (d.me.empty()) d.me = str(mj, "username");
-
-  auto g = api.call("GET", "/api/group");
-  if (g.status == 404) {
-    d.error = "You're not in a group yet. Ask your friend for an invite code.";
-    return d;
-  }
-  if (g.status != 200) {
-    d.error = "Crew Clips: " + reply_error(g);
-    return d;
-  }
-  auto gj = parse_object(g.body);
-  if (auto it = gj.find("members"); it != gj.end() && it->is_array())
-    for (auto& m : *it) {
-      if (!m.is_object()) continue;
-      CrewMember c;
-      c.name = str(m, "username");
-      c.role = str(m, "role");
-      c.state = str(m, "state");
-      c.game_id = str(m, "game_id");
-      c.build_ok = m.value("build_matches", true) || c.state == "offline";
-      d.members.push_back(std::move(c));
-    }
-  auto v = api.call("GET", "/api/multicam?match_key=");
-  if (v.status == 200) {
-    auto vj = parse_object(v.body);
-    if (auto it = vj.find("videos"); it != vj.end() && it->is_array())
-      for (auto& x : *it) {
-        if (!x.is_object()) continue;
-        CrewVideo c;
-        c.id = str(x, "id");
-        c.owner = str(x, "owner");
-        c.session_id = str(x, "session_id");
-        c.game_id = str(x, "game_id");
-        c.match_key = str(x, "match_key");
-        c.start_utc = str(x, "start_utc");
-        c.kind = str(x, "kind");
-        c.duration_ms = i64(x, "duration_ms");
-        c.bytes = i64(x, "bytes");
-        c.range_start_ms = i64(x, "range_start_ms");
-        c.range_end_ms = i64(x, "range_end_ms");
-        d.videos.push_back(std::move(c));
-      }
-  }
-  auto r = api.call("GET", "/api/requests");
-  if (r.status == 200) {
-    auto rj = parse_object(r.body);
-    if (auto it = rj.find("requests"); it != rj.end() && it->is_array())
-      for (auto& x : *it) {
-        if (!x.is_object()) continue;
-        CrewRequest c;
-        c.id = i64(x, "id");
-        c.requester = str(x, "requester");
-        c.owner = str(x, "owner");
-        c.session_id = str(x, "session_id");
-        c.match_key = str(x, "match_key");
-        c.status = str(x, "status");
-        c.upload_id = str(x, "upload_id");
-        c.created_utc = str(x, "created_utc");
-        c.range_start_ms = i64(x, "range_start_ms");
-        c.range_end_ms = i64(x, "range_end_ms");
-        c.est_bytes = i64(x, "est_bytes");
-        c.for_me = x.value("for_me", false);
-        d.requests.push_back(std::move(c));
-      }
-  }
-  d.ok = true;
-  return d;
-}
-
-fs::path crew_cache_file(const std::string& upload_id) {
-  std::string safe;
-  for (char c : upload_id)
-    if (std::isalnum((unsigned char)c)) safe += c;
-  return paths::app_data() / L"crew" / widen(safe + ".mp4");
-}
-
-bool download_crew_video(const CrewVideo& v, const std::function<bool()>& cancel,
-                         const std::function<void(double)>& progress, std::string* err) {
-  fs::path dst = crew_cache_file(v.id);
+std::optional<LocalClip> local_clip(const fs::path& dir, const Session& s, const json& clip) {
+  const std::string file = jstr(clip, "file");
+  LocalClip c;
+  c.file = dir / widen(file);
   std::error_code ec;
-  if (fs::exists(dst, ec) && (int64_t)fs::file_size(dst, ec) == v.bytes) return true;
-  fs::create_directories(dst.parent_path(), ec);
-  ServerApi api;
-  if (!open_api(api, err)) return false;
-  return api.download("/api/uploads/" + v.id + "/media", dst, cancel,
-                      [&](uint64_t done, uint64_t total) {
-                        if (progress) progress(total ? (double)done / (double)total : 0.0);
-                      },
-                      err);
+  if (file.empty() || !fs::exists(c.file, ec)) return std::nullopt;
+  c.bytes = (int64_t)fs::file_size(c.file, ec);
+  c.title = jstr(clip, "label");
+  c.start_ms = jint(clip, "start_ms");
+  c.end_ms = jint(clip, "end_ms");
+  c.session_id = s.id;
+  c.game_id = s.game_id;
+  c.game = s.game_name;
+  c.match_key = jstr(s.extra, "match_key");
+  c.start_utc = s.started_utc;
+  return c;
 }
 
-bool request_full_quality(const CrewVideo& from, int64_t start_ms, int64_t end_ms, std::string* err) {
-  ServerApi api;
-  if (!open_api(api, err)) return false;
-  // About 60 Mbit/s at full quality plus audio: a rough size so the owner knows what they're sending.
-  int64_t est = (end_ms - start_ms) * 60'000'000LL / 8 / 1000;
-  json b = {{"owner", from.owner}, {"session_id", from.session_id}, {"match_key", from.match_key},
-            {"range_start_ms", start_ms}, {"range_end_ms", end_ms}, {"est_bytes", est}};
-  auto r = api.call("POST", "/api/requests", b.dump());
-  if (r.status != 201) {
-    if (err) *err = reply_error(r);
-    return false;
-  }
-  return true;
+OutboxItem to_outbox(const LocalClip& c, int64_t request_id) {
+  OutboxItem i;
+  // The same clip shared twice is one transfer; answering a request is its own.
+  i.key = request_id ? "clip:r" + std::to_string(request_id) : "clip:" + c.session_id + "/" + narrow(c.file.filename().wstring());
+  i.file = narrow(c.file.wstring());
+  i.title = c.title;
+  i.session_id = c.session_id;
+  i.game_id = c.game_id;
+  i.game = c.game;
+  i.match_key = c.match_key;
+  i.start_utc = c.start_utc;
+  i.duration_ms = c.end_ms - c.start_ms;
+  i.range_start_ms = c.start_ms;
+  i.range_end_ms = c.end_ms;
+  i.request_id = request_id;
+  return i;
 }
 
-bool answer_full_quality(const CrewRequest& r, bool approve, const fs::path& recordings_root,
-                         const std::function<bool()>& cancel, const std::function<void(double)>& progress,
-                         std::string* err) {
-  ServerApi api;
-  if (!open_api(api, err)) return false;
-  auto decide = [&](bool yes) {
-    auto d = api.call("POST", std::format("/api/requests/{}/decision", r.id), json{{"approve", yes}}.dump());
-    if (d.status != 200) {
-      if (err) *err = reply_error(d);
-      return false;
-    }
-    return true;
-  };
-  if (!approve) return decide(false);
-
-  if (r.status == "awaiting_owner") return decide(true);  // already uploaded, just say yes
-  auto found = find_session(recordings_root, r.session_id);
-  if (!found || found->second.files.empty()) {
-    if (err) *err = "that recording isn't on this PC any more";
-    return false;
-  }
-  auto& [dir, s] = *found;
-  const fs::path src = dir / widen(s.files.front().name);
-  const fs::path cut = dir / widen(std::format("request-{}.mp4", r.id));
+std::vector<LocalClip> local_clips(const fs::path& root, size_t limit) {
+  std::vector<fs::path> dirs;
   std::error_code ec;
-  if (!fs::exists(cut, ec)) {
-    if (progress) progress(0.05);
-    if (!cut_clip(src, cut, r.range_start_ms, r.range_end_ms, true, err)) return false;
-  }
-  if (progress) progress(0.5);
-  const int64_t bytes = (int64_t)fs::file_size(cut, ec);
-  std::string id = r.upload_id;
-  int64_t chunk = 8 << 20;
-  if (id.empty()) {
-    json tracks = json::array();
-    for (auto& t : s.tracks) tracks.push_back(t.name);
-    json b = {{"kind", "full"}, {"request_id", r.id}, {"bytes", bytes}, {"session_id", s.id}, {"game_id", s.game_id},
-              {"match_key", r.match_key}, {"start_utc", s.started_utc}, {"duration_ms", r.range_end_ms - r.range_start_ms},
-              {"range_start_ms", r.range_start_ms}, {"range_end_ms", r.range_end_ms}, {"tracks", tracks}};
-    auto u = api.call("POST", "/api/uploads", b.dump());
-    if (u.status != 201) {
-      if (err) *err = reply_error(u);
-      return false;
+  for (auto& e : fs::directory_iterator(root, ec))
+    if (e.is_directory(ec)) dirs.push_back(e.path());
+  std::sort(dirs.rbegin(), dirs.rend());
+  std::vector<LocalClip> out;
+  for (auto& dir : dirs) {
+    if (out.size() >= limit) break;
+    auto s = load_session(dir / L"session.json");
+    if (!s) continue;
+    const auto& clips = jlist(s->extra, "clips");
+    for (auto it = clips.rbegin(); it != clips.rend() && out.size() < limit; ++it) {
+      if (auto c = local_clip(dir, *s, *it)) out.push_back(std::move(*c));
     }
-    auto j = parse_object(u.body);
-    id = str(j, "id");
-    chunk = std::clamp<int64_t>(i64(j, "chunk_bytes"), 1 << 20, 16 << 20);
   }
-  if (!push_file(api, id, cut, chunk, cancel, progress, err)) return false;
-  if (!decide(true)) return false;
-  fs::remove(cut, ec);
-  log_info("sent full quality for request {} ({})", r.id, format_bytes((uint64_t)bytes));
-  return true;
+  return out;
 }
 
 }  // namespace gl

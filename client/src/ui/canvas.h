@@ -44,6 +44,7 @@ class Canvas {
   // Wrapping text, top-aligned.
   void para(const std::wstring& s, D2D1_RECT_F r, float size, UINT32 c, float a = 1.f,
             DWRITE_TEXT_ALIGNMENT al = DWRITE_TEXT_ALIGNMENT_LEADING);
+  float para_height(const std::wstring& s, float width, float size);  // how tall para() will be
   float text_width(const std::wstring& s, float size, DWRITE_FONT_WEIGHT w = DWRITE_FONT_WEIGHT_NORMAL);
 
   // Picture from a file, scaled to cover r (cropped), rounded corners. False if it can't load.

@@ -110,7 +110,7 @@ void FriendServer::routes() {
     auto c = auth(req, res, false);
     if (!c) return;
     std::lock_guard lk(d.mutex());
-    Stmt s(d.raw(), "SELECT u.weekly_cap_bytes, COALESCE(g.name,''), COALESCE(g.invite_code,'') FROM users u LEFT JOIN groups g ON g.id=u.group_id WHERE u.id=?");
+    Stmt s(d.raw(), "SELECT u.weekly_cap_bytes, COALESCE(g.name,''), COALESCE(g.invite_code,''), u.must_change_password FROM users u LEFT JOIN groups g ON g.id=u.group_id WHERE u.id=?");
     s.bind(1, c->user_id);
     s.step();
     int64_t cap = s.i64(0);
@@ -120,7 +120,7 @@ void FriendServer::routes() {
     dv.bind(1, c->user_id);
     while (dv.step()) pcs.push_back({{"this_pc", dv.str(0) == c->fingerprint}, {"added_utc", utc_iso(dv.i64(1))}, {"expires_utc", utc_iso(dv.i64(2))}});
     const bool lead = c->role == "owner";
-    reply(res, 200, {{"username", c->username}, {"name", c->name}, {"role", c->role}, {"is_admin", c->admin}, {"group", s.str(1)},
+    reply(res, 200, {{"username", c->username}, {"name", c->name}, {"role", c->role}, {"is_admin", c->admin}, {"must_change_password", s.i64(3) != 0}, {"group", s.str(1)},
                      {"invite_code", lead ? s.str(2) : ""}, {"invite", lead && !s.str(2).empty() ? invite_line(s.str(2)) : ""},
                      {"weekly_cap_bytes", cap}, {"used_bytes", used}, {"cap_warning", used * 100 >= cap * 80},
                      {"week_resets_utc", utc_iso(week_start_ms(now_ms()) + 7 * 86400000LL)},

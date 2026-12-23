@@ -192,9 +192,11 @@ TEST("server: setup, sign-in, build sync, machine binding, lockout") {
   CHECK_EQ(mj["group"].get<std::string>(), std::string("Crew"));
   CHECK_EQ(mj["weekly_cap_bytes"].get<int64_t>(), 9 * GB);
   CHECK_EQ(mj["invite_code"].get<std::string>(), *code);
+  CHECK(mj["must_change_password"].get<bool>());
 
   auto pw = s.post("/api/password", {{"old_password", sam->temp_password}, {"new_password", "a-better-pass"}});
   CHECK(pw && pw->status == 200);
+  CHECK(!json::parse(s.get("/api/me")->body)["must_change_password"].get<bool>());
   Client s2(e, &sam->device);
   CHECK_EQ(s2.login("sam", "a-better-pass", "pc-2"), 403);  // setup file already bound to pc-1
   CHECK_EQ(s2.login("sam", "a-better-pass", "pc-1"), 200);
