@@ -17,6 +17,7 @@ ManifestDPIAware true
 !define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\LobbyTapes"
 ; What the app was called up to build 104. That version is replaced, not left next to this one.
 !define OLD_APP "Game Layers"
+!define OLD_EXE "GameLayers.exe"
 !define OLD_UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\GameLayers"
 !define RUN_KEY "Software\Microsoft\Windows\CurrentVersion\Run"
 
@@ -49,10 +50,43 @@ VIAddVersionKey "LegalCopyright" "${APP}"
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "English"
 
+; Closes a running copy like the tray's Quit does; it finishes any recording first. Windows doesn't let anyone
+; write to a program that's still running, so this also sees a copy that closed its window but got stuck after that.
+; Two minutes is far more than saving a match takes. After that a silent setup ends it: a match that was
+; still being saved is finished by the next start.
+!macro CloseCopy DIR FILE NAME
+  !define ID ${__LINE__}
+  IfFileExists "${DIR}\${FILE}" 0 closed_${ID}
+  ask_${ID}:
+    ExecWait '"${DIR}\${FILE}" --quit' $5
+    StrCpy $4 120  ; half seconds
+  look_${ID}:
+    ClearErrors
+    FileOpen $5 "${DIR}\${FILE}" a
+    IfErrors 0 free_${ID}
+    Sleep 500
+    IntOp $4 $4 - 1
+    IntCmp $4 0 stuck_${ID} stuck_${ID} look_${ID}
+  stuck_${ID}:
+    MessageBox MB_OKCANCEL|MB_ICONINFORMATION "${NAME} is still closing. It may be saving a match: give it a moment, then press OK." /SD IDCANCEL IDOK ask_${ID}
+    IfSilent +2
+      Abort
+    nsExec::Exec '"$SYSDIR\taskkill.exe" /F /IM "${FILE}"'
+    Pop $5
+    Sleep 2000
+    ClearErrors
+    FileOpen $5 "${DIR}\${FILE}" a
+    IfErrors 0 free_${ID}
+    Abort
+  free_${ID}:
+    FileClose $5
+  closed_${ID}:
+  !undef ID
+!macroend
+
 Function CloseRunning
-  ; Ask a running copy to quit like the tray's Quit does; it finishes any recording first.
-  IfFileExists "$INSTDIR\${EXE}" 0 +2
-    ExecWait '"$INSTDIR\${EXE}" --quit'
+  !insertmacro CloseCopy "$INSTDIR" "${EXE}" "${APP}"
+  ; A copy that runs from another folder.
   FindWindow $0 "LobbyTapesMain"
   IntCmp $0 0 done
     MessageBox MB_OKCANCEL|MB_ICONINFORMATION "${APP} is still running. Quit it from the tray icon (next to the clock), then press OK." /SD IDCANCEL IDOK +2
@@ -72,6 +106,8 @@ Function ReplaceOldName
   ; Its own uninstaller closes it (a recording in progress is saved) and takes away only its own files.
   ; Silent, it leaves settings and recordings; the app takes those over when it starts.
   IfFileExists "$1\Uninstall ${OLD_APP}.exe" 0 done
+    ; Build 104 could get stuck while closing, and its uninstaller doesn't notice.
+    !insertmacro CloseCopy "$1" "${OLD_EXE}" "${OLD_APP}"
     ExecWait '"$1\Uninstall ${OLD_APP}.exe" /S _?=$1' $3
     IntCmp $3 0 0 done done
     Delete "$1\Uninstall ${OLD_APP}.exe"

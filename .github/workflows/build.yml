@@ -249,6 +249,19 @@ jobs:
           if ($p.ExitCode -ne 0) { throw "update install exited with $($p.ExitCode)" }
           if (-not $app.HasExited) { Stop-Process -Id $app.Id -Force; throw "the update didn't close the running copy" }
           Write-Host "Update install closed the running copy and replaced it"
+          # A copy that's stuck can't be asked to close: setup ends it after two minutes.
+          Add-Type -Namespace Win -Name Freeze -MemberDefinition '[DllImport("ntdll.dll")] public static extern int NtSuspendProcess(IntPtr p);'
+          $app = Start-Process "$dir\LobbyTapes.exe" -ArgumentList "--tray" -PassThru
+          Start-Sleep -Seconds 5
+          $null = [Win.Freeze]::NtSuspendProcess($app.Handle)
+          $t = Get-Date
+          $p = Start-Process $setup.FullName -ArgumentList "/S" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "setup over a stuck copy exited with $($p.ExitCode)" }
+          if (-not $app.HasExited) { Stop-Process -Id $app.Id -Force; throw "setup left the stuck copy running" }
+          $app = Start-Process "$dir\LobbyTapes.exe" -ArgumentList "--tray" -PassThru
+          Start-Sleep -Seconds 5
+          if ($app.HasExited) { throw "Lobby Tapes doesn't open after a stuck copy was ended" }
+          Write-Host "Setup got past a stuck copy in $([int]((Get-Date) - $t).TotalSeconds - 5) s"
           $u = Start-Process "$dir\Uninstall Lobby Tapes.exe" -ArgumentList "/S" -Wait -PassThru
           Start-Sleep -Seconds 3   # the uninstaller copies itself to TEMP and finishes from there
           if (Test-Path "$dir\LobbyTapes.exe") { throw "uninstall left LobbyTapes.exe behind" }
@@ -308,6 +321,18 @@ jobs:
           if (Test-Path "$local\GameLayers") { throw "the old settings folder is still there" }
           if (Test-Path "$videos\GameLayers") { throw "the old recordings folder is still there" }
 
+          # Build 104 sometimes got stuck while closing (seen here once): setup still replaces it.
+          Add-Type -Namespace Win -Name Freeze -MemberDefinition '[DllImport("ntdll.dll")] public static extern int NtSuspendProcess(IntPtr p);'
+          Start-Process $old.FullName -ArgumentList "/S" -Wait
+          $app = Start-Process "$local\Programs\Game Layers\GameLayers.exe" -ArgumentList "--tray" -PassThru
+          Start-Sleep -Seconds 5
+          $null = [Win.Freeze]::NtSuspendProcess($app.Handle)
+          $p = Start-Process $setup.FullName -ArgumentList "/S" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "setup over a stuck build 104 exited with $($p.ExitCode)" }
+          if (-not $app.HasExited) { Stop-Process -Id $app.Id -Force; throw "setup left the stuck build 104 running" }
+          if (Test-Path "$local\Programs\Game Layers") { throw "the stuck build 104 left its program folder" }
+          Write-Host "Setup replaced a stuck build 104"
+
           # The same without the installer: the old copy (unzipped by hand) still runs when Lobby Tapes starts.
           Start-Process $old.FullName -ArgumentList "/S" -Wait
           $app = Start-Process "$local\Programs\Game Layers\GameLayers.exe" -ArgumentList "--tray" -PassThru
@@ -356,6 +381,9 @@ jobs:
         shell: pwsh
         run: |
           Copy-Item setup/*.exe package/
+          # When a step above stopped halfway it's still installed: that shouldn't fail this one too.
+          $left = "$env:LOCALAPPDATA\Programs\Lobby Tapes\Uninstall Lobby Tapes.exe"
+          if (Test-Path $left) { Stop-Process -Name LobbyTapes -Force -ErrorAction SilentlyContinue; Start-Process $left -ArgumentList "/S" -Wait; Start-Sleep -Seconds 5 }
           python -X utf8 src/tests/windows_update.py package "$env:RUNNER_TEMP\shots"
           if ($LASTEXITCODE -ne 0) { throw "updating doesn't work" }
 
