@@ -24,6 +24,7 @@ class SettingsWindow {
   std::function<void(const Config&)> on_changed;
   std::function<void()> on_open_crew;      // the Crew page: connecting, your name, password, PCs
   std::function<void()> on_selftest;       // run the self-test, show the result
+  std::function<void()> on_update;         // look for a new version, or restart into the one that's ready
 
   std::function<void()> on_bench_start;    // the user said yes to the PC test
   std::function<void()> on_bench_stop;
@@ -33,6 +34,7 @@ class SettingsWindow {
   void create(HINSTANCE inst, const std::wstring& build_text, HWND parent = nullptr);
   void show(const Config& cfg, int page = 0);
   void set_server_text(const std::wstring& s, bool configured);
+  void set_update(const std::wstring& text, bool ready, bool busy);  // About: what's known about new versions
   void set_cfg(const Config& c) { cfg_ = c; if (hwnd_) InvalidateRect(hwnd_, nullptr, FALSE); }
   void set_bench(const BenchView& v) { bench_ = v; if (hwnd_) InvalidateRect(hwnd_, nullptr, FALSE); }
   HWND hwnd() const { return hwnd_; }
@@ -51,7 +53,8 @@ class SettingsWindow {
   bool child_ = false;
   Canvas cv_;
   Config cfg_;
-  std::wstring build_, server_text_;
+  std::wstring build_, server_text_, update_text_;
+  bool update_ready_ = false, update_busy_ = false;
   bool server_configured_ = false;
   int page_ = 0;
   bool advanced_ = false;  // Recording: the Advanced encoding section is open

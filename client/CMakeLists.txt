@@ -36,6 +36,8 @@ add_executable(LobbyTapes WIN32
   src/server_link.cpp
   src/sync.cpp
   src/thumbs.cpp
+  src/update_fetch.cpp
+  src/updater.cpp
   src/video_encoder.cpp
   src/ui/canvas.cpp
   src/ui/gfx.cpp
@@ -47,6 +49,7 @@ add_executable(LobbyTapes WIN32
   src/ui/crew_pages.cpp
   src/ui/crew_admin.cpp
   src/ui/settings.cpp
+  src/ui/splash.cpp
   src/ui/welcome.cpp
   res/app.rc
 )
@@ -58,7 +61,7 @@ target_link_options(LobbyTapes PRIVATE -municode)
 target_link_libraries(LobbyTapes PRIVATE gl_common gl_ffmpeg
   d3d11 dxgi d2d1 dwrite windowscodecs runtimeobject
   mmdevapi ole32 oleaut32 uuid avrt ksuser winmm
-  winhttp ncrypt version psapi mfplat mfplay mfreadwrite mfuuid propsys crypt32 comctl32 comdlg32 uxtheme dwmapi shcore shell32 user32 gdi32 advapi32 ws2_32)
+  winhttp bcrypt ncrypt version psapi mfplat mfplay mfreadwrite mfuuid propsys crypt32 comctl32 comdlg32 uxtheme dwmapi shcore shell32 user32 gdi32 advapi32 ws2_32)
 
 # FFmpeg DLLs next to the exe, so it runs straight from the build folder.
 add_custom_command(TARGET LobbyTapes POST_BUILD
@@ -73,3 +76,22 @@ if(GL_STRIP)
     COMMAND ${CMAKE_OBJCOPY} --only-keep-debug $<TARGET_FILE:LobbyTapes> $<TARGET_FILE_DIR:LobbyTapes>/LobbyTapes.dbg
     COMMAND ${CMAKE_OBJCOPY} --strip-all $<TARGET_FILE:LobbyTapes>)
 endif()
+
+# The small setup people download first: the splash, then everything else from GitHub. Updates use it too.
+add_executable(LobbyTapesSetup WIN32
+  setup/main.cpp
+  src/http.cpp
+  src/update_fetch.cpp
+  src/ui/gfx.cpp
+  src/ui/splash.cpp
+  setup/setup.rc
+)
+set_target_properties(LobbyTapesSetup PROPERTIES OUTPUT_NAME "Lobby-Tapes-Setup")
+add_dependencies(LobbyTapesSetup gl_version)
+target_include_directories(LobbyTapesSetup PRIVATE src)
+set_source_files_properties(setup/setup.rc PROPERTIES INCLUDE_DIRECTORIES "${GL_GEN_DIR};${CMAKE_CURRENT_SOURCE_DIR}/res")
+target_compile_options(LobbyTapesSetup PRIVATE -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers)
+target_link_options(LobbyTapesSetup PRIVATE -municode)
+target_link_libraries(LobbyTapesSetup PRIVATE gl_common
+  d2d1 dwrite winhttp bcrypt crypt32 version ole32 uuid shell32 user32 gdi32 advapi32)
+gl_strip(LobbyTapesSetup)

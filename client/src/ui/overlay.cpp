@@ -12,68 +12,6 @@ namespace {
 
 float ease_out(float t) { t = std::clamp(t, 0.f, 1.f); return 1 - (1 - t) * (1 - t) * (1 - t); }
 
-struct SplashState {
-  std::wstring build;
-  DWORD start = 0;
-  int duration = 1800;
-  int x = 0, y = 0;
-};
-constexpr int kSplashW = 440, kSplashH = 280;
-
-void paint_splash(HWND h, SplashState* s) {
-  const float t = (GetTickCount() - s->start) / 1000.f;
-  const float total = s->duration / 1000.f;
-  float alpha = std::min(1.f, t / 0.25f);
-  if (t > total - 0.35f) alpha = std::max(0.f, (total - t) / 0.35f);
-  HBITMAP bmp = render_dib(kSplashW, kSplashH, [&](ID2D1RenderTarget* rt) {
-    ComPtr<ID2D1SolidColorBrush> bg, border;
-    rt->CreateSolidColorBrush(rgb(kNight, 0.97f), &bg);
-    rt->CreateSolidColorBrush(rgb(0xFFFFFF, 0.08f), &border);
-    D2D1_ROUNDED_RECT rr{{0.5f, 0.5f, kSplashW - 0.5f, kSplashH - 0.5f}, 18, 18};
-    rt->FillRoundedRectangle(rr, bg.Get());
-    rt->DrawRoundedRectangle(rr, border.Get(), 1);
-    // Logo: grows in, then the inner layer "lands" (the logo animation, short form).
-    const float k = ease_out(t / 0.6f);
-    const float size = 96 + 16 * k;
-    const float cx = kSplashW / 2.f, cy = 104;
-    rt->SetTransform(D2D1::Matrix3x2F::Rotation(-8 * (1 - k), {cx, cy}));
-    draw_mark(rt, {cx - size / 2, cy - size / 2, cx + size / 2, cy + size / 2}, k);
-    rt->SetTransform(D2D1::Matrix3x2F::Identity());
-    const float ta = ease_out((t - 0.35f) / 0.4f);
-    draw_text(rt, L"Lobby Tapes", {0, 172, (float)kSplashW, 210}, 28, kText, DWRITE_FONT_WEIGHT_SEMI_BOLD,
-              DWRITE_TEXT_ALIGNMENT_CENTER, ta);
-    draw_text(rt, s->build, {0, 212, (float)kSplashW, 236}, 13, kMuted, DWRITE_FONT_WEIGHT_NORMAL,
-              DWRITE_TEXT_ALIGNMENT_CENTER, ta);
-    // Progress line in brand gradient.
-    D2D1_GRADIENT_STOP st[3] = {{0.f, rgb(kCyan)}, {0.5f, rgb(kViolet)}, {1.f, rgb(kPink)}};
-    ComPtr<ID2D1GradientStopCollection> coll;
-    rt->CreateGradientStopCollection(st, 3, &coll);
-    ComPtr<ID2D1LinearGradientBrush> line;
-    rt->CreateLinearGradientBrush({{120, 0}, {320, 0}}, coll.Get(), &line);
-    const float p = std::clamp(t / std::max(0.1f, total - 0.4f), 0.f, 1.f);
-    rt->FillRoundedRectangle({{120, 252, 120 + 200 * p, 255}, 1.5f, 1.5f}, line.Get());
-  });
-  present_layered(h, bmp, s->x, s->y, kSplashW, kSplashH, (BYTE)(alpha * 255));
-  DeleteObject(bmp);
-}
-
-LRESULT CALLBACK splash_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
-  auto* s = reinterpret_cast<SplashState*>(GetWindowLongPtrW(h, GWLP_USERDATA));
-  if (m == WM_TIMER && s) {
-    if (GetTickCount() - s->start >= (DWORD)s->duration) {
-      DestroyWindow(h);
-      return 0;
-    }
-    paint_splash(h, s);
-    return 0;
-  }
-  if (m == WM_DESTROY && s) {
-    delete s;
-    SetWindowLongPtrW(h, GWLP_USERDATA, 0);
-  }
-  return DefWindowProcW(h, m, w, l);
-}
-
 // A soft two-note chime, built once as an in-memory WAV.
 std::vector<char> make_chime(bool high) {
   const int rate = 44100;
@@ -111,31 +49,6 @@ std::vector<char> make_chime(bool high) {
 }
 
 }  // namespace
-
-void show_splash(HINSTANCE inst, const std::wstring& build_text, int duration_ms) {
-  static bool reg = false;
-  if (!reg) {
-    WNDCLASSW wc{};
-    wc.lpfnWndProc = splash_proc;
-    wc.hInstance = inst;
-    wc.lpszClassName = L"LobbyTapesSplash";
-    wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-    RegisterClassW(&wc);
-    reg = true;
-  }
-  auto* s = new SplashState{build_text, GetTickCount(), duration_ms};
-  RECT wa{};
-  SystemParametersInfoW(SPI_GETWORKAREA, 0, &wa, 0);
-  s->x = wa.left + (wa.right - wa.left - kSplashW) / 2;
-  s->y = wa.top + (wa.bottom - wa.top - kSplashH) / 2;
-  HWND h = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST, L"LobbyTapesSplash", L"Lobby Tapes", WS_POPUP,
-                           s->x, s->y, kSplashW, kSplashH, nullptr, nullptr, inst, nullptr);
-  if (!h) { delete s; return; }
-  SetWindowLongPtrW(h, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(s));
-  paint_splash(h, s);
-  ShowWindow(h, SW_SHOWNOACTIVATE);
-  SetTimer(h, 1, 16, nullptr);
-}
 
 // ---- Badge ------------------------------------------------------------------
 constexpr int kBadgeH = 56;

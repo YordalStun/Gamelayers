@@ -39,7 +39,7 @@ constexpr UINT WM_CLIP_DONE = WM_APP + 50;  // wParam ok, lParam std::wstring* m
 constexpr UINT WM_LEVELS_DONE = WM_APP + 54;  // track levels measured for an older recording
 
 enum Hit {
-  H_NONE, H_BACK, H_GAME, H_MATCH, H_SETTINGS, H_CREW, H_ROOT, H_PLAY, H_TIMELINE, H_FRAME, H_MARKER,
+  H_NONE, H_BACK, H_GAME, H_MATCH, H_SETTINGS, H_CREW, H_ROOT, H_UPDATE, H_PLAY, H_TIMELINE, H_FRAME, H_MARKER,
   H_FOLDER, H_EXTERNAL, H_DELETE, H_REFRESH, H_CLIP_MODE, H_CLIP_IN, H_CLIP_OUT, H_CLIP_SAVE, H_CLIP_CANCEL,
   H_CLIP_PREVIEW, H_TAB, H_HL_SAVE, H_CLIP_PLAY, H_CLIP_SHOW, H_CLIP_SHARE, H_KEEP,
   H_ANGLE, H_ASK_FULL, H_AUDIO, H_EXP_MODE, H_EXP_TRACK
@@ -455,7 +455,8 @@ void LibraryWindow::scroll(float dy) {
 }
 
 void LibraryWindow::set_status(const LibraryStatus& s) {
-  if (s.recording == status_.recording && s.server == status_.server && s.server_mismatch == status_.server_mismatch)
+  if (s.recording == status_.recording && s.server == status_.server && s.server_mismatch == status_.server_mismatch &&
+      s.update_ready == status_.update_ready)
     return;
   status_ = s;
   if (hwnd_ && IsWindowVisible(hwnd_)) InvalidateRect(hwnd_, nullptr, FALSE);
@@ -521,6 +522,7 @@ void LibraryWindow::click(float x, float y) {
         if (std::none_of(export_sel_.begin(), export_sel_.end(), [](bool b) { return b; })) export_sel_[h->arg] = true;
       }
       break;
+    case H_UPDATE: if (on_update) on_update(); break;
     case H_ROOT: ShellExecuteW(hwnd_, L"open", root_.c_str(), nullptr, nullptr, SW_SHOWNORMAL); break;
     case H_REFRESH: refresh(); break;
     case H_PLAY:
@@ -1071,13 +1073,15 @@ void LibraryWindow::paint_header() {
 
   // Buttons on the right: Settings, Crew, Recordings folder.
   float x = W - kPad;
-  auto pill = [&](const std::wstring& t, int id) {
-    const float tw = cv_.text_width(t, 13.5f) + 28;
+  auto pill = [&](const std::wstring& t, int id, bool accent = false) {
+    const float tw = cv_.text_width(t, 13.5f) + (accent ? 34 : 28);
     D2D1_RECT_F r{x - tw, 22, x, 54};
     const bool hov = hover_id_ == id;
-    cv_.fill(r, hov ? kPanel2 : kPanel, 1, 16);
+    if (accent) cv_.hgrad(r, kCyan, kViolet, hov ? 1.f : 0.88f, 16);
+    else cv_.fill(r, hov ? kPanel2 : kPanel, 1, 16);
     cv_.stroke(r, 0xFFFFFF, hov ? 0.18f : 0.09f, 16);
-    cv_.text(t, r, 13.5f, kText, 1, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_CENTER);
+    cv_.text(t, r, 13.5f, accent ? kNight : kText, 1, accent ? DWRITE_FONT_WEIGHT_SEMI_BOLD : DWRITE_FONT_WEIGHT_NORMAL,
+             DWRITE_TEXT_ALIGNMENT_CENTER);
     cv_.hit(r, id);
     x -= tw + 10;
   };
@@ -1088,6 +1092,7 @@ void LibraryWindow::paint_header() {
     pill(page_ == Page::Crew ? std::wstring(L"\u2715  Close crew") : asks ? std::format(L"Crew  \u2022 {}", asks) : std::wstring(L"Crew"), H_CREW);
   }
   pill(L"Recordings folder", H_ROOT);
+  if (status_.update_ready) pill(L"Restart to update", H_UPDATE, true);
 
   // Status in the middle: recording state and Crew Clips server.
   const float sx = kPad + 260, sw = x - sx - 10;

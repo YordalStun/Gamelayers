@@ -59,6 +59,7 @@ struct Config {
   bool start_with_windows = false;
   bool welcome_done = false;         // the first-run walkthrough was finished or skipped
   bool share_games = true;           // send the crew a 720p copy after each game
+  bool auto_update = true;           // get new versions in the background and install them when the app isn't used
   std::string server_url;            // e.g. https://friends.example.net:8443
 
   nlohmann::json unknown;            // keys we don't know, kept on save

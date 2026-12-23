@@ -26,6 +26,7 @@ struct HttpRequest {
   int timeout_ms = 3000;
   bool plain_http = false;  // no TLS: only for our own 127.0.0.1 listener (self-test)
   std::string range;  // "bytes=1000-" to resume a download
+  std::function<void(int)> on_status;  // the reply's status, before its body: 206 carries on, 200 starts again
   // Large downloads: the body goes here instead of HttpResult::body (only for
   // 2xx replies). Return false to stop.
   std::function<bool(const char*, size_t)> sink;

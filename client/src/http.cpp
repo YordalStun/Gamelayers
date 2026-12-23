@@ -75,6 +75,7 @@ HttpResult http(const HttpRequest& r) {
   DWORD status = 0, len = sizeof status;
   WinHttpQueryHeaders(q, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, nullptr, &status, &len, nullptr);
   out.status = (int)status;
+  if (r.on_status) r.on_status(out.status);
   wchar_t hb[64];
   DWORD hl = sizeof hb;
   if (WinHttpQueryHeaders(q, WINHTTP_QUERY_CUSTOM, L"X-GL-Build", hb, &hl, nullptr)) out.header_build = narrow(hb);

@@ -26,10 +26,12 @@
 #include "crew_hub.h"
 #include "server_link.h"
 #include "sync.h"
+#include "updater.h"
 #include "ui/crew_view.h"
 #include "ui/gfx.h"
 #include "ui/library.h"
 #include "ui/settings.h"
+#include "ui/splash.h"
 #include "screenshots.h"
 #include "game_detect.h"
 #include "archive.h"
@@ -49,7 +51,7 @@ constexpr UINT WM_BENCH = WM_APP + 6;      // lParam: ui::BenchView* (owned by r
 constexpr UINT WM_SERVER = WM_APP + 5;     // lParam: ServerState* (owned by receiver)
 enum { HK_MARKER = 1, HK_TOGGLE, HK_LIBRARY };
 // MENU_QUIT keeps its number for good: a new version closes an older one that's still running by sending it.
-enum { MENU_LIBRARY = 100, MENU_MARK, MENU_PAUSE, MENU_RECORDINGS, MENU_ABOUT, MENU_QUIT = 107, MENU_SETTINGS, MENU_NEVER, MENU_CREW };
+enum { MENU_LIBRARY = 100, MENU_MARK, MENU_PAUSE, MENU_RECORDINGS, MENU_ABOUT, MENU_QUIT = 107, MENU_SETTINGS, MENU_NEVER, MENU_CREW, MENU_UPDATE };
 constexpr UINT_PTR TIMER_DETECT = 1, TIMER_STATUS = 2, TIMER_SERVER = 3, TIMER_AFTER_SPLASH = 4;
 
 struct Found {
@@ -105,7 +107,8 @@ DWORD find_pid(const std::string& exe) {
 
 class App {
  public:
-  int run(HINSTANCE inst, bool start_in_tray);
+  // after_setup: the setup just installed this version and shows the splash itself.
+  int run(HINSTANCE inst, bool start_in_tray, bool after_setup);
 
  private:
   static LRESULT CALLBACK proc(HWND, UINT, WPARAM, LPARAM);
@@ -130,6 +133,10 @@ class App {
   void never_record_current();
   void selftest_from_ui();
   void start_benchmark();
+  bool can_restart() const;  // nothing is being recorded, saved or tested
+  bool nobody_uses_it();
+  void install_update(bool in_tray);
+  void update_updates();
 
   HINSTANCE inst_ = nullptr;
   HWND hwnd_ = nullptr;
@@ -167,9 +174,35 @@ class App {
   SyncWorker sync_;
   ArchiveWorker archive_;
   bool told_signin_ = false;
+  Updater updater_;
+  InstallAttempt attempt_;    // the last update that was started, if it didn't get in
+  std::string updated_;       // set when this is the first start of a new version: its news
+  uint64_t unused_since_ = 0;
 };
 
-int App::run(HINSTANCE inst, bool start_in_tray) {
+// Something fills the screen: a game, a film, a presentation.
+bool screen_taken() {
+  QUERY_USER_NOTIFICATION_STATE q = QUNS_ACCEPTS_NOTIFICATIONS;
+  if (FAILED(SHQueryUserNotificationState(&q))) return false;
+  return q == QUNS_BUSY || q == QUNS_RUNNING_D3D_FULL_SCREEN || q == QUNS_PRESENTATION_MODE;
+}
+
+bool game_running(const Config& c) {
+  for (auto& g : c.games) if (!g.process.empty() && find_pid(g.process)) return true;
+  return find_pid("LeagueClientUx.exe") != 0 || screen_taken();
+}
+
+// A version that was downloaded last time goes in before the app opens: its setup shows the splash,
+// installs it and opens it. Not when a game is running, and not again and again if it doesn't work.
+bool install_waiting_update(bool in_tray) {
+  const Config cfg = load_config(paths::config_file());
+  if (!cfg.auto_update) return false;
+  const auto u = update::waiting(update::my_build());
+  if (!u || !may_install_by_itself(update::last_attempt(), u->build) || game_running(cfg)) return false;
+  return update::start_install(*u, in_tray, true);
+}
+
+int App::run(HINSTANCE inst, bool start_in_tray, bool after_setup) {
   inst_ = inst;
   const fs::path cfg_path = paths::config_file();
   cfg_ = load_config(cfg_path);
@@ -187,15 +220,24 @@ int App::run(HINSTANCE inst, bool start_in_tray) {
   // Hidden top-level window (not message-only: it must receive TaskbarCreated).
   hwnd_ = CreateWindowExW(WS_EX_TOOLWINDOW, L"LobbyTapesMain", L"Lobby Tapes", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, inst, this);
 
-  ui::show_splash(inst, L"Version " + build_text_);
+  attempt_ = update::last_attempt();
+  if (attempt_.build && this_build().build >= attempt_.build) {
+    updated_ = attempt_.notes.empty() ? "You have the newest version." : attempt_.notes.substr(0, attempt_.notes.find('\n'));
+    log_info("updated to build {}", this_build().build);
+    update::forget_attempt();
+    attempt_ = {};
+  } else if (attempt_.build) log_warn("build {} didn't get in (tried {} times)", attempt_.build, attempt_.tries);
+
+  if (!after_setup) ui::show_splash(inst, L"Version " + build_text_);
   // Started by hand: open the Library once the splash is done. Started with
   // Windows (--tray): stay quietly in the tray.
-  if (!start_in_tray) SetTimer(hwnd_, TIMER_AFTER_SPLASH, 1900, nullptr);
+  if (!start_in_tray) SetTimer(hwnd_, TIMER_AFTER_SPLASH, after_setup ? 30 : 1900, nullptr);
   badge_.init(inst);
   library_.create(inst, paths::recordings(cfg_).wstring(), widen(version_full()));
   library_.set_storage_cap(cfg_.storage_cap_gb);
   library_.set_mic_mono(cfg_.mic_mono);
   library_.on_settings = [this] { open_settings(); };
+  library_.on_update = [this] { install_update(false); };
   ui::adopt_old_start_entry();
   settings_.create(inst, widen(version_full()), library_.hwnd());  // a page of the Library, not its own window
   library_.set_settings_view(settings_.hwnd());
@@ -218,6 +260,10 @@ int App::run(HINSTANCE inst, bool start_in_tray) {
   crew_.set_share_games(cfg_.share_games);
   library_.set_crew(&hub_, &crew_);
   settings_.on_selftest = [this] { selftest_from_ui(); };
+  settings_.on_update = [this] {
+    if (updater_.ready()) install_update(false);
+    else updater_.look_now();
+  };
   settings_.on_bench_start = [this] { start_benchmark(); };
   settings_.on_bench_stop = [this] { bench_cancel_ = true; };
   if (auto last = load_benchmark()) settings_.set_bench({ui::BenchView::Idle, 0, L"", *last});
@@ -251,6 +297,8 @@ int App::run(HINSTANCE inst, bool start_in_tray) {
   sync_.start(hwnd_, paths::recordings(cfg_), &hub_.transfers());
   hub_.refresh();
   archive_.start(hwnd_, cfg_);
+  updater_.start(hwnd_, cfg_.auto_update && this_build().build > 0);
+  if (!updated_.empty() && start_in_tray) notify(L"Lobby Tapes is updated to build " + std::to_wstring(this_build().build), widen(updated_));
   // Game packs that need setting up before their game starts (CS2's cfg file).
   if (std::any_of(cfg_.games.begin(), cfg_.games.end(), [](auto& g) { return g.id == "cs2" && g.enabled; }))
     if (auto msg = guarded("setting up game packs", [] { return prepare_packs(); }, std::wstring()); !msg.empty())
@@ -263,6 +311,7 @@ int App::run(HINSTANCE inst, bool start_in_tray) {
   }
   bench_cancel_ = true;
   if (rec_ && rec_->recording()) stop_recording("app closing");
+  updater_.stop();
   sync_.stop();
   hub_.stop();
   archive_.stop();
@@ -297,8 +346,10 @@ LRESULT App::handle(UINT m, WPARAM wp, LPARAM lp) {
           welcome_.show(cfg_);  // first run: the walkthrough opens the Library when it's done
         } else {
           library_.show();
-          notify(L"Lobby Tapes is running",
-                 L"It records League and CS2 automatically and stays in the tray (next to the clock) when you close this window.");
+          if (!updated_.empty()) notify(L"Lobby Tapes is updated to build " + std::to_wstring(this_build().build), widen(updated_));
+          else
+            notify(L"Lobby Tapes is running",
+                   L"It records League and CS2 automatically and stays in the tray (next to the clock) when you close this window.");
         }
       }
       return 0;
@@ -347,6 +398,7 @@ LRESULT App::handle(UINT m, WPARAM wp, LPARAM lp) {
       if (v) settings_.set_bench(*v);
       return 0;
     }
+    case WM_UPDATE: update_updates(); return 0;
     case WM_SHOW_LIBRARY: library_.show(); return 0;
     case WM_SYNC_SIGNIN:  // joined, but the password isn't here or no longer works
       hub_.refresh();
@@ -370,6 +422,7 @@ LRESULT App::handle(UINT m, WPARAM wp, LPARAM lp) {
         case MENU_ABOUT: about(); break;
         case MENU_SETTINGS: open_settings(); break;
         case MENU_NEVER: never_record_current(); break;
+        case MENU_UPDATE: install_update(!IsWindowVisible(library_.hwnd())); break;
         case MENU_QUIT: DestroyWindow(hwnd_); break;
       }
       return 0;
@@ -426,6 +479,7 @@ void App::tray_menu() {
   AppendMenuW(m, MF_STRING, MENU_RECORDINGS, L"Open recordings folder");
   AppendMenuW(m, MF_STRING, MENU_SETTINGS, L"Settings…");
   AppendMenuW(m, MF_STRING, MENU_ABOUT, L"About");
+  if (updater_.ready() && can_restart()) AppendMenuW(m, MF_STRING, MENU_UPDATE, L"Restart to update");
   AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
   AppendMenuW(m, MF_STRING, MENU_QUIT, L"Quit");
   POINT pt;
@@ -645,11 +699,46 @@ void App::update_status() {
   if (auto sy = sync_.status(); !sy.empty() && server_.configured) st.server += L" \u00b7 " + widen(sy);
   st.server_mismatch = server_.mismatch;
   st.is_recording = rec_ && rec_->recording();
+  st.update_ready = updater_.ready() && can_restart();
   library_.set_status(st);
   settings_.set_server_text(st.server, server_.configured);
   crew_.set_server(st.server, server_.mismatch);
   welcome_.set_server_text(server_.configured ? st.server : L"", server_.configured);
   tray_update();
+  update_updates();
+}
+
+bool App::can_restart() const { return !(rec_ && rec_->recording()) && finishing_ == 0 && !benching_; }
+
+bool App::nobody_uses_it() {
+  if (!can_restart() || watch_ || IsWindowVisible(library_.hwnd()) || IsWindowVisible(welcome_.hwnd())) return false;
+  if (hub_.transfers().active() > 0 || archive_.status().rfind("Compressing ", 0) == 0) return false;
+  LASTINPUTINFO li{sizeof(li)};
+  if (!GetLastInputInfo(&li) || GetTickCount() - li.dwTime < (update::testing() ? 3'000u : 5 * 60'000u)) return false;
+  return !game_running(cfg_);
+}
+
+void App::install_update(bool in_tray) {
+  const auto u = updater_.ready();
+  if (!u || !can_restart()) return;
+  // Its setup asks this copy to quit, like the tray's Quit does, and opens the new one.
+  if (!update::start_install(*u, in_tray, false)) updater_.lost();
+}
+
+// Every second and when something changed: what the About page says, and installing while nobody is here.
+void App::update_updates() {
+  updater_.set_in_game((rec_ && rec_->recording()) || watch_ || screen_taken());
+  const auto st = updater_.state();
+  using S = Updater::State;
+  std::string text = st.text();
+  if (st.what == S::Ready && attempt_.build == st.build) text = std::format("Build {} didn't get in last time. You can try it again here.", st.build);
+  settings_.set_update(widen(text), st.what == S::Ready, st.what == S::Looking || st.what == S::Getting);
+  if (st.what != S::Ready || !cfg_.auto_update || !nobody_uses_it()) { unused_since_ = 0; return; }
+  if (!unused_since_) unused_since_ = GetTickCount64();
+  if (GetTickCount64() - unused_since_ < (update::testing() ? 3'000u : 60'000u)) return;
+  unused_since_ = 0;
+  auto a = update::last_attempt();
+  if (may_install_by_itself(a, st.build)) install_update(true);
 }
 
 void App::open_settings(int page) {
@@ -665,6 +754,7 @@ void App::apply_settings(const Config& c) {
                                c.hotkey_library != cfg_.hotkey_library;
   const bool dir_changed = paths::recordings(c) != paths::recordings(cfg_);
   cfg_ = c;
+  updater_.set_by_itself(cfg_.auto_update && this_build().build > 0);
   if (hotkeys_changed) {
     UnregisterHotKey(hwnd_, HK_MARKER);
     UnregisterHotKey(hwnd_, HK_TOGGLE);
@@ -829,7 +919,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
   std::set_terminate(on_terminate);
   int argc = 0;
   wchar_t** argv = CommandLineToArgvW(GetCommandLineW(), &argc);
-  bool selftest = false, tray = false;
+  bool selftest = false, tray = false, after_setup = false;
   for (int i = 1; i < argc; ++i) {
     std::wstring a = argv[i];
     if (a == L"--version" || a == L"-v") {
@@ -842,6 +932,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     }
     if (a == L"--selftest") selftest = true;
     if (a == L"--tray") tray = true;
+    if (a == L"--after-setup") after_setup = true;
     if (a == L"--screenshots" && i + 1 < argc) {
       attach_console();
       SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
@@ -894,8 +985,12 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     if (HWND w = FindWindowW(L"LobbyTapesMain", nullptr)) PostMessageW(w, WM_APP + 4, 0, 0);
     return 0;
   }
+  if (!after_setup && guarded("installing an update", [&] { return install_waiting_update(tray); }, false)) {
+    Log::shutdown();
+    return 0;
+  }
   static App app;  // static: worker threads may outlive run() briefly
-  int rc = app.run(inst, tray);
+  int rc = app.run(inst, tray, after_setup);
   log_info("Lobby Tapes exiting");
   Log::shutdown();
   if (mutex) CloseHandle(mutex);

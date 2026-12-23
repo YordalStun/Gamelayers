@@ -20,6 +20,7 @@
 #include "ui/library.h"
 #include "ui/welcome.h"
 #include "ui/settings.h"
+#include "ui/splash.h"
 
 namespace gl {
 using Microsoft::WRL::ComPtr;
@@ -334,6 +335,7 @@ int run_screenshots(HINSTANCE inst, const fs::path& out) {
   set.create(inst, build);
   set.set_server_text(L"Crew Clips: in sync (both " + widen(build_label()) + L")", true);
   SetWindowPos(set.hwnd(), HWND_TOP, 40, 40, 1100, 780, SWP_SHOWWINDOW);
+  set.set_update(L"Build 140 is ready. It takes a few seconds.", true, false);
   const wchar_t* names[] = {L"4-settings-recording.png", L"5-settings-audio.png", L"6-settings-hotkeys.png",
                             L"7-settings-games.png", L"8-settings-storage.png", L"9-settings-server.png",
                             L"10-settings-about.png"};
@@ -372,7 +374,40 @@ int run_screenshots(HINSTANCE inst, const fs::path& out) {
   }
   ShowWindow(wel.hwnd(), SW_HIDE);  // hidden without finishing: nothing is saved
   fs::remove_all(root, ec);
-  return saved == 38 ? 0 : 1;
+  // The splash: the app's own, and the small setup's while it works or can't.
+  {
+    ui::SplashView opening, getting, installing, offline;
+    opening.t = getting.t = installing.t = offline.t = 1.2f;
+    opening.line = L"Version " + widen(this_build().version) + L" \u00b7 " + widen(build_label());
+    opening.progress = 0.8f;
+    getting.working = installing.working = getting.can_close = offline.can_close = true;
+    getting.line = L"Getting Lobby Tapes \u00b7 4.2 of 9.6 MB";
+    getting.progress = 0.41f;
+    installing.line = L"Updating to build 140";
+    installing.progress = 0.94f;
+    offline.line = L"Couldn't get Lobby Tapes";
+    offline.trouble = L"GitHub can't be reached. This PC may be offline.";
+    const std::pair<const ui::SplashView*, const wchar_t*> looks[] = {
+        {&opening, L"s1-splash.png"}, {&getting, L"s2-setup-getting.png"}, {&installing, L"s3-setup-updating.png"}, {&offline, L"s4-setup-offline.png"}};
+    for (auto& [v, name] : looks) {
+      const int w = ui::kSplashW * 2, h = ui::kSplashH * 2;
+      HBITMAP bmp = ui::render_dib(w, h, [&](ID2D1RenderTarget* rt) {
+        rt->Clear(ui::rgb(0x2A2D3A));
+        ui::draw_splash(rt, *v, 2);
+      });
+      const bool ok = save_png(bmp, w, h, out / name);
+      DeleteObject(bmp);
+      log_info("screenshot {} {}", narrow(name), ok ? "saved" : "FAILED");
+      saved += ok;
+    }
+  }
+  // "Restart to update" in the header.
+  st.update_ready = true;
+  lib.set_status(st);
+  SetWindowPos(lib.hwnd(), HWND_TOP, 40, 40, 1400, 900, SWP_SHOWWINDOW);
+  lib.show_game("lol");
+  saved += shoot(lib.hwnd(), out / L"s5-restart-to-update.png");
+  return saved == 43 ? 0 : 1;
 }
 
 }  // namespace gl

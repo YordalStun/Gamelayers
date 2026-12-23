@@ -118,6 +118,9 @@ Section "Uninstall"
   Delete "$SMPROGRAMS\${APP}.lnk"
   DeleteRegValue HKCU "${RUN_KEY}" "${APP}"
   DeleteRegKey HKCU "${UNINST_KEY}"
+  ; Downloaded updates and the app's own videos are part of the program, not yours.
+  RMDir /r "$LOCALAPPDATA\LobbyTapes\updates"
+  RMDir /r "$LOCALAPPDATA\LobbyTapes\media"
   IfSilent done
   MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "Also remove your settings, logs and Crew Clips sign-in?$\r$\n$\r$\nYour recordings are kept either way (Videos\LobbyTapes)." IDNO done
     RMDir /r "$LOCALAPPDATA\LobbyTapes"

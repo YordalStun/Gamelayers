@@ -3,8 +3,14 @@ name: Build
 on:
   push:
     branches: ["**"]
+    tags: ["build-*"]   # a tag named build-<number> on a commit makes it a release, see the last job
   pull_request:
   workflow_dispatch:
+    inputs:
+      release:
+        description: "Release it: everyone's Lobby Tapes updates to this build"
+        type: boolean
+        default: false
 
 # Every binary is stamped "0.1.0 build N (commit)". N is the commit count, so the
 # client and server from the same run always share it. Artifacts carry it in their names.
@@ -62,6 +68,15 @@ jobs:
         with:
           name: LobbyTapes-Setup-${{ steps.pkg.outputs.label }}
           path: out/LobbyTapes-Setup-${{ steps.pkg.outputs.label }}.exe
+          if-no-files-found: error
+
+      - name: Upload small setup
+        uses: actions/upload-artifact@v4
+        with:
+          name: small-setup-${{ steps.pkg.outputs.label }}
+          path: |
+            out/Lobby-Tapes-Setup.exe
+            out/BUILD.txt
           if-no-files-found: error
 
       - name: Upload Windows server
@@ -271,6 +286,24 @@ jobs:
           Start-Process "$local\Programs\Lobby Tapes\Uninstall Lobby Tapes.exe" -ArgumentList "/S" -Wait
           Write-Host "Everything came along from Game Layers build 104"
 
+      # A stand-in for GitHub on the same PC: nothing is released for this.
+      - uses: actions/checkout@v4
+        if: success() || failure()
+        with:
+          path: src
+      - uses: actions/download-artifact@v4
+        if: success() || failure()
+        with:
+          name: small-setup-${{ needs.windows.outputs.label }}
+          path: package
+      - name: First-time setup and updates
+        if: success() || failure()
+        shell: pwsh
+        run: |
+          Copy-Item setup/*.exe package/
+          python -X utf8 src/tests/windows_update.py package "$env:RUNNER_TEMP\shots"
+          if ($LASTEXITCODE -ne 0) { throw "updating doesn't work" }
+
       - name: Screenshots of the Library and Settings (sample matches)
         if: success() || failure()
         shell: pwsh
@@ -338,3 +371,54 @@ jobs:
         with:
           name: LobbyTapesServer-${{ steps.pkg.outputs.label }}-linux-x64
           path: out/LobbyTapesServer-${{ steps.pkg.outputs.label }}-linux-x64/
+
+  # Only when someone asks for it: "Run workflow" with the release box ticked, or a tag build-<number>.
+  # The app looks at the newest release, so from then on every copy updates to it.
+  release:
+    name: Release
+    if: startsWith(github.ref, 'refs/tags/build-') || (github.event_name == 'workflow_dispatch' && inputs.release)
+    needs: [windows, windows-test, linux-server]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      LABEL: ${{ needs.windows.outputs.label }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: small-setup-${{ needs.windows.outputs.label }}
+          path: package
+      - uses: actions/download-artifact@v4
+        with:
+          name: LobbyTapes-Setup-${{ needs.windows.outputs.label }}
+          path: package
+      - uses: actions/download-artifact@v4
+        with:
+          name: LobbyTapesServer-${{ needs.windows.outputs.label }}-win64
+          path: LobbyTapesServer-${{ needs.windows.outputs.label }}-win64
+      - uses: actions/download-artifact@v4
+        with:
+          name: LobbyTapesServer-${{ needs.windows.outputs.label }}-linux-x64
+          path: LobbyTapesServer-${{ needs.windows.outputs.label }}-linux-x64
+      - name: Put it together
+        run: |
+          N="${LABEL##*build}"
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "build-$N" ]; then
+            echo "The tag says $GITHUB_REF_NAME, but this is build $N"; exit 1
+          fi
+          # An app only updates to a higher number, so an older one would reach nobody.
+          LAST="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2>/dev/null | sed -n 's/^build-//p' || true)"
+          if [ -n "$LAST" ] && [ "$N" -le "$LAST" ]; then echo "Build $LAST is already out, this is build $N"; exit 1; fi
+          chmod +x LobbyTapesServer-*-linux-x64/gl_server
+          zip -qr "LobbyTapesServer-$LABEL-win64.zip" "LobbyTapesServer-$LABEL-win64"
+          tar czf "LobbyTapesServer-$LABEL-linux-x64.tar.gz" "LobbyTapesServer-$LABEL-linux-x64"
+          python3 tools/make-update.py package release --extra LobbyTapesServer-*.zip LobbyTapesServer-*.tar.gz
+          ls -la release; cat release/update.json release-notes.md
+      # A draft until everything is up: nobody gets half a release.
+      - name: Release
+        run: |
+          TAG="build-${LABEL##*build}"
+          gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "Lobby Tapes ${TAG/-/ }" --notes-file release-notes.md release/*
+          gh release edit "$TAG" --draft=false --latest

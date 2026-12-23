@@ -20,6 +20,7 @@ struct LibraryStatus {
   std::wstring server;      // "Server: in sync (build 57)" / "Server: not set up"
   bool server_mismatch = false;
   bool is_recording = false;
+  bool update_ready = false;  // shows "Restart to update"
 };
 
 // The Library, drawn with Direct2D:
@@ -31,6 +32,7 @@ struct LibraryStatus {
 class LibraryWindow {
  public:
   std::function<void()> on_settings;   // the Settings button
+  std::function<void()> on_update;     // "Restart to update"
 
   void create(HINSTANCE inst, const std::wstring& recordings_dir, const std::wstring& build_text);
   void show();

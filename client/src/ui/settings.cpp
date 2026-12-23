@@ -26,7 +26,7 @@ enum Key {
   K_NONE, K_QUALITY, K_FPS, K_ENCODER, K_CODEC, K_BITRATE, K_MIC, K_DISCORD, K_MIC_MONO, K_AAC, K_HK_MARK, K_HK_TOGGLE,
   K_HK_LIB, K_BADGE, K_SOUND, K_PRE, K_POST, K_OTHER_GAMES, K_DIR, K_CAP, K_RETENTION, K_ARCHIVE_ON,
   K_ARCHIVE_CODEC, K_ARCHIVE_WINDOW, K_START_WIN, K_SERVER_OPEN, K_SELFTEST,
-  K_OPEN_LOGS, K_OPEN_DATA, K_RES, K_BENCH_ASK, K_BENCH_YES, K_BENCH_NO, K_BENCH_STOP, K_BENCH_USE
+  K_OPEN_LOGS, K_OPEN_DATA, K_RES, K_BENCH_ASK, K_BENCH_YES, K_BENCH_NO, K_BENCH_STOP, K_BENCH_USE, K_UPDATE, K_AUTO_UPDATE
 };
 const wchar_t* kPages[] = {L"Recording", L"Audio", L"Hotkeys & markers", L"Games", L"Storage", L"Crew Clips", L"About"};
 constexpr int kPageCount = 7;
@@ -233,6 +233,14 @@ void SettingsWindow::set_server_text(const std::wstring& s, bool configured) {
   if (hwnd_ && IsWindowVisible(hwnd_)) InvalidateRect(hwnd_, nullptr, FALSE);
 }
 
+void SettingsWindow::set_update(const std::wstring& text, bool ready, bool busy) {
+  if (text == update_text_ && ready == update_ready_ && busy == update_busy_) return;
+  update_text_ = text;
+  update_ready_ = ready;
+  update_busy_ = busy;
+  if (hwnd_ && IsWindowVisible(hwnd_)) InvalidateRect(hwnd_, nullptr, FALSE);
+}
+
 float SettingsWindow::dip(int px) const { return px * 96.f / (float)GetDpiForWindow(hwnd_); }
 
 LRESULT CALLBACK SettingsWindow::proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
@@ -374,6 +382,7 @@ void SettingsWindow::click(float x, float y) {
         case K_SOUND: cfg_.badge_sound = !cfg_.badge_sound; break;
         case K_OTHER_GAMES: cfg_.record_other_games = !cfg_.record_other_games; break;
         case K_ARCHIVE_ON: cfg_.archive_enabled = !cfg_.archive_enabled; break;
+        case K_AUTO_UPDATE: cfg_.auto_update = !cfg_.auto_update; break;
         case K_START_WIN: {
           std::string err;
           if (set_start_with_windows(!cfg_.start_with_windows, &err)) cfg_.start_with_windows = !cfg_.start_with_windows;
@@ -417,6 +426,7 @@ void SettingsWindow::click(float x, float y) {
         }
         case K_SERVER_OPEN: if (on_open_crew) on_open_crew(); break;
         case K_SELFTEST: if (on_selftest) on_selftest(); break;
+        case K_UPDATE: if (on_update && !update_busy_) on_update(); break;
         case K_BENCH_ASK: bench_.state = BenchView::Ask; break;
         case K_BENCH_NO: bench_.state = BenchView::Idle; break;
         case K_BENCH_YES: if (on_bench_start) on_bench_start(); break;
@@ -710,6 +720,8 @@ void SettingsWindow::paint() {
       break;
     case 6:  // About
       info(L"Version", build_);
+      button(K_UPDATE, L"Updates", update_text_, update_ready_ ? L"Restart to update" : L"Look now", update_ready_);
+      toggle(H_TOGGLE, K_AUTO_UPDATE, L"Update by itself", L"Gets new versions in the background, never while you play, and installs them when you're not using it.", cfg_.auto_update);
       toggle(H_TOGGLE, K_START_WIN, L"Start with Windows", L"Starts quietly in the tray so games are never missed.", cfg_.start_with_windows);
       button(K_SELFTEST, L"Check this PC", L"Runs the self-test: encoder, capture, audio, MP4 conversion.", L"Run self-test");
       button(K_OPEN_LOGS, L"Logs", L"lobbytapes.log and crash.log, if something went wrong.", L"Open logs");

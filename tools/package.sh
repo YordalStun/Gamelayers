@@ -46,6 +46,11 @@ if [ "$PLATFORM" = "win64" ]; then
     echo "$STAMP" > "$D/BUILD.txt"
     check_deps "$D"
     (cd "$OUT" && zip -qr "LobbyTapes-$LABEL-win64.zip" "LobbyTapes-$LABEL-win64")
+    # The small setup people download first. On its own, because it runs before anything else is there.
+    T="$OUT/small-setup"; rm -rf "$T"; mkdir -p "$T"
+    cp "$BUILD/client/Lobby-Tapes-Setup.exe" "$T/"
+    check_deps "$T"
+    cp "$T/Lobby-Tapes-Setup.exe" "$OUT/"
     # Installer (per-user, no admin) when NSIS is available.
     if command -v makensis >/dev/null; then
       L="$(cd "$OUT" && pwd)/nsis-lists"; rm -rf "$L"; mkdir -p "$L"
