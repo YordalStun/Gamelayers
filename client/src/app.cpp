@@ -905,8 +905,41 @@ void attach_console() {
 }  // namespace
 }  // namespace gl
 
-// Writes crash.log (exception, offset in LobbyTapes.exe, and the log so far)
-// so a crash on someone's PC can be traced: addr2line -e LobbyTapes.dbg <address>.
+// "d3d11.dll +0x1234" for an address; for our own code also the address addr2line wants.
+static std::string where_is(uintptr_t at) {
+  if (!at) return "nowhere (a call to nothing)";
+  HMODULE mod = nullptr;
+  wchar_t name[MAX_PATH] = L"?";
+  if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, reinterpret_cast<LPCWSTR>(at), &mod))
+    GetModuleFileNameW(mod, name, MAX_PATH);
+  const uintptr_t off = at - reinterpret_cast<uintptr_t>(mod);
+  std::string s = std::format("{} +0x{:x}", gl::narrow(gl::fs::path(name).filename().wstring()), off);
+  if (mod && mod == GetModuleHandleW(nullptr)) s += std::format(" = 0x{:x}", 0x140000000ull + off);
+  return s;
+}
+
+// Who called whom, up to the place it went wrong.
+static std::string way_there(CONTEXT c) {
+  std::string s;
+  for (int i = 0; i < 24 && (c.Rip || i == 0); ++i) {
+    s += std::format("  {}\n", where_is(c.Rip));
+    DWORD64 base = 0, frame = 0;
+    void* data = nullptr;
+    if (auto* f = RtlLookupFunctionEntry(c.Rip, &base, nullptr)) {
+      RtlVirtualUnwind(UNW_FLAG_NHANDLER, base, c.Rip, f, &c, &data, &frame, nullptr);
+    } else {  // a function without a frame, or a call to nowhere: the way back is on top of the stack
+      DWORD64 back = 0;
+      SIZE_T got = 0;
+      if (!ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<void*>(c.Rsp), &back, sizeof(back), &got)) break;
+      c.Rip = back;
+      c.Rsp += 8;
+    }
+  }
+  return s;
+}
+
+// Writes crash.log (exception, where it happened, how it got there) so a crash on someone's PC
+// can be traced: addr2line -e LobbyTapes.dbg <address>.
 static LONG WINAPI on_crash(EXCEPTION_POINTERS* e) {
   using namespace gl;
   auto base = reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
@@ -921,6 +954,8 @@ static LONG WINAPI on_crash(EXCEPTION_POINTERS* e) {
       "Lobby Tapes {} crashed\nexception 0x{:08X} in {} at +0x{:x}\naddr2line address (LobbyTapes.exe only): 0x{:x}\n",
       version_full(), (unsigned)e->ExceptionRecord->ExceptionCode, narrow(fs::path(modname).filename().wstring()),
       at - (mod ? mbase : base), 0x140000000ull + (at - base));
+  atomic_write(paths::logs() / L"crash.log", msg);  // first what's certain
+  msg += "the way there:\n" + way_there(*e->ContextRecord);
   log_error("{}", msg);
   atomic_write(paths::logs() / L"crash.log", msg);
   Log::shutdown();
