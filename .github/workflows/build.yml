@@ -28,8 +28,13 @@ jobs:
 
       - name: Install MinGW-w64
         run: |
-          sudo apt-get update -q
-          sudo apt-get install -y -q --no-install-recommends g++-mingw-w64-x86-64-posix mingw-w64-tools ninja-build nasm cmake zip nsis
+          # The download server hung for 20 minutes once: give up sooner and try again.
+          for i in 1 2 3; do
+            sudo timeout -k 10 120 apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=20 update -q &&
+              sudo timeout -k 10 240 apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=20 install -y -q --no-install-recommends g++-mingw-w64-x86-64-posix mingw-w64-tools ninja-build nasm cmake zip nsis && exit 0
+            echo "try $i didn't work"; sleep 10; sudo dpkg --configure -a || true
+          done
+          exit 1
 
       - name: Cache FFmpeg and OpenSSL for Windows
         uses: actions/cache@v4
