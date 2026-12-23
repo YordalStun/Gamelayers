@@ -19,7 +19,7 @@ def misted(c,m):      # no pale outlines where something near meets the sky (see
             if (x or y) and x*x+y*y<=5: q_=np.roll(m,(y,x),(0,1)); lo=np.minimum(lo,q_); g_=q_>hi; hi=np.where(g_,q_,hi); sky=np.where(g_[...,None],np.roll(c,(y,x),(0,1)),sky)
     w=S((hi-lo-.05)/.10); far=np.clip((m-lo)/np.maximum(hi-lo,1e-4),0,1); sh=np.minimum(sky*far[...,None],c); two=(c-sh)*T_(lo)[...,None]+sh*T_(hi)[...,None]; t_=T_(m)
     return (c*t_[...,None]*(1-w[...,None])+two*w[...,None]).astype(np.float32),(t_*(1-w)+(T_(lo)*(1-far)+T_(hi)*far)*w).astype(np.float32)
-_pl=O+('plate4.exr' if BIG and os.path.exists(O+'plate4.exr') else 'plate.exr'); _e=fx.load(_pl); _m=_e['Mist.Z']; _m=_m if _m.ndim==2 else _m[...,0]; _c=np.minimum(_e['Combined'][...,:3],12.).astype(np.float32)
+_pl=os.environ.get('PLATE') or O+('plate4h.exr' if BIG else 'plate.exr'); _e=fx.load(_pl); _e={k_:(v_ if v_.shape[:2]==(H,W) else cv2.resize(v_.astype(np.float32),(W,H),interpolation=cv2.INTER_NEAREST if 'Mist' in k_ else cv2.INTER_CUBIC)) for k_,v_ in _e.items() if k_.endswith('Combined') or k_.endswith('Mist.Z')}; _m=_e['Mist.Z']; _m=_m if _m.ndim==2 else _m[...,0]; _c=np.minimum(_e['Combined'][...,:3],12.).astype(np.float32)
 if _c.shape[1]!=W: _c,_m=[cv2.resize(a.astype(np.float32),(W,H),interpolation=cv2.INTER_LINEAR) for a in(_c,_m)]
 C0=_c; Dg=(np.clip(_m,1e-4,1)**2*80).astype(np.float32); BASE0,_t0=misted(C0,_m); cs=np.clip(VN@cam.SUN.astype(np.float32),0,1)[...,None]; AIR=(np.array(P['amb'],np.float32)*(1+.6*cs**2)+GLOW*(.10*cs**5+.30*cs**22)).astype(np.float32); AMB0=AIR*(1-_t0[...,None]); LUM0=C0.mean(-1); del _e,_c,_m,_t0,cs
 G=[np.load(O+f'g0/{i:02d}.npy').astype(np.float32) for i in range(16)]

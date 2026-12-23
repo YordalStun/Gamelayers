@@ -8,6 +8,7 @@ Every frame is really rendered at 3840 x 2304. No frame generation, no zoom: the
 - `worklist.py`, `go.sh`: the list of everything to render, and working through it. Finished pictures are skipped, so it can stop and go on at any time. `chain.sh` starts it, one queue at a time. A full frame needs about 9 GB of memory: nothing else big next to it. The textures are cut into tiles (`tx/`, made by itself the first time) and only the pieces a frame needs are loaded; without that the scene needs more than 14 GB.
 - `comp4.py run <part> <parts>`: puts a frame together (sunbeams, fire, the screens, the mouse, a breath of grain).
 - `hut4_from_hut.py`: turns `../hut/hut.py` into the 4K hut: sharper furniture, burnt logs and coals, a stone firebox, books on the shelf. `get4.py` fetches the sharper models (Poly Haven, CC0).
+- `platehut.py`, `chain2.sh`: the welcome picture with the hut far back in the trees, so nothing appears out of nowhere when the walk starts. `../start4k/open4.py` puts it together.
 - `pn4.js`, `cap5.js`, `cur4.js`: the screens, the app's main screen and the mouse in 4K.
 - `bench.py`, `bench.sh`: how long a piece of a frame takes with other settings, and how it compares with a very clean picture. The light tree has to stay on: without it the leaves go soft.
 - `hq.sh <frame:samples:x0,x1,y0,y1>`: a quick 4K look at a piece of the hut. `see.py` shows it.
