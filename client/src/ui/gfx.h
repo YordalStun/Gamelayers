@@ -27,6 +27,14 @@ void draw_text(ID2D1RenderTarget* rt, const std::wstring& s, D2D1_RECT_F box, fl
                DWRITE_FONT_WEIGHT w = DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT align = DWRITE_TEXT_ALIGNMENT_LEADING,
                float alpha = 1.f);
 
+// Emoji people put in their names are drawn in colour. The app's own icons (gear, scissors, note) are
+// characters too, but not that kind: they keep the colour they're given.
+inline D2D1_DRAW_TEXT_OPTIONS text_colours(const std::wstring& s, D2D1_DRAW_TEXT_OPTIONS with = D2D1_DRAW_TEXT_OPTIONS_NONE) {
+  for (wchar_t c : s)
+    if ((c >= 0xD83C && c <= 0xD83E) || c == 0xFE0F) return static_cast<D2D1_DRAW_TEXT_OPTIONS>(with | D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
+  return with;
+}
+
 // Render into a premultiplied 32-bit DIB (for icons and layered windows).
 HBITMAP render_dib(int w, int h, const std::function<void(ID2D1RenderTarget*)>& draw);
 // Show a premultiplied DIB on a WS_EX_LAYERED window at (x,y) with overall alpha.
