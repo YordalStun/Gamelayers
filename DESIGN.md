@@ -441,58 +441,43 @@ Peer-to-peer video was dropped: friends are often mid-game, and sending a 20 GB 
 
 **Confirmed by owner:** bandwidth is 100 Mbps up and down, and the Windows IoT Enterprise licence is already owned. No licence cost is in the plan.
 
-### 8.2 Admin panel (requested, not yet designed)
+### 8.2 Admin pages (built, inside the app)
 
-A small program that connects to the server and lets the owner:
-- see usage: disk used against the 55 GB cap, per group and per friend, monthly traffic, active uploads and requests;
-- change settings: retention, media cap, per-friend weekly upload cap, copy quality, and quiet hours;
-- approve or remove requests and footage;
-- trigger or schedule **re-encoding** of stored copies into lower settings or better codecs, during quiet hours.
+Admin is part of the client: **Crew › Admin**, shown only to the owner's account. There is no separate admin program. The pages are Overview, People, Storage, Encoding, Speed & address and Log. What each does is in `docs/SERVER.md`.
 
-**Conflict to resolve:** section 8.1 and the encoding rules say the server never encodes. Server-side re-encoding is now requested for quiet hours. The VPS has **2 CPU cores and no GPU**, so software encoding will be slow. Quiet-hours re-encoding may only be able to handle a few hours of footage a night. This needs a test on the VPS before it is promised.
-
-**Decided:**
-- **Panel form:** a desktop app on the owner's PC. It connects to the VPS over HTTPS with an admin login.
-- **Quiet hours:** set in the panel. Default window is 01:00 to 07:00.
-- **Server re-encoding:** only the server's stored multi-cam copies, never friends' originals or requested full-quality clips.
-- **CPU encoding:** test on the VPS first, then set the limits from the measured speed. Re-encoding runs only in quiet hours, one job at a time, and pauses if a friend starts an upload.
-- **Re-encode targets (video only):** codec (H.264, **H.265/HEVC**, AV1, **H.266/VVC**), resolution, frame rate, bitrate or quality target (CRF/CQ), and encoder (software or hardware, if the VPS has one). All are set in the panel. VVC and AV1 are very slow on the VPS CPU and are enabled only if the speed test passes.
+**Encoding on the server**
+- Only the server's copies of whole games, never clips, requested full-quality parts or anyone's originals.
+- Only in quiet hours (default 01:00 to 07:00 by the owner's clock), one job at a time. It pauses while someone is playing or sending.
+- Formats: H.264 (default), H.265/HEVC and AV1. **H.266/VVC is not offered:** it's far too slow on a small server, and most PCs can't play it.
+- The new copy replaces the old one only when it's complete, plays and is smaller.
+- The speed test shows which formats the machine can keep up with. The VPS has 2 cores and no GPU, so test there before relying on it.
 - **Audio is never re-encoded on the server.** See the audio rule below.
-- **Speed caps:** separate upload and download caps on the server, set in the panel. They must stay at or below the 100 Mbps link. The default is 100 Mbps each way, so caps are only needed to keep the link free for other use. Caps apply to the whole server, and can also be set per friend.
 
-### 8.3 Security model (decided: certificates, not passwords alone)
+**Speed limits:** upload and download for the whole server and per friend. The default is no limit.
 
-Passwords alone are not enough for an admin panel on the open internet. Every connection needs a certificate as well (mutual TLS).
+### 8.3 Security model (built: a certificate and a password)
 
-**Setup on server install**
-1. The server creates its own **certificate authority (CA)**, stored in a protected folder on the VPS. Only the server can sign device certificates.
-2. The **admin certificate** is issued to the owner's PC. It is stored in the Windows certificate store, protected by the Windows login. The admin panel does not connect without it.
-3. The admin creates each user in the panel. Each user gets a **device certificate** that names their username. The server checks the certificate on every connection, so one friend cannot act as another.
-4. A friend's certificate works on one PC. The admin can revoke it at any time, and the revoked certificate is refused straight away.
+Passwords alone are not enough on the open internet. Every connection needs a certificate as well (mutual TLS).
 
-**Admin pairing (decided)**
-1. On install, the server generates the **admin key file**. The owner copies it to their PC and imports it into the Windows certificate store.
-2. The first connection from the admin panel is held as **pending**. The server refuses everything else until pairing is complete.
-3. The owner remotes into the Windows VPS and clicks **Accept** on the pending admin. The server pins that admin key.
-4. Only the pinned admin key can approve friends or change server settings.
+**One line to paste.** Whoever joins pastes one line: `address/code/fingerprint`.
+- The **address** is where the server is.
+- The **code** says what the line is for: becoming the owner (once), joining the crew (until the owner makes a new one), or a new PC for someone (once, 24 hours).
+- The **fingerprint** belongs to the server's own certificate authority. The app compares it before it sends the code, a name or a password, so nobody in between can pose as the server.
 
-**Rules for pairing**
-- Remote desktop to the VPS is limited to a VPN or an allow-listed address, with network-level authentication on and a strong password.
-- The admin key file is treated like a password, and is never shared or copied to other machines.
-- Re-pairing (new admin key) is done only from the VPS console, and invalidates the old key.
-- The admin can revoke the admin key from the VPS console if the PC is lost.
+**The first start** makes the certificate authority and shows the owner's line on the screen. It is never written to a log. The account made with it owns the server.
+
+**The join door.** A PC without a certificate reaches only the calls for joining. Joining creates the account and gives that PC its certificate. Everything else is refused.
 
 **Rules**
-- Both the admin panel and the friend API require a valid certificate. A password is needed as well for user accounts.
-- Connections without a certificate are refused and logged.
-- After 5 failed attempts, the source is locked out for 15 minutes.
-- **No home-IP lock** (most home connections have no static IP). The admin panel uses certificate only.
-- **Friend certificates** are stored in the **Windows certificate store**, protected by the friend's Windows login.
-- **Second factor (decided):** the admin panel needs the admin certificate **and** a 6-digit one-time code from an authenticator app (TOTP, RFC 6238). The TOTP secret is created at admin pairing, shown once as a QR code, and stored on the server encrypted at rest. One-time recovery codes are given at pairing; resetting TOTP is done from the VPS console only.
-- Certificate lifetime: **2 years** for the admin, **1 year** for friends. Renewal is done from the panel.
-- Lost or stolen devices are revoked from the panel.
+- A PC's certificate names its user, so one friend can't act as another. It lasts 1 year and can be blocked at any time.
+- The app keeps the certificate in the **Windows certificate store** and the password encrypted for that Windows login.
+- The server checks on every Admin call that the account is the owner. Hiding the pages in the app is only for looks.
+- After 5 failed attempts (codes or passwords), the source is locked out for 15 minutes.
+- **No home-IP lock** (most home connections have no static IP).
+- Codes, passwords and certificates never go into a log.
+- If the owner loses their PC, `gl_server --new-device NAME` on the server's console gives a new line. Remote desktop to the VPS stays behind a VPN or an allow-listed address.
 
-**Mockup:** `docs/mockups/admin.html` (Security tab, and Users &amp; groups for issuing certificates).
+This replaces the earlier plan with an admin key file, approval on the server and a one-time code from an authenticator app (decided by the owner of the project, December 2026).
 
 ## 9. Error handling
 
@@ -526,7 +511,7 @@ Passwords alone are not enough for an admin panel on the open internet. Every co
 - **Recording file:** one MKV per session, flushed about every 2 s, remuxed to MP4 at session end (section 3.1). No 60 s segments.
 - **Server platform:** probably Windows, kept open; the server builds for Windows and Linux.
 - **Server budget:** under $10/month. Sized for **one group of 5** on 100 GB: 9 GB weekly upload cap per friend, 10 GB full-quality reserve (section 8.1).
-- **Admin second factor:** TOTP one-time code (section 8.3).
+- **Admin:** inside the app, for the owner's account (sections 8.2 and 8.3). No authenticator app.
 - **Pack release bar:** at least 5 test clips per game, 95% of expected markers found, at most 1 false marker per clip.
 - **Discord:** desktop app only (see `GAME_PACKS.md`).
 - **Multi-game overlap:** the focused game is recorded (see `GAME_PACKS.md`).

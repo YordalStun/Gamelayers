@@ -72,16 +72,31 @@ If the video is black, set League's window mode to **Borderless**. Some PCs can'
 - [ ] End the `LobbyTapes.exe` process in Task Manager mid-game, then start the app again: the session shows as **Recovered** with an MP4
 - [ ] Press **Ctrl+Alt+R** while recording: the recording stops, and League isn't recorded again until it restarts
 
-## 5. Friend server
+## 5. Your crew's server
 
-See `docs/SERVER.md` to start a server and add a user. In the client, choose tray → **Connect to a friend server…** and pick that user's `.gl-cert` file.
+`docs/SERVER.md` shows how to start it. For a first try, run it on the same PC.
 
-- [ ] A sign-in window opens. Sign in with the temporary password, then choose your own
+**Connect**
+- [ ] Start `gl_server.exe`. It shows one line. In the app: **Crew**, paste it under **Self-hosted**, press **Continue**
+- [ ] Pick a name, user name, password and crew name. The Crew page opens, and **Admin** is there
 - [ ] The Library header says `Friend server: in sync (both build N)`
-- [ ] With an older server build, the header and tray turn gold and say which side to update
-- [ ] After a match, the header shows "Making the multi-cam copy: N%", then "Uploading…", then "up to date"
-- [ ] Start a new match during the upload: it pauses at once and resumes after the match
-- [ ] `gl_server --status` on the server shows the used space growing
+
+**With a friend (or a second PC)**
+- [ ] Admin › Speed & address: set the address friends use. On the Crew page, **Copy invite** and send it
+- [ ] They paste it, pick a name, and show up on your Crew page as online within half a minute
+- [ ] They don't see **Admin**
+- [ ] Start a game: the other PC shows which one within half a minute
+- [ ] Change your name under **You**: the other PC shows the new one
+
+**Sending**
+- [ ] After a match, Crew › Transfers shows the copy being made, then sent
+- [ ] Start a new match during that: it pauses at once and goes on after the match
+- [ ] Press **Share** on a saved clip: it shows up under Clips on the other PC, and can be watched and saved there
+- [ ] **Ask for a clip** from your friend's match. They pick a clip or say no, and you see which
+
+**Encoding**
+- [ ] Admin › Encoding: run the speed test, set the quiet hours to now, and see the copies get smaller
+- [ ] Start a game: it says it's waiting
 
 ## Where to look when something goes wrong
 
@@ -92,5 +107,6 @@ Send the log together with the build number.
 
 ## Not built yet
 
-- Full-quality range requests in the client (the server side is done), the multi-cam viewer, the timeline player and clip editor, the settings window, archive compression, and the Windows installer.
+- Cloud. Connecting to your own server is what works now.
+- The hut and the other first-setup screens.
 - The "Rest of system" track currently includes Discord. Windows can exclude only one app's audio per stream, so "everything except the game" is the nearest match.

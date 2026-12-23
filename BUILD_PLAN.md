@@ -145,7 +145,7 @@ Tech: C++20, Win32/WinUI, NVENC first. Linux container builds with MinGW-w64 and
 
 **Done when:** two test accounts join a group, see each other's presence, a same-game event is emitted to both, the group owner can reset a password, and the upload cap warning fires.
 
-**Testing:** server tests on Linux (the container) and on Windows (cross-compiled, under Wine, then on the VPS). Admin login tested with the TOTP code. Client tests on the Windows PC against a test server.
+**Testing:** server tests on Linux (the container) and on Windows (cross-compiled, under Wine, then on the VPS). The owner's setup line and the Admin pages are tested by `--server-test` on Windows. Client tests on the Windows PC against a test server.
 
 ---
 

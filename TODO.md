@@ -179,7 +179,7 @@ The user picks the archive codec and quality in settings:
 
 ---
 
-## 5. Server and admin panel
+## 5. Server and Admin pages
 
 ### 5.1 Server (decided)
 - Runs on the VPS as a Windows service, restarts after a crash.
@@ -191,41 +191,38 @@ The user picks the archive codec and quality in settings:
 - Connection cap: about 50 at once.
 - Alerts when free disk drops below 10 GB.
 
-### 5.2 Certificates and security (decided)
-- On install, the server creates its own **certificate authority (CA)**. Only the server signs device certificates.
-- Every connection to the admin panel or the friend API needs a valid certificate, as well as a password for accounts.
-- Connections without a certificate are refused and logged.
-- After 5 failed attempts, the source is locked out for 15 minutes.
-- Certificate lifetime: **2 years** for the admin, **1 year** for friends. Renewal is done in the panel.
-- Friend certificates are stored in the **Windows certificate store**, protected by their Windows login.
-- Lost or stolen devices are revoked from the panel.
+### 5.2 Certificates and security (built)
+- On its first start the server makes its own **certificate authority (CA)**. Only the server signs the keys PCs use.
+- Every connection to the friend API and the Admin pages needs a PC's certificate **and** that person's sign-in. PCs without one only reach the small join door (look up a code, join, sign in on a new PC).
+- After 5 failed attempts (codes or passwords), the source is locked out for 15 minutes.
+- A PC's certificate lasts **1 year**, in the **Windows certificate store**, protected by the Windows login. Passwords on the PC are encrypted by Windows.
+- Lost or stolen PCs are blocked in Admin › People.
 - No home-IP lock (most home connections have no static IP).
-- **Open:** whether to add a second factor for the admin panel (a one-time code or a VPN). The owner is open to it.
+- [ ] Renew a PC's certificate by itself before the year is over. Until then the owner sends that friend a new PC line.
 
-### 5.3 Admin pairing (decided)
-1. On install, the server generates the **admin key file**. The owner imports it into the Windows certificate store on their PC.
-2. The first connection from the admin panel is held as **pending**. Nothing else works until it is accepted.
-3. The owner remotes into the VPS and clicks **Accept**. The server pins that admin key.
-4. Only the pinned admin key can approve friends or change server settings.
-- Remote desktop to the VPS must sit behind a VPN or an allow-listed address, with network-level authentication on.
-- Re-pairing and revoking the admin key are done from the VPS console only.
+### 5.3 Becoming the owner (built, replaces the admin key file and one-time codes)
+1. The first start of `gl_server` shows **one line**. It holds the address, a code that works once, and a fingerprint of the server.
+2. The owner pastes it into the app (Crew › Self-hosted) and picks a name, user name, password and crew name.
+3. That account is the owner. Only it sees Crew › Admin, and the server checks that on every call.
+- The line is shown on a screen only, never written to a log. `--setup-code` shows a new one while there's no owner yet.
+- Lost the owner's PC: `--new-device NAME` on the server's console.
 
-### 5.4 Admin panel (decided, desktop app on the owner's PC)
-- **Dashboard:** media disk against the cap, server RAM, live link speed, monthly traffic, live activity and alerts.
-- **Users and groups:** create users (username, group, weekly upload cap, role), issue or revoke device certificates, reset passwords.
-- **Storage:** usage by group, media cap, retention, cleanup.
-- **Speed caps:** upload and download caps, set below 100 Mbps, for the server and per user.
-- **Quiet hours and re-encode:** quiet-hour window (default 01:00 to 07:00). Re-encodes only the server's multi-cam copies, one job at a time, paused when a friend uploads.
-- **Re-encode targets (video only):** codec (H.264, H.265/HEVC, AV1, H.266/VVC), resolution, frame rate, bitrate or quality target (CRF/CQ), and encoder (software on the VPS, or hardware if available). The speed test decides which options stay enabled.
-- **Full-quality requests:** keep or decline.
-- **Security:** certificates, access rules, lockouts.
-- **Admin pairing:** pending key, accept or reject on the VPS.
-- **Logs:** connections, refusals, jobs and changes.
-- **Open:** the panel's second factor (see 5.2).
+### 5.4 Admin pages, inside the app (built)
+- **Overview:** space, memory, processor, traffic, who's online, what's being sent, warnings.
+- **People:** names, weekly space, new PC lines, one-time passwords, blocking a PC, removing someone, the crew's name and invite.
+- **Storage:** space for shared videos, full-quality reserve, days to keep, space per friend, deleting a video.
+- **Encoding:** quiet hours (default 01:00 to 07:00, the owner's clock), format, height, frame rate, quality, speed test. Only copies of whole games, one at a time, paused while someone plays or sends.
+- **Speed & address:** the public address, and speed limits for the server and per friend.
+- **Log:** who changed what.
 
-### 5.5 Server re-encode test (open)
-- Before any server re-encoding is promised, test the speed on the VPS (2 cores, no GPU).
-- Sample results will decide which targets are enabled (for example 720p to 540p is likely fast enough; AV1 and H.266 probably too slow).
+### 5.5 Server re-encode speed (open)
+- The speed test is in Admin › Encoding (and `--test-encoder`). It marks formats that are too slow on that machine.
+- [ ] Run it on the VPS (2 cores, no GPU). H.264 is the default. H.266 isn't offered on the server: far too slow, and most PCs can't play it.
+
+### 5.6 Connecting: self-hosted and cloud
+- [x] **Self-hosted:** one line to paste, for the owner, friends and new PCs. Setup files (`.gl-cert`) still work.
+- [ ] **Cloud:** later. The Connect screen shows it as coming later and it does nothing yet.
+- [ ] The hut look for joining: `docs/CREW_JOIN.md`.
 
 ---
 
@@ -386,14 +383,13 @@ Today's three welcome pages are thrown out. The new setup starts from a blank pa
 - **Server OS:** probably Windows, but kept open. The server must build and run on both Windows and Linux.
 - **Server budget:** under $10/month (the 2 vCPU, 2 GB RAM, 100 GB VPS in `DESIGN.md` 8.1).
 - **Group size:** one group of 5 on 100 GB. Weekly upload cap 9 GB per friend (about 6 hours of play), plus a 10 GB reserve for full-quality requests.
-- **Admin login:** certificate plus a one-time code from an authenticator app.
+- **Admin login:** the owner's own account in the app, on a PC with its certificate (5.3). No separate admin program and no authenticator app.
 - **Pack release bar:** at least 5 test clips per game, 95% of expected markers found, at most 1 false marker per clip.
 
 ---
 
 ## Open questions
 
-- **5.2:** second factor for the admin panel (one-time code or VPN).
 - **5.5:** server re-encode speed on the VPS (needs a test).
 - **Retention mismatch:** the client default keeps originals 14 days, while shared server media is kept 7 days. Confirm these are separate on purpose.
 - **Discord in a web browser:** not supported in v1. Confirm.
