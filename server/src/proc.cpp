@@ -228,6 +228,7 @@ Proc::~Proc() {
 }
 
 std::string Proc::errors() {
+  if (ended_ && err_thread_.joinable()) err_thread_.join();  // the last words may still be on their way
   std::lock_guard lk(mu_);
   return trim(err_tail_);
 }

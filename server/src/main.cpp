@@ -10,6 +10,7 @@
 #ifdef _WIN32
 #include <windows.h>
 #include <io.h>
+#include <shellapi.h>
 #else
 #include <unistd.h>
 #endif
@@ -89,8 +90,7 @@ static fs::path default_data_dir() {
 #endif
 }
 
-static int run(int argc, char** argv) {
-  std::vector<std::string> a(argv + 1, argv + argc);
+static int run(const std::vector<std::string>& a) {
   auto has = [&](const char* f) { for (auto& x : a) if (x == f) return true; return false; };
   auto val = [&](const char* f, const std::string& def = "") {
     for (size_t i = 0; i + 1 < a.size(); ++i) if (a[i] == f) return a[i + 1];
@@ -229,11 +229,19 @@ static int run(int argc, char** argv) {
 }
 
 int main(int argc, char** argv) {
+  std::vector<std::string> args(argv + 1, argv + argc);
 #ifdef _WIN32
   SetConsoleOutputCP(CP_UTF8);
+  // argv loses letters that aren't in this PC's old code page, in folders and names.
+  int n = 0;
+  if (wchar_t** w = CommandLineToArgvW(GetCommandLineW(), &n)) {
+    args.clear();
+    for (int i = 1; i < n; ++i) args.push_back(narrow(w[i]));
+    LocalFree(w);
+  }
 #endif
   try {
-    return leave(run(argc, argv));
+    return leave(run(args));
   } catch (const std::exception& e) {
     std::fprintf(stderr, "%s\n", e.what());
     return leave(1);

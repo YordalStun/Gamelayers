@@ -25,7 +25,7 @@ target_include_directories(gl_server_lib PUBLIC src ${CMAKE_SOURCE_DIR}/third_pa
 target_compile_definitions(gl_server_lib PUBLIC CPPHTTPLIB_OPENSSL_SUPPORT)
 target_link_libraries(gl_server_lib PUBLIC gl_common gl_sqlite3 OpenSSL::SSL OpenSSL::Crypto)
 if(WIN32)
-  target_link_libraries(gl_server_lib PUBLIC ws2_32 crypt32 bcrypt user32 advapi32 psapi)
+  target_link_libraries(gl_server_lib PUBLIC ws2_32 crypt32 bcrypt user32 advapi32 shell32 psapi)
 else()
   target_link_libraries(gl_server_lib PUBLIC ${CMAKE_DL_LIBS})
 endif()
