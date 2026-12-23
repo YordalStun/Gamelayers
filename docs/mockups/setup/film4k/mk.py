@@ -101,6 +101,7 @@ os.makedirs(DR,exist_ok=True)
 for j in JOBS:
     n=int(j[0]); o=f'{DR}/{n if MODE.startswith("plate") else format(n,"04d")}{os.environ.get("TAG","")}{"_"+j[1] if os.environ.get("TEST") else ""}.exr'
     if os.path.exists(o): continue
+    if time.time()+80*float(j[1])+200>float(os.environ.get('UNTIL','inf')): print('PAUSE',flush=True); sys.exit()      # not enough time left for this one: stop between two pictures
     cy.samples=int(j[1]); s.render.use_border=len(j)>2; s.render.use_crop_to_border=len(j)>2
     if len(j)>2: s.render.border_min_x,s.render.border_max_x,s.render.border_min_y,s.render.border_max_y=[float(v) for v in j[2].split(',')]
     at(n) if MODE=='film' else still(n); LV and LV.pose(n); t=time.time(); s.render.filepath=o[:-4]+'.t.exr'; bpy.ops.render.render(write_still=True); slim(o[:-4]+'.t.exr',o[:-4]+'.u.exr'); os.replace(o[:-4]+'.u.exr',o); print('done',o,round(time.time()-t,1),flush=True)
