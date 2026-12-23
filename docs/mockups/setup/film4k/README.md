@@ -1,0 +1,15 @@
+# The whole first setup as one film, in 4K
+
+Every frame is really rendered at 3840 x 2304. No frame generation, no zoom: the camera walks.
+
+- `tl.py`: the film on one clock (30 frames a second) and the camera for every frame.
+- `mk.py` writes `fin.py`, the renderer: one frame at a time with real motion blur, and the mist inside the render. At a screen that stands still: one clean picture plus the moving leaves on their own.
+- `pick.py`, `leafmove.py`: which leaves move at each screen, and how. Each leaf moves by itself.
+- `worklist.py`, `go.sh`: the list of everything to render, and working through it. Finished pictures are skipped, so it can stop and go on at any time. A full frame needs more than 9 GB of memory: nothing else big next to it.
+- `comp4.py run <part> <parts>`: puts a frame together (sunbeams, fire, the screens, the mouse, a breath of grain).
+- `hut4_from_hut.py`: turns `../hut/hut.py` into the 4K hut: sharper furniture, burnt logs and coals, a stone firebox, books on the shelf. `get4.py` fetches the sharper models (Poly Haven, CC0).
+- `pn4.js`, `cap5.js`, `cur4.js`: the screens, the app's main screen and the mouse in 4K.
+- `hq.sh <frame:samples:x0,x1,y0,y1>`: a quick 4K look at a piece of the hut. `see.py` shows it.
+
+They run from the working folder the other setup scripts use; names of pictures and scenes are the ones from there.
+The start of the film (logo and welcome) is `../start4k`.

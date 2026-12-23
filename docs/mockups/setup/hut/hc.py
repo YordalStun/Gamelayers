@@ -11,8 +11,25 @@ def chord(p,V,z):      # how much of the line of sight is inside the hut, where 
     o=hutspace(np.asarray(p,float)); d=hutdir(V); d=np.where(np.abs(d)<1e-6,1e-6,d); lo=np.array([-2.65,.05,-.1]); hi=np.array([2.65,6.75,3.6]); a=(lo-o)/d; b=(hi-o)/d; t0=np.minimum(a,b).max(-1); t1=np.maximum(a,b).min(-1); return np.maximum(np.minimum(t1,z)-np.maximum(t0,0),0).astype(np.float32)
 def rays(b,w=W,h=H):
     p,r,U,f=b; l=cam.LENS*16/9*h; j,i=np.mgrid[0:h,0:w].astype(np.float32); V=f+((i+.5-w/2)/l)[...,None]*r+((h/2-j-.5)/l)[...,None]*U; return (V/np.linalg.norm(V,axis=-1,keepdims=True)).astype(np.float32)
+LAN=[(-.82,4.30,.375,.72),(1.35,1.95,1.48,.95),(-1.75,4.65,1.48,.95),(-2.28,-.98,1.58,.95),(.66,-1.02,1.58,.95)]      # lanterns: where they stand in the hut, and their size
+def lanterns(b,d,k):      # glass has no clean distance: a lantern counts as one flat thing at one distance, or the pictures in between shatter it
+    bad=cv2.dilate((d<.33).astype(np.uint8),np.ones((3,3),np.uint8))>0      # see-through things (glass, fringes) say 'no distance at all': take it from the solid things around them
+    if 0<bad.mean()<.2:
+        v=np.where(bad,1e6,d).astype(np.float32); k=np.where(bad,1.,k).astype(np.float32)
+        for _ in range(40):
+            if not (v>1e5).any(): break
+            v=np.where(v>1e5,cv2.erode(v,np.ones((3,3),np.uint8)),v)
+        d=np.where(v>1e5,d,v).astype(np.float32)
+    p=b[0]; h,w=d.shape; X=hutspace(p+rays(b,w,h)*d[...,None]); o=hutspace(np.asarray(p,float)); l=cam.LENS*16/9*h
+    for x,y,z,s in LAN:
+        C=np.array([x,y,z+.21*s]); D=float(np.linalg.norm(C-o))
+        if D<.35 or D>9: continue
+        R=.30*s; m=(((X-C)**2).sum(-1)<R*R).astype(np.uint8)
+        if m.sum()<12: continue
+        n=int(min(61,max(3,.16*s/D*l)))|1; q=cv2.getStructuringElement(cv2.MORPH_ELLIPSE,(n,n)); m=cv2.morphologyEx(cv2.copyMakeBorder(m,n,n,n,n,cv2.BORDER_CONSTANT),cv2.MORPH_CLOSE,q)[n:-n,n:-n]>0; m&=cv2.morphologyEx((d<D-R*1.2).astype(np.uint8),cv2.MORPH_OPEN,np.ones((9,9),np.uint8))==0; d=np.where(m,D,d).astype(np.float32); k=np.where(m,1.,k).astype(np.float32)
+    return d,k
 def load(f,b):
-    e=fx.load(f); m=e['Mist.Z']; m=np.clip(m if m.ndim==2 else m[...,0],1e-4,1).astype(np.float32); c=np.minimum(e['Combined'][...,:3],14.).astype(np.float32); z=m*m*80; me=np.sqrt(np.maximum(z-chord(b[0],rays(b,z.shape[1],z.shape[0]),z),.002)/80); _,d,k=wc.misted(c,m,True); return wc.misted(c,me),d,k,z
+    e=fx.load(f); m=e['Mist.Z']; m=np.clip(m if m.ndim==2 else m[...,0],1e-4,1).astype(np.float32); c=np.minimum(e['Combined'][...,:3],14.).astype(np.float32); z=m*m*80; me=np.sqrt(np.maximum(z-chord(b[0],rays(b,z.shape[1],z.shape[0]),z),.002)/80); _,d,k=wc.misted(c,m,True); d,k=lanterns(b,d,k); return wc.misted(c,me),d,k,z
 _E={}
 def src(s,i):
     q=(s,i)

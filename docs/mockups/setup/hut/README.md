@@ -12,7 +12,7 @@ All of them run from the forest's working folder, next to the scripts in `docs/m
 
 Inside: a circle of seats (sofa, two armchairs, rocking chair, two stools) around a tree-stump table, with the fire at the back.
 
-Status: hut, screens and sound are made. The pictures of the walk are being rendered.
+`mkfilms.sh` puts the two draft films together once the pictures are there. The 4K version is in `../film4k`.
 What joining a crew needs from the app and server: `docs/CREW_JOIN.md`.
 
 Making the film:
