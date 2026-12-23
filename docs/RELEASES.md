@@ -1,0 +1,45 @@
+# Releases and updates
+
+Updates come from this repository's **GitHub Releases**. Pushing code never updates anyone: that only
+happens when a release is made on purpose.
+
+## Making one
+
+1. Write what's new under the first heading of `NEWS.md`, one plain line each. It goes on the release page
+   and in the note the app shows after updating.
+2. Either way works:
+   - GitHub → **Actions** → **Build** → **Run workflow**, pick the branch, tick **Release it**. (GitHub shows
+     this button once the workflow is on the default branch.)
+   - Put the tag `build-<number>` on the commit. The number is the commit count, as in every build's name.
+3. The build runs all its tests, then puts the release up. Every copy of Lobby Tapes updates to it within a few hours.
+
+A release needs a higher build number than the last one. If a release turns out bad, delete it on GitHub: from
+then on nobody new gets it. Copies that already have it get the next higher one.
+
+## What's in one
+
+| File | For |
+|---|---|
+| `Lobby-Tapes-Setup.exe` | What people download: the splash, then everything else |
+| `LobbyTapes-<version>-full.exe` | The installer itself. Also works without internet |
+| `update.json` | The list the app and the small setup read: build, news, and each file's size and fingerprint (SHA-256) |
+| `LobbyTapesServer-…` | The crew server. It doesn't update itself yet |
+
+Videos go in a release of their own (tag `media-1`, `media-2`…), marked as a pre-release so it never counts as
+the newest. `installer/media.json` lists them (name, tag, size, sha256). The setup and the app get what they
+don't have yet and put it in `%LOCALAPPDATA%\LobbyTapes\media`, so an update doesn't bring big videos again.
+
+## How the app does it
+
+- Looks 20 seconds after it opens and every 4 hours (`client/src/updater.cpp`). Off: **Settings › About › Update by itself**.
+- Downloads in the background, waits while a game is open, carries on after a dropped line, and throws away a
+  file that doesn't match its fingerprint (`client/src/update_fetch.cpp`).
+- Installs when the app is opened again, when nobody has used the PC for 5 minutes and its window is closed, or
+  when someone presses **Restart to update**. The release's own small setup does it (`client/setup/main.cpp`).
+- An update that doesn't get in is tried twice, then only when asked.
+- `tests/windows_update.py` goes the whole way on a real Windows PC in every build, with a stand-in for GitHub.
+
+## Not yet
+
+- **Signing.** Windows warns about the setup because nobody vouches for it. That takes a code-signing certificate.
+- The crew server updating itself.

@@ -172,7 +172,7 @@ Tech: C++20, Win32/WinUI, NVENC first. Linux container builds with MinGW-w64 and
 - Low-resource mode.
 - Crash reporting (local logs only, no telemetry without consent).
 - Benchmark file: idle CPU and RAM, recording CPU and RAM, frame drops per minute.
-- Installer and auto-update.
+- Installer and auto-update. (Done: `docs/RELEASES.md`. Signing is open.)
 
 **Done when:** the budgets in `DESIGN.md` section 1 are met on the test PC, and a clean install runs the full flow.
 

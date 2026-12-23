@@ -244,6 +244,14 @@ The user picks the archive codec and quality in settings:
 - **Name: Lobby Tapes** (was Game Layers up to build 104). The logo stays. An installed Game Layers is replaced by the installer, and the app takes over its settings, recordings folder, start with Windows and Counter-Strike file. Kept under the old short names on purpose, because existing servers and setup files use them: `.gl-cert`, `gamelayers-setup`, `gamelayers.db`. "Crew Clips" keeps its name.
 - Logo: **A4, a play button built from layers**. Mockup in `docs/mockups/brand.html`.
 
+### 6.2b Setup and updates
+- [x] Small setup that shows the splash while it gets the newest release and installs it. Updates show the same splash.
+- [x] The app updates itself from GitHub releases, never during a game. How to make a release: `docs/RELEASES.md`.
+- [ ] The small setup gets the forest splash together with the themes.
+- [ ] The videos in a release of their own, listed in `installer/media.json`, once they're rendered.
+- [ ] Code signing, so Windows doesn't warn.
+- [ ] The crew server updating itself.
+
 ### 6.3 Themes (to build)
 **The Forest theme pack design is approved** (22 Dec 2026): page transitions, splash, in-game badge, Quadra kill, Pentakill, Ace, and the sounds. Nothing below is built in the app yet.
 

@@ -6,16 +6,17 @@ number. The client shows it on the splash screen, in the tray tooltip, in the
 Library title bar and under **About**. Right-click `LobbyTapes.exe` →
 Properties → Details shows it too.
 
-## Getting the build
+## Getting Lobby Tapes
 
-1. Open the repository on GitHub → **Actions** → the latest **Build** run on
-   branch `claude/hopeful-galileo-z2ffu9`.
-2. Download the **LobbyTapes-…-win64** artifact. The server is in
-   **LobbyTapesServer-…-win64**.
-3. Unzip the app anywhere, for example `C:\LobbyTapes`. Keep the `.dll` files
-   next to `LobbyTapes.exe`.
+Open the repository on GitHub → **Releases** → the newest one, and download
+**Lobby-Tapes-Setup.exe** (under 2 MB). It shows the splash, gets the rest,
+installs it for you only and opens it. From then on Lobby Tapes updates itself.
 
 Windows SmartScreen will warn about an unsigned app. Choose **More info → Run anyway**.
+
+A build that isn't released is under **Actions** → its **Build** run →
+**LobbyTapes-Setup-…** (the full installer) or **LobbyTapes-…-win64** (unzip it
+anywhere, keep the `.dll` files next to `LobbyTapes.exe`).
 
 ## 1. Quick check (2 minutes)
 
@@ -98,9 +99,17 @@ If the video is black, set League's window mode to **Borderless**. Some PCs can'
 - [ ] Admin › Encoding: run the speed test, switch it on, set the quiet hours to now, and see the copies get smaller
 - [ ] Start a game: it says it's waiting
 
+## Setup and updates
+
+- [ ] The small setup shows the splash with how much it has, then the first setup opens by itself. It should feel like one thing
+- [ ] Turn the internet off and open it: it says so, with **Try again**
+- [ ] When a newer release is out: **Restart to update** shows at the top of the Library within a few hours, or at once after **Settings › About › Look now**
+- [ ] Press it: the splash says "Updating to build N" and the new version opens
+- [ ] Leave it: it's updated by itself the next time you open it, or while you're away with the window closed. Never while a game is open
+
 ## Where to look when something goes wrong
 
-- Logs: `%LOCALAPPDATA%\LobbyTapes\logs\lobbytapes.log`
+- Logs: `%LOCALAPPDATA%\LobbyTapes\logs\lobbytapes.log`, and `%LOCALAPPDATA%\LobbyTapes\updates\setup.log` for the setup
 - Settings: `%LOCALAPPDATA%\LobbyTapes\config.json`. Delete this file to reset to defaults.
 
 Send the log together with the build number.
