@@ -63,12 +63,15 @@ def ground(n):
         return x
     if n>=3000: return stop(6,n,t)
     k=max([0]+[k for a,b,j,k in tl.LEG if t>=b-1e-6]); return stop(k,n,t)
+BACK=None
+if os.environ.get('BACK'):      # the clean ground as it came back from the other PC
+    from fromvideo import Back; BACK=Back(os.environ['BACK']); ground=lambda n:BACK(n)
 # ---- the way out of the welcome screen: the logo's three layers fly past while the walk begins ----
 op=None
 def opening(n):
     global op; t=n/FPS; PR=8.0
     if op is None:
-        import importlib.util as iu; a_=sys.argv; sys.argv=['x','none']; sp=iu.spec_from_file_location('open4',F0+'../setup/open4.py'); op=iu.module_from_spec(sp); sp.loader.exec_module(op); sys.argv=a_; w0=op.where; F1=op.F1K; mix=op.mix
+        import importlib.util as iu; a_=sys.argv; sys.argv=['x','none']; sp=iu.spec_from_file_location('open4',F0+'../setup/open4n.py'); op=iu.module_from_spec(sp); sp.loader.exec_module(op); sys.argv=a_; w0=op.where; F1=op.F1K; mix=op.mix
         idle0=op.idle; op.idle=lambda t:idle0(t)*(1-float(S((t-PR+.1)/.3)))
         def where(k,t):
             x,y,zz,yaw,on=w0(k,t)
@@ -164,6 +167,7 @@ def frame(n):
         if X1>X0 and Y1>Y0: y[Y0:Y1,X0:X1]=over(y[Y0:Y1,X0:X1],c[Y0-Y:Y1-Y,X0-X:X1-X],on)
     y=y*(1-ss((tt-END+.5)/.5)); g=np.random.default_rng(n).standard_normal((H,W),np.float32)*.0035; return (np.clip(y+g[...,None],0,1)*255+.5).astype(np.uint8)
 def ready(n):      # is everything this frame needs there yet?
+    if BACK: return n in BACK.at or not need(n)
     if n in WF and not os.path.exists(F0+f'w/{n:04d}.exr'): return False
     try: ks=need(n)
     except Exception: return False
