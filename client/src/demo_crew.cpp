@@ -1,0 +1,202 @@
+#include "demo_crew.h"
+#include "gl/util.h"
+#include "gl/version.h"
+
+namespace gl {
+using json = nlohmann::json;
+namespace {
+constexpr int64_t kMin = 60'000, kDay = 86'400'000, kMB = 1 << 20, kGB = 1LL << 30;
+std::string at(int64_t ms_ago) { return utc_iso(unix_ms() - ms_ago); }
+constexpr const char* kInvite = "friends.example.net/K7QF-9TMB-X4/ABCDEFGHJKLMNPQRSTUV";
+}  // namespace
+
+CrewData demo_crew(const std::string& match_utc) {
+  CrewData c;
+  c.ok = c.configured = c.signed_in = c.is_admin = true;
+  c.group = "Friday squad";
+  c.me = "sam";
+  c.name = "Sam";
+  c.invite = kInvite;
+  c.cap_bytes = 9 * kGB;
+  c.used_bytes = 3 * kGB + 200 * kMB;
+  c.pcs = {{true, at(40 * kDay), at(-3600 * kDay)}, {false, at(12 * kDay), at(-3600 * kDay)}};
+  auto who = [&](const char* user, const char* name, const char* role, const char* state, const char* id, const char* game, int64_t since, bool ok = true) {
+    CrewMember m;
+    m.username = user;
+    m.name = name;
+    m.role = role;
+    m.state = state;
+    m.game_id = id;
+    m.game = game;
+    m.since_utc = m.last_seen_utc = at(since);
+    m.build_ok = ok;
+    c.members.push_back(m);
+  };
+  who("sam", "Sam", "owner", "idle", "", "", 20 * kMin);
+  who("ana", "Ana \U0001F525", "member", "in_game", "lol", "League of Legends", 24 * kMin);
+  who("bo", "Big Bo", "member", "queue", "", "", 3 * kMin);
+  who("cy", "Cy", "member", "in_game", "cs2", "Counter-Strike 2", 71 * kMin, false);
+  who("dee", "Dee", "member", "offline", "", "", 9 * 60 * kMin);
+
+  const int64_t match = parse_utc_iso(match_utc).value_or(unix_ms() - 3 * 60 * kMin);
+  auto video = [&](const char* id, const char* user, const char* name, const char* kind, const char* game_id, const char* game, const char* key, int64_t start, int64_t len, int64_t bytes) -> CrewVideo& {
+    CrewVideo v;
+    v.id = id;
+    v.owner = user;
+    v.owner_name = name;
+    v.kind = kind;
+    v.session_id = std::string("s-") + id;
+    v.game_id = game_id;
+    v.game = game;
+    v.match_key = key;
+    v.start_utc = v.shared_utc = utc_iso(start);
+    v.until_utc = utc_iso(start + 7 * kDay);
+    v.duration_ms = len;
+    v.bytes = bytes;
+    c.videos.push_back(v);
+    return c.videos.back();
+  };
+  video("a1", "ana", "Ana \U0001F525", "multicam", "lol", "League of Legends", "demo-match-1", match + 2000, 31 * kMin, 410 * kMB);
+  video("b1", "bo", "Big Bo", "multicam", "lol", "League of Legends", "demo-match-1", match - 1500, 30 * kMin, 395 * kMB);
+  video("d3", "dee", "Dee", "clip", "cs2", "Counter-Strike 2", "other-1", unix_ms() - 26 * 60 * kMin, 38'000, 71 * kMB).title = "Ace on Mirage";
+  video("s1", "sam", "Sam", "multicam", "lol", "League of Legends", "demo-match-1", match, 31 * kMin, 402 * kMB);
+  auto& full = video("a2", "ana", "Ana \U0001F525", "full", "lol", "League of Legends", "older-match", unix_ms() - 2 * kDay, 60'000, 380 * kMB);
+  full.range_start_ms = 754'000;
+  full.range_end_ms = 814'000;
+
+  auto ask = [&](int64_t id, const char* kind, const char* from, const char* from_name, const char* to, const char* to_name, const char* status, int64_t ago) -> CrewRequest& {
+    CrewRequest r;
+    r.id = id;
+    r.kind = kind;
+    r.requester = from;
+    r.requester_name = from_name;
+    r.owner = to;
+    r.owner_name = to_name;
+    r.status = status;
+    r.created_utc = at(ago);
+    r.mine = r.requester == c.me;
+    r.for_me = r.owner == c.me;
+    c.requests.push_back(r);
+    return c.requests.back();
+  };
+  ask(5, "any", "dee", "Dee", "sam", "Sam", "pending", 35 * kMin).note = "the pentakill from last night please!!";
+  auto& range = ask(4, "range", "bo", "Big Bo", "sam", "Sam", "pending", 90 * kMin);
+  range.game_id = "lol";
+  range.game = "League of Legends";
+  range.start_utc = utc_iso(match);
+  range.range_start_ms = 1'212'000;
+  range.range_end_ms = 1'272'000;
+  range.est_bytes = 78 * kMB;
+  auto& sending = ask(3, "any", "sam", "Sam", "cy", "Cy", "uploading", 4 * 60 * kMin);
+  sending.note = "that 1v4 on Inferno";
+  sending.owner_ok = true;
+  sending.bytes = 64 * kMB;
+  sending.sent_bytes = 41 * kMB;
+  auto& here = ask(2, "range", "sam", "Sam", "ana", "Ana \U0001F525", "approved", 2 * kDay);
+  here.game_id = "lol";
+  here.game = "League of Legends";
+  here.start_utc = at(2 * kDay);
+  here.range_start_ms = 754'000;
+  here.range_end_ms = 814'000;
+  here.upload_id = "a2";
+  ask(1, "any", "sam", "Sam", "bo", "Big Bo", "declined", 4 * kDay).note = "the baron steal";
+  return c;
+}
+
+void demo_transfers(TransferBoard& b) {
+  auto put = [&](const char* key, bool up, const char* title, const char* with, Transfer::State s, int64_t done, int64_t total, double rate, const char* note = "") {
+    Transfer t;
+    t.key = key;
+    t.up = up;
+    t.title = title;
+    t.with = with;
+    t.state = s;
+    t.done = done;
+    t.total = total;
+    t.rate = rate;
+    t.note = note;
+    b.put(t);
+  };
+  put("b1", false, "League of Legends", "Big Bo", Transfer::Running, 171 * kMB, 395 * kMB, 6.4 * kMB);
+  put("game:x", true, "League of Legends", "your view, 720p", Transfer::Preparing, 620, 1000, 0);
+  put("clip:1", true, "Triple kill", "", Transfer::Waiting, 0, 0, 0);
+  put("clip:2", true, "Ace on Dust II", "Dee", Transfer::Done, 58 * kMB, 58 * kMB, 0);
+}
+
+std::map<std::string, json> demo_admin() {
+  const int build = this_build().build;
+  const json test = {{"tested_utc", at(3 * kDay)},
+                     {"codecs", {{"h264", {{"encoder", "libx264"}, {"ok", true}, {"speed", 5.2}}}, {"hevc", {{"encoder", "libx265"}, {"ok", true}, {"speed", 1.9}}},
+                                 {"av1", {{"encoder", "libsvtav1"}, {"ok", true}, {"speed", 1.4}}}}}};
+  const json encoding = {{"available", true}, {"state", "Making it smaller"}, {"current", "Ana's League of Legends"}, {"progress", 0.46}, {"testing", false}, {"test", test},
+                         {"running_now", true}, {"waiting", 3}, {"waiting_bytes", 1180 * kMB}, {"done", 27}, {"saved_bytes", 6 * kGB + 410 * kMB}};
+  const json media = {{"cap_bytes", 55 * kGB}, {"used_bytes", 21 * kGB}, {"multicam_bytes", 18 * kGB}, {"multicam_share_bytes", 45 * kGB}, {"full_bytes", 3 * kGB}, {"full_reserve_bytes", 10 * kGB}};
+  std::map<std::string, json> p;
+
+  json o = {{"build", build}, {"users", 5}, {"groups", 1}, {"media", media}, {"retention_days", 7}, {"address", "friends.example.net"}, {"has_owner", true}, {"uptime_s", 12 * 86400 + 7300},
+            {"machine", {{"os", "Ubuntu 24.04"}, {"cores", 4}, {"cpu_pct", 34}, {"ram_total", 8 * kGB}, {"ram_free", 5 * kGB}, {"ram_self", 60 * kMB}, {"disk_total", 160 * kGB}, {"disk_free", 96 * kGB}}},
+            {"transfers", json::array({{{"who", "Big Bo"}, {"what", "Sam's League of Legends"}, {"sending", false}, {"done_bytes", 171 * kMB}, {"bytes", 395 * kMB}, {"bytes_per_s", 6 * kMB}},
+                                       {{"who", "Cy"}, {"what", "a clip for Sam"}, {"sending", true}, {"done_bytes", 41 * kMB}, {"bytes", 64 * kMB}, {"bytes_per_s", 2 * kMB}}})},
+            {"traffic", {{"in_bps", 2 * kMB}, {"out_bps", 6 * kMB}, {"month_in", 41 * kGB}, {"month_out", 87 * kGB}}}, {"online", 4}, {"requests_open", 3},
+            {"alerts", json::array({{{"level", "gold"}, {"text", "On a different version than the server: Cy."}}})}, {"encoding", encoding}};
+  p["/admin/overview"] = o;
+
+  json users = json::array();
+  auto user = [&](const char* u, const char* n, bool admin, const char* state, const char* game, int64_t used, int64_t seen, int pcs, bool temp = false) {
+    json devices = json::array();
+    for (int i = 0; i < pcs; ++i) devices.push_back({{"fingerprint", std::string(8, (char)('a' + i))}, {"revoked", false}, {"bound", true}, {"added_utc", at(40 * kDay)}, {"expires_utc", at(-3600 * kDay)}});
+    users.push_back({{"username", u}, {"name", n}, {"role", admin ? "owner" : "member"}, {"is_admin", admin}, {"temp_password", temp}, {"weekly_cap_bytes", 9 * kGB}, {"used_bytes", used},
+                     {"state", state}, {"game", game}, {"last_seen_utc", at(seen)}, {"joined_utc", at(40 * kDay)}, {"devices", devices}, {"group_id", 1}, {"client_build", build}});
+  };
+  user("sam", "Sam", true, "idle", "", 3 * kGB + 200 * kMB, 0, 2);
+  user("ana", "Ana \U0001F525", false, "in_game", "League of Legends", 5 * kGB, 0, 1);
+  user("bo", "Big Bo", false, "queue", "", 8 * kGB + 100 * kMB, 0, 1);
+  user("cy", "Cy", false, "in_game", "Counter-Strike 2", 2 * kGB, 0, 1);
+  user("dee", "Dee", false, "offline", "", 700 * kMB, 9 * 60 * kMin, 1, true);
+  p["/admin/users"] = {{"users", users}, {"crews", json::array({{{"id", 1}, {"name", "Friday squad"}, {"invite", kInvite}, {"members", 5}}})}, {"max_members", 5},
+                       {"share_bytes", 45 * kGB}, {"share_given_bytes", 45 * kGB}};
+
+  json st = media;
+  st["retention_days"] = 7;
+  st["files"] = json::array();
+  auto file = [&](const char* id, const char* who, const char* kind, const char* game, const char* title, int64_t bytes, int64_t orig, int64_t ago) {
+    st["files"].push_back({{"id", id}, {"who", who}, {"kind", kind}, {"game", game}, {"game_id", ""}, {"title", title}, {"bytes", bytes}, {"bytes_expected", bytes}, {"status", "ready"},
+                           {"shared_utc", at(ago)}, {"until_utc", at(ago - 7 * kDay)}, {"encode_state", orig ? "done" : ""}, {"encode_note", ""}, {"orig_bytes", orig}});
+  };
+  file("a1", "Ana \U0001F525", "multicam", "League of Legends", "", 410 * kMB, 0, 2 * 60 * kMin);
+  file("b1", "Big Bo", "multicam", "League of Legends", "", 395 * kMB, 0, 2 * 60 * kMin);
+  file("d3", "Dee", "clip", "Counter-Strike 2", "Ace on Mirage", 71 * kMB, 0, 26 * 60 * kMin);
+  file("a2", "Ana \U0001F525", "full", "League of Legends", "", 380 * kMB, 0, 2 * kDay);
+  file("c9", "Cy", "multicam", "Counter-Strike 2", "", 262 * kMB, 518 * kMB, 3 * kDay);
+  p["/admin/storage"] = st;
+
+  const json settings = {{"public_address", "friends.example.net"}, {"address", "friends.example.net"}, {"media_cap_gb", 55.0}, {"full_reserve_gb", 10.0}, {"member_cap_gb", 9.0},
+                         {"retention_days", 7}, {"max_members", 5}, {"in_mbps", 0.0}, {"out_mbps", 20.0}, {"encode_on", true}, {"encode_start", "01:00"}, {"encode_end", "07:00"},
+                         {"encode_wait_games", true}, {"encode_codec", "h264"}, {"encode_height", 720}, {"encode_fps", 30}, {"encode_quality", "balanced"}, {"encode_kbps", 0}, {"utc_offset_min", 60}};
+  p["/admin/settings"] = settings;
+
+  json en = encoding;
+  en["settings"] = settings;
+  en["recent"] = json::array({{{"who", "Cy"}, {"game", "Counter-Strike 2"}, {"state", "done"}, {"note", ""}, {"before", 518 * kMB}, {"after", 262 * kMB}, {"utc", at(80 * kMin)}},
+                              {{"who", "Big Bo"}, {"game", "League of Legends"}, {"state", "done"}, {"note", ""}, {"before", 402 * kMB}, {"after", 231 * kMB}, {"utc", at(110 * kMin)}},
+                              {{"who", "Dee"}, {"game", "League of Legends"}, {"state", "skipped"}, {"note", "It was already small"}, {"before", 90 * kMB}, {"after", 90 * kMB}, {"utc", at(140 * kMin)}}});
+  p["/admin/encoding"] = en;
+
+  p["/admin/log"] = {{"entries", json::array({{{"utc", at(35 * kMin)}, {"who", "Sam"}, {"what", "started encoding now"}},
+                                              {{"utc", at(1 * kDay)}, {"who", "Sam"}, {"what", "changed the speed limit for downloading to 20 Mb/s"}},
+                                              {{"utc", at(2 * kDay)}, {"who", "Dee"}, {"what", "joined Friday squad"}},
+                                              {{"utc", at(40 * kDay)}, {"who", "Sam"}, {"what", "became the owner"}}})}};
+  return p;
+}
+
+JoinInfo demo_invite() {
+  JoinInfo i;
+  i.kind = "crew";
+  i.crew = "Friday squad";
+  i.members = {"Sam", "Ana \U0001F525", "Big Bo"};
+  i.seats_left = 2;
+  i.server_build = this_build().build;
+  return i;
+}
+
+}  // namespace gl

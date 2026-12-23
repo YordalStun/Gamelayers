@@ -52,9 +52,9 @@ code{background:var(--p2);padding:1px 6px;border-radius:6px;font-size:14px;overf
     <path d="M35.4 37.8 L53.1 48 L35.4 58.2 Z" fill="url(#i)" stroke="url(#i)" stroke-width="3" stroke-linejoin="round"/>
   </svg>
   <div>
-    <h1>Recording works; now building the Library, timeline and settings</h1>
-    <p class="lead">The Windows app and the friend server both build on GitHub from the same commit, so they always share a build number. On a Windows test machine with no GPU, the self-test records and converts video, and the client signs in and uploads to a real server. Capture and NVENC still need your RTX PC and a League match: use the checklist in <code>docs/TESTING.md</code>.</p>
-    <span class="badge" id="build">Last fully tested on CI: 0.1.0 · Build 63 (audio fixes)</span>
+    <h1>Recording, clips and your own crew server work</h1>
+    <p class="lead">The Windows app and the friend server both build on GitHub from the same commit, so they always share a build number. On a Windows test machine with no GPU, the self-test records and converts video, and a whole crew signs in and shares clips over a real server. Capture and NVENC still need your RTX PC and a League match: use the checklist in <code>docs/TESTING.md</code>.</p>
+    <span class="badge" id="build">Last fully tested on CI: 0.1.0 · Build 127 (crew and server)</span>
   </div>
 </header>
 
@@ -70,7 +70,7 @@ code{background:var(--p2);padding:1px 6px;border-radius:6px;font-size:14px;overf
 
 <h2>Getting the exe</h2>
 <ol>
-  <li>On GitHub, open <b>Actions</b>, then the newest <b>Build</b> run on branch <code>claude/hopeful-galileo-z2ffu9</code>.</li>
+  <li>On GitHub, open <b>Actions</b>, then the newest <b>Build</b> run on branch <code>claude/vibrant-archimedes-di4ycy</code>.</li>
   <li>Download <b>LobbyTapes-0.1.0-buildN-win64</b> (the app) and <b>LobbyTapesServer-0.1.0-buildN-win64</b> (the server). The N is the same on both.</li>
   <li>Unzip the app, run <code>LobbyTapes.exe --selftest</code>, then start it and play a League match.</li>
 </ol>
@@ -94,6 +94,12 @@ const todo=[
  ["Installer + first-run setup","d","Setup exe installs for you only (no admin), Start menu, Apps & features entry, updates close the app safely. First run: a 3-step welcome with start with Windows, folder, badge and friend server. CI installs, updates and uninstalls it on real Windows.","60"],
  ["Audio: your mic in the Full mix","d","Full mix used to be speakers only. Now your voice is mixed in after each game, and the player always plays the track you pick (new ♪ menu under the video).","63"],
  ["Clip audio choices + mono mic","d","Save a clip with tracks mixed together (pick which) or every track separate. Settings › Audio: Treat my mic as mono.","63"],
+ ["Connect with one line","d","The server shows one line at its first start. Paste it in the app under Crew and you own the crew. Friends paste the invite you send them and pick their own name and password. Setup files still work.","127"],
+ ["Admin inside the app","d","Crew › Admin, only for the owner: overview, people, storage, encoding, speed and address, log. The separate admin panel with its key file and one-time codes is gone.","127"],
+ ["All crew screens","d","Who is online and what they play, clips and asking for one, transfers with progress, and your own page with your name and PCs.","127"],
+ ["Encoding on the server","d","Switch it on in Admin and copies of whole games are made smaller in quiet hours, 01:00 to 07:00 unless you change it. It waits while someone plays. Speed test in Admin.","127"],
+ ["Cloud","n","The second way to connect. The Connect screen shows it as coming later.",""],
+ ["The hut for joining","n","The first-setup screens around joining a crew. The app and server parts are ready for it: docs/CREW_JOIN.md.",""],
 ];
 const nd=todo.filter(t=>t[1]=='d').length, nw=todo.filter(t=>t[1]=='w').length;
 document.getElementById('count').textContent=`${nd} of ${todo.length} done · ${nw} in progress`;
@@ -102,14 +108,14 @@ document.getElementById('todo').innerHTML=todo.map(([t,st,d,b])=>`<li class="${s
 const parts=[
  ["Build numbers everywhere","ok","Splash, tray tooltip, Library title, About, exe file properties, server replies (X-GL-Build) and every download name."],
  ["GitHub builds the exe","ok","Cross-compiles on Linux, then runs the tests, a server start-up and the client self-test on a real Windows runner."],
- ["Friend server","ok","Windows and Linux. Groups of 5, 9 GB weekly caps, invite codes, device certificates, TOTP admin login, resumable uploads, 7-day retention."],
+ ["Friend server","ok","Windows and Linux. Groups of 5, 9 GB weekly caps, one-line invites, a key for every PC, resumable uploads, speed limits, encoding in quiet hours, 7-day retention."],
  ["Window capture + NVENC","done","Captures the League window on the GPU and encodes with NVENC (H.264, HEVC or AV1). The Windows 11 border is hidden. Falls back to Media Foundation."],
  ["One MKV, then MP4","done","Flushed every 2 s. A new part is started only on a resolution change. Converted to MP4 and checked before the MKV is deleted. Crashes are recovered at the next start."],
  ["Five audio tracks","done","Full mix, mic, Discord, game, rest of system. All on one clock and padded with silence so they stay in sync."],
  ["League markers","done","Kills, multikills, first blood, aces, objectives, steals, deaths and the result, from the local Live Client Data API."],
  ["Marker hotkey + badge","done","Ctrl+Alt+M marks a moment. A pill at the top of the screen and a chime confirm it. Highlights are 30 s before to 10 s after."],
  ["Tray, splash, Library","done","Tray icon states, the logo splash and a Library listing past sessions with their markers."],
- ["Client ↔ server","ok","Setup-file import, sign-in with a forced password change, presence, the build check and resumable chunked upload. Checked end to end on a Windows runner against a real server."],
+ ["Client ↔ server","ok","A whole crew on real Windows against a real server: the owner sets it up, a friend joins, both see each other, a clip is asked for and sent, and the owner connects a second PC."],
  ["720p multi-cam copy","done","Made after each game (never during one) with the full-mix audio, then uploaded in the background. Pauses as soon as a new match starts."],
  ["Library pictures + match stats","done","Tile picture and frames from each recording; champion, K/D/A, CS and win/loss saved per match."]
 ];

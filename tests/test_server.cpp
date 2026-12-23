@@ -4,8 +4,16 @@
 #include "testing.h"
 #include <httplib/httplib.h>
 #include "crypto.h"
+#include "gl/invite.h"
 #include "gl/version.h"
+#include "db.h"
+#include "encoder.h"
+#include "proc.h"
 #include "server.h"
+#include "settings.h"
+#include <chrono>
+#include <fstream>
+#include <thread>
 
 using namespace gl;
 using namespace gl::server;
@@ -15,16 +23,17 @@ namespace {
 struct Env {
   fs::path dir;
   std::unique_ptr<FriendServer> srv;
-  Env() {
+  explicit Env(std::function<void(Options&)> tweak = {}) {
     dir = fs::temp_directory_path() / ("gl_srv_" + random_hex(4));
     std::string err;
-    auto r = FriendServer::init(dir, {"localhost", "127.0.0.1"}, 0, &err);
+    auto r = FriendServer::init(dir, {"localhost", "127.0.0.1"}, 8443, &err);
     CHECK(r.has_value());
     Options o;
     o.data_dir = dir;
     o.port = 0;
     o.bind = "127.0.0.1";
     o.pbkdf2_iterations = 1000;  // fast for tests
+    if (tweak) tweak(o);
     srv = std::make_unique<FriendServer>(o);
     CHECK(srv->start(&err));
     if (!err.empty()) std::printf("    start: %s\n", err.c_str());
@@ -47,6 +56,8 @@ struct Client {
     c->set_ca_cert_path(e.srv->ca_path().string());
     c->enable_server_certificate_verification(true);
     c->set_connection_timeout(5);
+    // The server under test listens on IPv4 only. Windows would try ::1 first and lose 2 s on every connection.
+    c->set_hostname_addr_map({{"localhost", "127.0.0.1"}});
   }
   httplib::Headers h() const { return token.empty() ? httplib::Headers{} : httplib::Headers{{"Authorization", "Bearer " + token}}; }
   bool quiet = false;  // connections expected to fail don't print
@@ -69,9 +80,54 @@ struct Client {
   }
 };
 
-crypto::KeyCert admin_keycert(Env& e) {
-  auto j = json::parse(*read_file(e.dir / "admin.gl-cert"));
-  return {j["key_pem"], j["cert_pem"]};
+// What the app does with an invite: nothing but the code and what you typed goes in, a certificate comes out.
+struct Door {
+  Client c;
+  explicit Door(Env& e) : c(e, nullptr) {}
+  std::pair<int, json> post(const char* path, const json& b) {
+    auto r = c.post(path, b);
+    if (!r) return {-1, json::object()};
+    return {r->status, json::parse(r->body, nullptr, false)};
+  }
+};
+// The certificate inside a setup file, unpacked the way Windows does it.
+crypto::KeyCert unpack(const json& setup) {
+  auto kc = crypto::open_pkcs12(*crypto::unbase64(setup["p12_base64"]), setup["p12_password"]);
+  CHECK(kc.has_value());
+  return kc.value_or(crypto::KeyCert{});
+}
+std::string code_of(const std::string& line) { return parse_invite(line)->code; }
+
+// A crew with its owner (sam) and one friend (alex), both signed in.
+struct Crew {
+  Env e;
+  std::unique_ptr<Client> sam, alex;
+  std::string invite;
+  explicit Crew(std::function<void(Options&)> tweak = {}) : e(std::move(tweak)) {
+    std::string err;
+    Door door(e);
+    auto [st, j] = door.post("/join", {{"code", code_of(*e.srv->setup_line(&err))}, {"username", "sam"}, {"display_name", "Sam"}, {"password", "sams-password"}, {"crew_name", "Night Owls"}});
+    CHECK_EQ(st, 201);
+    auto sk = unpack(j["setup_file"]);
+    sam = std::make_unique<Client>(e, &sk);
+    CHECK_EQ(sam->login("sam", "sams-password"), 200);
+    invite = json::parse(sam->get("/api/me")->body)["invite"];
+    auto [st2, j2] = door.post("/join", {{"code", code_of(invite)}, {"username", "alex"}, {"display_name", "Alexa \xF0\x9F\xA6\x89"}, {"password", "alexs-password"}});
+    CHECK_EQ(st2, 201);
+    auto ak = unpack(j2["setup_file"]);
+    alex = std::make_unique<Client>(e, &ak);
+    CHECK_EQ(alex->login("alex", "alexs-password", "pc-2"), 200);
+  }
+};
+json body(const httplib::Result& r) { return r ? json::parse(r->body, nullptr, false) : json::object(); }
+std::string send(Client& c, const json& meta, const std::string& data) {
+  auto m = meta;
+  m["bytes"] = data.size();
+  auto up = c.post("/api/uploads", m);
+  CHECK(up && (up->status == 201 || up->status == 200));
+  std::string id = body(up).value("id", "");
+  CHECK(c.put("/api/uploads/" + id + "?offset=0", data)->status == 200);
+  return id;
 }
 }  // namespace
 
@@ -80,19 +136,16 @@ TEST("server: crypto helpers") {
   CHECK(crypto::verify_password("hunter22", h));
   CHECK(!crypto::verify_password("hunter23", h));
   CHECK(!crypto::verify_password("x", "garbage"));
-  // RFC 6238 test vector (SHA1): secret "12345678901234567890", T=59 -> 94287082 (last 6 digits 287082)
-  CHECK_EQ(crypto::totp("12345678901234567890", 59), std::string("287082"));
-  CHECK(crypto::totp_verify("12345678901234567890", "287082", 59 + 30));
-  CHECK(!crypto::totp_verify("12345678901234567890", "287082", 59 + 120));
-  std::string bin = crypto::random_bytes(20);
-  CHECK_EQ(*crypto::unbase32(crypto::base32(bin)), bin);
   CHECK_EQ(*crypto::unbase64(crypto::base64("hello!?")), std::string("hello!?"));
   auto ca = crypto::make_ca("t", 10);
   CHECK(ca.has_value());
   auto dev = crypto::make_client_cert(*ca, "sam", "member", 10);
   CHECK(dev.has_value());
   CHECK_EQ(crypto::cert_common_name(dev->cert_pem), std::string("sam"));
-  CHECK(crypto::make_pkcs12(*dev, ca->cert_pem, "x", "pw").has_value());
+  auto p12 = crypto::make_pkcs12(*dev, ca->cert_pem, "x", "pw");
+  CHECK(p12.has_value());
+  CHECK_EQ(crypto::open_pkcs12(*p12, "pw")->cert_pem, dev->cert_pem);
+  CHECK(!crypto::open_pkcs12(*p12, "other").has_value());
   CHECK_EQ(crypto::cert_fingerprint_pem(dev->cert_pem).size(), size_t{64});
 }
 
@@ -112,8 +165,13 @@ TEST("server: setup, sign-in, build sync, machine binding, lockout") {
   CHECK(err.find("45") != std::string::npos);
 
   Client nocert(e, nullptr);
-  nocert.quiet = true;
-  CHECK(!nocert.get("/api/version"));  // TLS refuses connections without a certificate
+  CHECK_EQ(nocert.get("/api/version")->status, 401);
+  auto other_ca = crypto::make_ca("someone else", 10);
+  auto stranger = crypto::make_client_cert(*other_ca, "sam", "owner", 10);
+  Client foreign(e, &*stranger);
+  foreign.quiet = true;
+  CHECK(!foreign.get("/api/version"));  // a certificate from anywhere else is refused by TLS itself
+  CHECK(!foreign.get("/join/hello"));
 
   Client s(e, &sam->device);
   auto v = s.get("/api/version");
@@ -136,9 +194,11 @@ TEST("server: setup, sign-in, build sync, machine binding, lockout") {
   CHECK_EQ(mj["group"].get<std::string>(), std::string("Crew"));
   CHECK_EQ(mj["weekly_cap_bytes"].get<int64_t>(), 9 * GB);
   CHECK_EQ(mj["invite_code"].get<std::string>(), *code);
+  CHECK(mj["must_change_password"].get<bool>());
 
   auto pw = s.post("/api/password", {{"old_password", sam->temp_password}, {"new_password", "a-better-pass"}});
   CHECK(pw && pw->status == 200);
+  CHECK(!json::parse(s.get("/api/me")->body)["must_change_password"].get<bool>());
   Client s2(e, &sam->device);
   CHECK_EQ(s2.login("sam", "a-better-pass", "pc-2"), 403);  // setup file already bound to pc-1
   CHECK_EQ(s2.login("sam", "a-better-pass", "pc-1"), 200);
@@ -238,45 +298,429 @@ TEST("server: full-quality requests need owner consent") {
   CHECK(!fs::exists(e.dir / "media" / (id2 + ".bin")));  // declined: deleted on the server
 }
 
-TEST("server: admin pairing, one-time code, revocation") {
+TEST("server: an owner sets up, a friend joins with the invite") {
   Env e;
   std::string err;
-  auto adm = admin_keycert(e);
-  Client ad(e, &adm);
-  auto first = ad.post("/admin/login", {{"code", "000000"}});
-  CHECK(first && first->status == 202);  // pending until approved on the console
-  CHECK(e.srv->pending_admin().value_or("") != "");
-  auto pairing = e.srv->accept_admin(&err);
-  CHECK(pairing.has_value());
-  CHECK_EQ(pairing->recovery_codes.size(), size_t{8});
-  CHECK(ad.post("/admin/login", {{"code", "000000"}})->status == 401);
-  std::string secret = *crypto::unbase32(pairing->totp_secret_b32);
-  auto ok = ad.post("/admin/login", {{"code", crypto::totp(secret, unix_ms() / 1000)}});
-  CHECK(ok && ok->status == 200);
-  ad.token = json::parse(ok->body)["token"];
-  auto st = ad.get("/admin/status");
-  CHECK(st && st->status == 200);
-  CHECK_EQ(json::parse(st->body)["media"]["cap_bytes"].get<int64_t>(), 55 * GB);
+  CHECK(!e.srv->has_owner());
+  auto line = e.srv->setup_line(&err);
+  CHECK(line.has_value());
+  auto inv = parse_invite(*line);
+  CHECK(inv.has_value());
+  CHECK_EQ(inv->port, e.srv->port());
 
-  CHECK(ad.post("/admin/groups", {{"name", "Crew"}})->status == 201);
-  auto nu = ad.post("/admin/users", {{"username", "kai"}, {"group", "Crew"}, {"weekly_cap_gb", 9}});
-  CHECK(nu && nu->status == 201);
-  auto nj = json::parse(nu->body);
-  CHECK_EQ(nj["setup_file"]["type"].get<std::string>(), std::string("gamelayers-setup"));
-  CHECK(!nj["setup_file"]["p12_base64"].get<std::string>().empty());
-  CHECK(ad.post("/admin/users/kai/cap", {{"weekly_cap_gb", 46}})->status == 400);
+  // The app checks this before it sends anything.
+  Door door(e);
+  auto hello = body(door.c.get("/join/hello"));
+  CHECK_EQ(authority_tag(crypto::cert_fingerprint_pem(hello["ca_pem"])), inv->tag);
 
-  // A member token can't reach admin routes.
-  auto sam = e.srv->add_user("sam", "Crew", "member", 0, &err);
-  Client s(e, &sam->device);
-  s.login("sam", sam->temp_password);
-  CHECK(s.get("/admin/status")->status == 403);
-  CHECK(s.get("/api/me")->status == 200);
-  // Recovery code works once.
-  Client ad2(e, &adm);
-  CHECK(ad2.post("/admin/login", {{"code", pairing->recovery_codes[0]}})->status == 200);
-  CHECK(ad2.post("/admin/login", {{"code", pairing->recovery_codes[0]}})->status == 401);
-  // Revoke sam's device: the session ends at once.
-  CHECK(ad.post("/admin/devices/" + sam->fingerprint + "/revoke", json::object())->status == 200);
-  CHECK(s.get("/api/me")->status == 401);
+  auto [ls, look] = door.post("/join/lookup", {{"code", inv->code}});
+  CHECK_EQ(ls, 200);
+  CHECK_EQ(look["kind"].get<std::string>(), std::string("setup"));
+
+  auto try_join = [&](json b, const std::string& code) { b["code"] = code; auto r = door.post("/join", b); return std::pair{r.first, r.second.value("why", "")}; };
+  CHECK_EQ(try_join({{"username", "sam"}, {"password", "short"}, {"crew_name", "Owls"}}, inv->code).second, std::string("short_password"));
+  CHECK_EQ(try_join({{"username", "s am"}, {"password", "long-enough"}, {"crew_name", "Owls"}}, inv->code).second, std::string("bad_username"));
+  auto [os, oj] = door.post("/join", {{"code", to_lower(inv->code)}, {"username", "sam"}, {"display_name", " Sam  the Great "}, {"password", "long-enough"}, {"crew_name", "Owls"}});
+  CHECK_EQ(os, 201);
+  CHECK(oj["owner"].get<bool>());
+  CHECK(e.srv->has_owner());
+  CHECK_EQ(door.post("/join/lookup", {{"code", inv->code}}).first, 404);  // works once
+  CHECK(!e.srv->setup_line(&err).has_value());
+
+  auto sk = unpack(oj["setup_file"]);
+  Client sam(e, &sk);
+  CHECK_EQ(sam.login("sam", "long-enough"), 200);
+  auto me = body(sam.get("/api/me"));
+  CHECK_EQ(me["name"].get<std::string>(), std::string("Sam the Great"));
+  CHECK(me["is_admin"].get<bool>());
+  auto crew = parse_invite(me["invite"].get<std::string>());
+  CHECK(crew.has_value());
+  CHECK_EQ(crew->tag, inv->tag);
+
+  auto [fs_, fj] = door.post("/join/lookup", {{"code", crew->code}});
+  CHECK_EQ(fs_, 200);
+  CHECK_EQ(fj["crew"].get<std::string>(), std::string("Owls"));
+  CHECK_EQ(fj["members"][0].get<std::string>(), std::string("Sam the Great"));
+  CHECK_EQ(fj["seats_left"].get<int>(), 4);
+  CHECK_EQ(try_join({{"username", "SAM"}, {"password", "long-enough"}}, crew->code).second, std::string("username_taken"));
+  CHECK_EQ(try_join({{"username", "kai"}, {"display_name", "sam the great"}, {"password", "long-enough"}}, crew->code).second, std::string("name_taken"));
+  auto [ks, kj] = door.post("/join", {{"code", crew->code}, {"username", "kai"}, {"display_name", "Kai"}, {"password", "long-enough"}});
+  CHECK_EQ(ks, 201);
+  auto kk = unpack(kj["setup_file"]);
+  Client kai(e, &kk);
+  CHECK_EQ(kai.login("kai", "long-enough", "pc-k"), 200);
+  CHECK(!body(kai.get("/api/me"))["is_admin"].get<bool>());
+  CHECK_EQ(body(kai.get("/api/me"))["invite"].get<std::string>(), std::string());
+  // Sam sees Kai turn up.
+  CHECK_EQ(kai.post("/api/presence", {{"state", "idle"}, {"client_build", this_build().build}})->status, 200);
+  auto g = body(sam.get("/api/group"));
+  CHECK_EQ(g["members"].size(), size_t{2});
+  CHECK_EQ(g["members"][0]["name"].get<std::string>(), std::string("Kai"));
+  CHECK_EQ(g["members"][0]["state"].get<std::string>(), std::string("idle"));
+
+  // Three more and the crew is full.
+  for (std::string n : {"riv", "jo", "mel"}) CHECK_EQ(try_join({{"username", n}, {"password", "long-enough"}}, crew->code).first, 201);
+  CHECK_EQ(try_join({{"username", "late"}, {"password", "long-enough"}}, crew->code).second, std::string("crew_full"));
+  CHECK_EQ(door.post("/join/lookup", {{"code", crew->code}}).second["seats_left"].get<int>(), 0);
+}
+
+TEST("server: without a certificate only the join door opens, and it locks") {
+  Env e;
+  std::string err;
+  Client n(e, nullptr);
+  for (auto p : {"/api/version", "/api/me", "/api/group", "/api/multicam", "/api/requests", "/admin/overview", "/admin/users", "/", "/join/", "/join/other"})
+    CHECK_EQ(n.get(p)->status, 401);
+  for (auto p : {"/api/login", "/api/presence", "/api/uploads", "/api/requests", "/admin/settings"}) {
+    auto r = n.post(p, {{"username", "sam"}});
+    CHECK(r && r->status == 401);
+  }
+  CHECK_EQ(n.post("/join", {{"code", std::string(70'000, 'A')}})->status, 413);
+  Door door(e);
+  CHECK_EQ(door.post("/join/lookup", json::array()).first, 404);
+  for (int i = 0; i < 4; ++i) CHECK_EQ(door.post("/join/lookup", {{"code", "AAAA-BBBB-CC"}}).first, 404);
+  CHECK_EQ(door.post("/join/lookup", {{"code", "AAAA-BBBB-CC"}}).first, 429);
+  CHECK_EQ(door.post("/join", {{"code", code_of(*e.srv->setup_line(&err))}, {"username", "sam"}, {"password", "long-enough"}, {"crew_name", "x"}}).first, 429);  // even the right one
+}
+
+TEST("server: a new PC with a one-time code, blocked PCs, removed people") {
+  Crew k;
+  Door door(k.e);
+  auto line = body(k.alex->post("/api/new-pc", json::object()))["line"].get<std::string>();
+  auto [ls, look] = door.post("/join/lookup", {{"code", code_of(line)}});
+  CHECK_EQ(look["kind"].get<std::string>(), std::string("device"));
+  CHECK_EQ(look["username"].get<std::string>(), std::string("alex"));
+  CHECK_EQ(door.post("/join", {{"code", code_of(line)}, {"password", "wrong-password"}}).first, 401);  // the code alone isn't enough
+  auto [js, j] = door.post("/join", {{"code", code_of(line)}, {"password", "alexs-password"}});
+  CHECK_EQ(js, 201);
+  CHECK_EQ(door.post("/join", {{"code", code_of(line)}, {"password", "alexs-password"}}).first, 404);  // works once
+  auto kc = unpack(j["setup_file"]);
+  Client second(k.e, &kc);
+  CHECK_EQ(second.login("alex", "alexs-password", "pc-3"), 200);
+  CHECK_EQ(k.alex->get("/api/me")->status, 200);  // the first PC keeps working
+
+  auto people = body(k.sam->get("/admin/users"));
+  CHECK_EQ(people["users"].size(), size_t{2});
+  CHECK_EQ(people["users"][1]["devices"].size(), size_t{2});
+  auto fp = people["users"][1]["devices"][1]["fingerprint"].get<std::string>();
+  CHECK_EQ(k.sam->post("/admin/devices/" + fp + "/revoke", json::object())->status, 200);
+  CHECK_EQ(second.get("/api/me")->status, 401);  // ends at once
+  CHECK_EQ(second.login("alex", "alexs-password", "pc-3"), 401);
+  CHECK_EQ(k.alex->get("/api/me")->status, 200);
+
+  CHECK_EQ(k.sam->post("/admin/users/sam/remove", json::object())->status, 400);
+  auto id = send(*k.alex, {{"kind", "clip"}, {"session_id", "x"}, {"title", "Ace"}}, "clip-bytes");
+  CHECK_EQ(k.sam->post("/admin/users/alex/remove", json::object())->status, 200);
+  CHECK_EQ(k.alex->get("/api/me")->status, 401);
+  CHECK(!fs::exists(k.e.dir / "media" / (id + ".bin")));
+  CHECK_EQ(body(k.sam->get("/api/multicam"))["videos"].size(), size_t{0});
+}
+
+TEST("server: names, who is online, last seen") {
+  Crew k([](Options& o) { o.presence_fresh_ms = 1500; });
+  auto member = [&](const std::string& user) {
+    const json g = body(k.sam->get("/api/group"));
+    for (auto& m : g["members"]) if (m["username"] == user) return m;
+    return json();
+  };
+  CHECK_EQ(member("alex")["state"].get<std::string>(), std::string("offline"));
+  CHECK_EQ(member("alex")["last_seen_utc"].get<std::string>(), std::string());
+  auto p = body(k.alex->post("/api/presence", {{"state", "in_game"}, {"game_id", "lol"}, {"game_name", "League of Legends"}}));
+  const int64_t rev = p["rev"];
+  CHECK_EQ(p["waiting"].get<int>(), 0);
+  auto m = member("alex");
+  CHECK_EQ(m["state"].get<std::string>(), std::string("in_game"));
+  CHECK_EQ(m["game"].get<std::string>(), std::string("League of Legends"));
+  CHECK(!m["since_utc"].get<std::string>().empty());
+  CHECK_EQ(body(k.alex->post("/api/presence", {{"state", "in_game"}, {"game_id", "lol"}, {"game_name", "League of Legends"}}))["rev"].get<int64_t>(), rev);  // nothing new to see
+  CHECK(body(k.alex->post("/api/presence", {{"state", "idle"}}))["rev"].get<int64_t>() > rev);
+  // The app says goodbye when it closes.
+  k.alex->post("/api/presence", {{"state", "offline"}});
+  CHECK_EQ(member("alex")["state"].get<std::string>(), std::string("offline"));
+  CHECK(!member("alex")["last_seen_utc"].get<std::string>().empty());
+  // Or just goes quiet.
+  k.alex->post("/api/presence", {{"state", "idle"}});
+  CHECK_EQ(member("alex")["state"].get<std::string>(), std::string("idle"));
+  std::this_thread::sleep_for(std::chrono::milliseconds(1700));
+  CHECK_EQ(member("alex")["state"].get<std::string>(), std::string("offline"));
+
+  CHECK_EQ(k.alex->post("/api/profile", {{"name", "  Owl\nLady "}})->status, 200);
+  CHECK_EQ(member("alex")["name"].get<std::string>(), std::string("Owl Lady"));
+  CHECK_EQ(k.alex->post("/api/profile", {{"name", "SAM"}})->status, 400);  // taken
+  CHECK_EQ(k.alex->post("/api/profile", {{"name", std::string(25, 'x')}})->status, 400);
+  CHECK_EQ(k.alex->post("/api/profile", {{"name", 5}})->status, 400);
+  CHECK_EQ(k.sam->post("/admin/users/alex/name", {{"name", "Alex"}})->status, 200);
+  CHECK_EQ(member("alex")["name"].get<std::string>(), std::string("Alex"));
+  CHECK_EQ(k.alex->login("alex", "alexs-password", "pc-2"), 200);  // signing in still uses the user name
+}
+
+TEST("server: asking for clips, start to finish") {
+  Crew k;
+  auto ask = [&](const json& extra = json::object()) {
+    json b = {{"owner", "sam"}, {"session_id", "s1"}, {"game_id", "lol"}, {"game_name", "League of Legends"}, {"range_start_ms", 1000}, {"range_end_ms", 61000}, {"note", "that ace"}};
+    b.update(extra);
+    return k.alex->post("/api/requests", b);
+  };
+  auto of = [&](Client& c, int64_t id) {
+    const json all = body(c.get("/api/requests"));
+    for (auto& r : all["requests"]) if (r["id"] == id) return r;
+    return json(json::object());
+  };
+  auto act = [](Client& c, int64_t id, const std::string& what, const json& b = json::object()) { return c.post("/api/requests/" + std::to_string(id) + "/" + what, b)->status; };
+
+  int64_t a = body(ask())["id"];
+  CHECK_EQ(body(ask())["id"].get<int64_t>(), a);  // asked twice: still one
+  CHECK_EQ(body(k.sam->post("/api/presence", {{"state", "idle"}}))["waiting"].get<int>(), 1);
+  auto r = of(*k.sam, a);
+  CHECK(r["for_me"].get<bool>());
+  CHECK_EQ(r["note"].get<std::string>(), std::string("that ace"));
+  CHECK_EQ(r["requester_name"].get<std::string>().substr(0, 5), std::string("Alexa"));
+
+  // Sam says yes before the clip has gone up: it goes out by itself when it has.
+  CHECK_EQ(act(*k.alex, a, "decision", {{"approve", true}}), 404);
+  CHECK_EQ(act(*k.sam, a, "decision", {{"approve", true}}), 200);
+  CHECK_EQ(of(*k.alex, a)["status"].get<std::string>(), std::string("pending"));
+  CHECK_EQ(body(k.sam->post("/api/presence", {{"state", "idle"}}))["waiting"].get<int>(), 0);
+  auto up = k.sam->post("/api/uploads", {{"kind", "full"}, {"request_id", a}, {"session_id", "s1"}, {"bytes", 8}});
+  CHECK_EQ(up->status, 201);
+  std::string id = body(up)["id"];
+  CHECK_EQ(k.sam->put("/api/uploads/" + id + "?offset=0", "FULL")->status, 200);
+  CHECK_EQ(of(*k.alex, a)["sent_bytes"].get<int>(), 4);
+  // The app was closed half-way: the same file carries on, a different one starts over.
+  auto again = k.sam->post("/api/uploads", {{"kind", "full"}, {"request_id", a}, {"session_id", "s1"}, {"bytes", 8}});
+  CHECK_EQ(body(again)["id"].get<std::string>(), id);
+  CHECK_EQ(body(again)["offset"].get<int>(), 4);
+  CHECK_EQ(k.sam->put("/api/uploads/" + id + "?offset=4", "CLIP")->status, 200);
+  CHECK_EQ(of(*k.alex, a)["status"].get<std::string>(), std::string("approved"));
+  CHECK_EQ(k.alex->get("/api/uploads/" + id + "/media")->body, std::string("FULLCLIP"));
+  CHECK_EQ(act(*k.sam, a, "decision", {{"approve", false}}), 409);
+  // Taken back afterwards.
+  CHECK(k.alex->c->Delete("/api/uploads/" + id, k.alex->h())->status == 404);
+  CHECK(k.sam->c->Delete("/api/uploads/" + id, k.sam->h())->status == 200);
+  CHECK_EQ(of(*k.alex, a)["status"].get<std::string>(), std::string("expired"));
+  CHECK_EQ(k.alex->get("/api/uploads/" + id + "/media")->status, 404);
+
+  // Changed their mind; recording gone; declined.
+  int64_t b = body(ask({{"range_end_ms", 62000}}))["id"];
+  CHECK_EQ(act(*k.sam, b, "cancel"), 404);
+  CHECK_EQ(act(*k.alex, b, "cancel"), 200);
+  CHECK_EQ(of(*k.sam, b)["status"].get<std::string>(), std::string("cancelled"));
+  int64_t g = body(ask({{"range_end_ms", 63000}}))["id"];
+  CHECK_EQ(act(*k.alex, g, "unavailable"), 404);
+  CHECK_EQ(act(*k.sam, g, "unavailable"), 200);
+  CHECK_EQ(of(*k.alex, g)["status"].get<std::string>(), std::string("unavailable"));
+
+  // Any clip at all, answered with one Sam picks.
+  CHECK_EQ(k.alex->post("/api/requests", {{"owner", "sam"}, {"kind", "any"}})->status, 400);
+  int64_t n = body(k.alex->post("/api/requests", {{"owner", "sam"}, {"kind", "any"}, {"note", "your best one this week"}}))["id"];
+  auto clip = send(*k.sam, {{"kind", "clip"}, {"request_id", n}, {"session_id", "s9"}, {"title", "Pentakill"}}, "penta");
+  CHECK_EQ(of(*k.alex, n)["status"].get<std::string>(), std::string("approved"));
+  CHECK_EQ(k.alex->get("/api/uploads/" + clip + "/media")->body, std::string("penta"));
+  auto v = body(k.alex->get("/api/multicam"))["videos"][0];
+  CHECK_EQ(v["title"].get<std::string>(), std::string("Pentakill"));
+  CHECK_EQ(v["owner_name"].get<std::string>(), std::string("Sam"));
+}
+
+TEST("server: transfers stream, keep to the speed limit and resume") {
+  Crew k;
+  std::string data(300'000, '\0');
+  for (size_t i = 0; i < data.size(); ++i) data[i] = static_cast<char>(i * 131 + (i >> 8));
+  // 300 KB at 4 Mbps (500 KB/s) takes at least half a second each way.
+  CHECK_EQ(k.sam->post("/admin/settings", {{"in_mbps", 4}, {"out_mbps", 4}})->status, 200);
+  int64_t t0 = steady_ms();
+  auto id = send(*k.alex, {{"kind", "multicam"}, {"session_id", "s1"}, {"game_name", "League of Legends"}}, data);
+  CHECK(steady_ms() - t0 >= 450);
+  t0 = steady_ms();
+  auto got = k.sam->get("/api/uploads/" + id + "/media?bytes=300000");
+  CHECK(steady_ms() - t0 >= 450);
+  CHECK(got && got->body == data);
+  CHECK_EQ(k.sam->get("/api/uploads/" + id + "/media?bytes=299999")->status, 412);  // changed since: start over
+  CHECK_EQ(k.sam->post("/admin/settings", {{"in_mbps", 0}, {"out_mbps", 0}})->status, 200);
+  auto rest = k.sam->c->Get("/api/uploads/" + id + "/media", {{"Authorization", "Bearer " + k.sam->token}, {"Range", "bytes=299990-"}});
+  CHECK_EQ(rest->status, 206);
+  CHECK_EQ(rest->body, data.substr(299990));
+  auto o = body(k.sam->get("/admin/overview"));
+  CHECK_EQ(o["traffic"]["month_in"].get<int64_t>(), int64_t{300'000});
+  CHECK(o["traffic"]["month_out"].get<int64_t>() >= 300'000);
+  CHECK_EQ(o["media"]["multicam_bytes"].get<int64_t>(), int64_t{300'000});
+
+  // A connection that drops part-way: what arrived counts.
+  auto up = k.alex->post("/api/uploads", {{"kind", "multicam"}, {"session_id", "s2"}, {"bytes", data.size()}});
+  std::string id2 = body(up)["id"];
+  size_t sent = 0;
+  auto h = k.alex->h();
+  k.alex->c->Put("/api/uploads/" + id2 + "?offset=0", h, data.size(), [&](size_t off, size_t, httplib::DataSink& sink) {
+    if (off >= 200'000) return false;
+    sent = off + 50'000;
+    return sink.write(data.data() + off, 50'000);
+  }, "application/octet-stream");
+  int64_t offset = 0;
+  for (int i = 0; i < 100 && offset < 200'000; ++i) {
+    offset = body(k.alex->get("/api/uploads/" + id2)).value("offset", int64_t{0});
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  }
+  CHECK_EQ(offset, int64_t{200'000});
+  CHECK_EQ(k.alex->put("/api/uploads/" + id2 + "?offset=" + std::to_string(offset), data.substr(static_cast<size_t>(offset)))->status, 200);
+  CHECK(k.sam->get("/api/uploads/" + id2 + "/media")->body == data);
+}
+
+TEST("server: admin pages are the owner's only") {
+  Crew k;
+  for (auto p : {"/admin/overview", "/admin/users", "/admin/storage", "/admin/settings", "/admin/encoding", "/admin/log"}) {
+    CHECK_EQ(k.sam->get(p)->status, 200);
+    CHECK_EQ(k.alex->get(p)->status, 403);
+  }
+  CHECK_EQ(k.alex->post("/admin/settings", {{"retention_days", 1}})->status, 403);
+  CHECK_EQ(k.alex->post("/admin/users/sam/reset-password", json::object())->status, 403);
+
+  auto set = [&](const json& j) { return k.sam->post("/admin/settings", j)->status; };
+  CHECK_EQ(set({{"public_address", "https://owls.example.net:9000/"}, {"retention_days", 14}, {"max_members", 6}}), 200);
+  auto s = body(k.sam->get("/admin/settings"));
+  CHECK_EQ(s["address"].get<std::string>(), std::string("owls.example.net:9000"));
+  CHECK_EQ(s["retention_days"].get<int>(), 14);
+  auto inv = parse_invite(body(k.sam->get("/api/me"))["invite"].get<std::string>());
+  CHECK_EQ(inv->host, std::string("owls.example.net"));
+  CHECK_EQ(set({{"retention_days", 0}}), 400);
+  CHECK_EQ(set({{"public_address", "not an address"}}), 400);
+  CHECK_EQ(set({{"media_cap_gb", 5}}), 400);  // less than what full-quality clips keep
+  CHECK_EQ(set({{"encode_codec", "vvc"}}), 400);
+  CHECK_EQ(set({{"encode_start", "25:00"}}), 400);
+  CHECK_EQ(set({{"encode_on", true}, {"encode_start", "02:30"}, {"encode_height", 720}}), 200);
+  CHECK_EQ(body(k.sam->get("/admin/encoding"))["settings"]["encode_start"].get<std::string>(), std::string("02:30"));
+
+  // A new invite ends the old one.
+  auto crew = body(k.sam->get("/admin/users"))["crews"][0];
+  auto old = code_of(crew["invite"]);
+  auto fresh = code_of(body(k.sam->post("/admin/crews/" + std::to_string(crew["id"].get<int>()) + "/invite", json::object()))["invite"]);
+  CHECK(old != fresh);
+  Door door(k.e);
+  CHECK_EQ(door.post("/join/lookup", {{"code", old}}).first, 404);
+  CHECK_EQ(door.post("/join/lookup", {{"code", fresh}}).first, 200);
+  CHECK_EQ(k.sam->post("/admin/crews/1/name", {{"name", "Day Owls"}})->status, 200);
+  CHECK_EQ(body(k.alex->get("/api/group"))["group"].get<std::string>(), std::string("Day Owls"));
+
+  // A forgotten password: a temporary one, changed at the next sign-in.
+  auto pw = body(k.sam->post("/admin/users/alex/reset-password", json::object()))["temp_password"].get<std::string>();
+  CHECK_EQ(k.alex->get("/api/me")->status, 401);
+  CHECK_EQ(k.alex->login("alex", pw, "pc-2"), 200);
+  CHECK_EQ(k.alex->post("/api/password", {{"old_password", pw}, {"new_password", "brand-new-one"}})->status, 200);
+
+  auto id = send(*k.alex, {{"kind", "multicam"}, {"session_id", "s1"}, {"game_name", "CS2"}}, "0123456789");
+  auto files = body(k.sam->get("/admin/storage"))["files"];
+  CHECK_EQ(files.size(), size_t{1});
+  CHECK(k.sam->c->Delete("/admin/storage/" + id, k.sam->h())->status == 200);
+  CHECK(!fs::exists(k.e.dir / "media" / (id + ".bin")));
+  const json entries = body(k.sam->get("/admin/log"));
+  for (const char* what : {"renamed the crew to Day Owls", "changed the picture size to 720p, switched making games smaller on, changed the start of the quiet hours to 02:30",
+                           "changed the places in the crew to 6, changed the address to owls.example.net:9000, changed how long videos are kept to 14 days"}) {
+    bool there = false;
+    for (auto& l : entries["entries"]) there |= l["what"] == what && l["who"] == "Sam";
+    CHECK(there);
+  }
+  // Codes and passwords never end up in the log.
+  const std::string log = k.sam->get("/admin/log")->body;
+  CHECK(log.find(fresh) == std::string::npos && log.find(pw) == std::string::npos);
+}
+
+TEST("server: a server from before the admin pages upgrades itself") {
+  fs::path dir = fs::temp_directory_path() / ("gl_old_" + random_hex(4));
+  std::string err;
+  CHECK(FriendServer::init(dir, {"localhost"}, 8443, &err).has_value());
+  fs::remove(dir / "gamelayers.db");
+  {
+    db::Db d((dir / "gamelayers.db").string());
+    db::migrate_v1(d);
+    d.run("INSERT INTO groups(name,invite_code,created_ms) VALUES('Crew','K7QF-9TMB-X4',1)");
+    d.run("INSERT INTO users(username,pass_hash,role,group_id,created_ms) VALUES('alex','x','member',1,1)");
+    d.run("INSERT INTO users(username,pass_hash,role,group_id,created_ms) VALUES('sam','x','owner',1,1)");
+    d.set_setting("server_url", "https://owls.example.net:8443");
+  }
+  {
+    Options o;
+    o.data_dir = dir;
+    FriendServer s(o);
+    CHECK(s.open(&err));
+    CHECK(s.has_owner());
+    auto users = s.list_users();
+    CHECK_EQ(users[0]["username"].get<std::string>(), std::string("sam"));
+    CHECK(users[0]["is_admin"].get<bool>() && !users[1]["is_admin"].get<bool>());
+    CHECK_EQ(users[1]["name"].get<std::string>(), std::string("alex"));
+    CHECK_EQ(s.invite_lines()[0].second.substr(0, 30), std::string("owls.example.net/K7QF-9TMB-X4/"));
+    FriendServer twice(o);
+    CHECK(twice.open(&err));  // nothing left to do the second time
+  }
+  std::error_code ec;
+  fs::remove_all(dir, ec);
+}
+
+TEST("server: helper programs run, pause and stop") {
+#ifndef _WIN32
+  auto r = run_program({"/bin/sh", "-c", "echo one; echo two; echo oops >&2; exit 3"});
+  CHECK_EQ(r.code, 3);
+  CHECK_EQ(r.out, std::string("one\ntwo\n"));
+  CHECK_EQ(r.err, std::string("oops"));
+  CHECK_EQ(run_program({"/no/such/program"}).code, 127);
+  std::atomic<int> ticks{0};
+  auto p = Proc::start({"/bin/sh", "-c", "while true; do echo tick; sleep 0.05; done"}, [&](const std::string&) { ++ticks; }, nullptr);
+  CHECK(!p->wait(400));
+  p->pause(true);
+  std::this_thread::sleep_for(std::chrono::milliseconds(150));
+  int at = ticks;
+  CHECK(at > 2);
+  std::this_thread::sleep_for(std::chrono::milliseconds(300));
+  CHECK(ticks - at <= 1);
+  p->pause(false);
+  std::this_thread::sleep_for(std::chrono::milliseconds(300));
+  CHECK(ticks > at + 1);
+#else
+  auto r = run_program({find_program("cmd").string(), "/c", "echo one& exit 3"});
+  CHECK_EQ(r.code, 3);
+  CHECK_EQ(r.out, std::string("one\n"));
+#endif
+}
+
+TEST("server: quiet hours follow the owner's clock") {
+  RunSettings s;
+  const int64_t noon_utc = 1'797'940'800'000;  // 2026-12-22 12:00 UTC
+  CHECK_EQ(minutes_of_day(noon_utc, 0), 12 * 60);
+  CHECK_EQ(minutes_of_day(noon_utc, -13 * 60), 23 * 60);
+  CHECK_EQ(minutes_of_day(noon_utc, 13 * 60 + 30), 90);
+}
+
+TEST("server: shared games get smaller, the sound stays exactly the same") {
+  Tools tools;
+  if (!tools.ready() || tools.encoders_for("h264").empty()) { std::printf("    (skipped: no ffmpeg here)\n"); return; }
+  Crew k;
+  // Two seconds of 720p with two sound tracks, wastefully large.
+  auto big = k.e.dir / "big.mp4";
+  auto mk = run_program({tools.ffmpeg(), "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=1280x720:rate=60:duration=2", "-f", "lavfi", "-i", "sine=440:duration=2",
+                         "-f", "lavfi", "-i", "sine=660:duration=2", "-map", "0", "-map", "1", "-map", "2", "-c:v", "libx264", "-preset", "ultrafast", "-b:v", "20M", "-minrate", "20M", "-bufsize", "20M", "-pix_fmt", "yuv420p",
+                         "-c:a", "aac", big.string()});
+  if (mk.code != 0) { std::printf("    (skipped: this ffmpeg can't make the test video)\n"); return; }
+  const std::string data = *read_file(big);
+  auto id = send(*k.alex, {{"kind", "multicam"}, {"session_id", "s1"}, {"game_name", "CS2"}, {"duration_ms", 2000}}, data);
+  auto clip = send(*k.alex, {{"kind", "clip"}, {"session_id", "s1"}, {"title", "Ace"}}, data);
+  CHECK_EQ(k.sam->post("/admin/settings", {{"encode_codec", "h264"}, {"encode_height", 480}, {"encode_fps", 30}})->status, 200);
+  CHECK_EQ(k.sam->post("/admin/encoding/run", json::object())->status, 200);
+  json e;
+  for (int i = 0; i < 300; ++i) {
+    e = body(k.sam->get("/admin/encoding"));
+    if (e["recent"].size()) break;
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  }
+  CHECK_EQ(e["recent"].size(), size_t{1});
+  if (e["recent"].empty()) { std::printf("    %s\n", e.dump().c_str()); return; }
+  CHECK_EQ(e["recent"][0]["state"].get<std::string>(), std::string("done"));
+  CHECK(e["saved_bytes"].get<int64_t>() > 0);
+  auto small = k.sam->get("/api/uploads/" + id + "/media")->body;
+  CHECK(small.size() < data.size() / 2);
+  auto out = k.e.dir / "small.mp4";
+  atomic_write(out, small);
+  auto m = tools.probe(out);
+  CHECK(m.has_value());
+  CHECK_EQ(m->height, 480);
+  CHECK_EQ(m->audio_tracks, 2);
+  CHECK(m->fps > 29 && m->fps < 31);
+  CHECK_EQ(tools.audio_checksums(out), tools.audio_checksums(big));
+  CHECK(tools.audio_checksums(big).size() > 128);
+  CHECK(k.sam->get("/api/uploads/" + clip + "/media")->body == data);  // clips are never touched
 }

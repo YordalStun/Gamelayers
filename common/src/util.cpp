@@ -142,7 +142,7 @@ std::string format_bytes(uint64_t b) {
 }
 
 std::string random_hex(size_t bytes) {
-  static thread_local std::random_device rd;
+  std::random_device rd;  // not thread_local: MinGW can crash cleaning those up when a thread ends
   std::string out;
   out.reserve(bytes * 2);
   for (size_t i = 0; i < bytes; ++i) out += std::format("{:02x}", rd() & 0xff);

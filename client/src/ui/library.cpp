@@ -36,16 +36,13 @@ namespace {
 constexpr float kHead = 76, kPad = 28, kGap = 18;
 constexpr UINT_PTR TIMER_PLAYHEAD = 1, TIMER_TOAST = 2, TIMER_CREW_ANIM = 3, TIMER_CREW_POLL = 4;
 constexpr UINT WM_CLIP_DONE = WM_APP + 50;  // wParam ok, lParam std::wstring* message
-constexpr UINT WM_CREW_DATA = WM_APP + 51;  // lParam CrewData*
-constexpr UINT WM_CREW_DONE = WM_APP + 52;  // wParam ok, lParam std::wstring* message (nullable)
 constexpr UINT WM_LEVELS_DONE = WM_APP + 54;  // track levels measured for an older recording
-constexpr UINT WM_CREW_PLAY = WM_APP + 53;  // a download finished that should start playing; lParam std::string* id
 
 enum Hit {
   H_NONE, H_BACK, H_GAME, H_MATCH, H_SETTINGS, H_CREW, H_ROOT, H_PLAY, H_TIMELINE, H_FRAME, H_MARKER,
   H_FOLDER, H_EXTERNAL, H_DELETE, H_REFRESH, H_CLIP_MODE, H_CLIP_IN, H_CLIP_OUT, H_CLIP_SAVE, H_CLIP_CANCEL,
-  H_CLIP_PREVIEW, H_TAB, H_HL_SAVE, H_CLIP_PLAY, H_CLIP_SHOW, H_KEEP, H_CREW_DL, H_CREW_WATCH, H_REQ_SEND,
-  H_REQ_DECLINE, H_ANGLE, H_ASK_FULL, H_CREW_SETUP, H_AUDIO, H_EXP_MODE, H_EXP_TRACK
+  H_CLIP_PREVIEW, H_TAB, H_HL_SAVE, H_CLIP_PLAY, H_CLIP_SHOW, H_CLIP_SHARE, H_KEEP,
+  H_ANGLE, H_ASK_FULL, H_AUDIO, H_EXP_MODE, H_EXP_TRACK
 };
 
 std::wstring w(const std::string& s) { return widen(s); }
@@ -170,7 +167,7 @@ void LibraryWindow::show() {
   refresh();
   ShowWindow(hwnd_, IsIconic(hwnd_) ? SW_RESTORE : SW_SHOW);
   SetForegroundWindow(hwnd_);
-  fetch_crew_async();
+  if (hub_) hub_->refresh();
   SetTimer(hwnd_, TIMER_CREW_POLL, 60'000, nullptr);
 }
 
@@ -209,7 +206,7 @@ LRESULT LibraryWindow::handle(UINT m, WPARAM wp, LPARAM lp) {
     }
     case WM_SIZE:
       cv_.resize(LOWORD(lp), HIWORD(lp));
-      if (page_ == Page::Settings) place_settings();
+      if (page_ == Page::Settings || page_ == Page::Crew) place_child();
       InvalidateRect(hwnd_, nullptr, FALSE);
       return 0;
     case WM_DPICHANGED: {
@@ -241,9 +238,9 @@ LRESULT LibraryWindow::handle(UINT m, WPARAM wp, LPARAM lp) {
         toast_.clear();
         InvalidateRect(hwnd_, nullptr, FALSE);
       }
-      if (wp == TIMER_CREW_POLL && IsWindowVisible(hwnd_)) fetch_crew_async();
+      if (wp == TIMER_CREW_POLL && hub_ && IsWindowVisible(hwnd_) && !IsIconic(hwnd_)) hub_->refresh();
       if (wp == TIMER_CREW_ANIM) {
-        if (downloads_.empty() && answering_.empty()) KillTimer(hwnd_, TIMER_CREW_ANIM);
+        if (!hub_ || !hub_->transfers().active()) KillTimer(hwnd_, TIMER_CREW_ANIM);
         InvalidateRect(hwnd_, nullptr, FALSE);
       }
       if (wp == TIMER_PLAYHEAD) {
@@ -261,28 +258,7 @@ LRESULT LibraryWindow::handle(UINT m, WPARAM wp, LPARAM lp) {
       }
       return 0;
     }
-    case WM_CREW_DATA: {
-      std::unique_ptr<CrewData> d(reinterpret_cast<CrewData*>(lp));
-      crew_loading_ = false;
-      if (d && !crew_fixed_) crew_ = std::move(*d);
-      InvalidateRect(hwnd_, nullptr, FALSE);
-      return 0;
-    }
-    case WM_CREW_DONE: {
-      std::unique_ptr<std::wstring> msg(reinterpret_cast<std::wstring*>(lp));
-      for (auto it = downloads_.begin(); it != downloads_.end();) it = it->second->load() < 0 ? downloads_.erase(it) : std::next(it);
-      for (auto it = answering_.begin(); it != answering_.end();) it = it->second->load() < 0 ? answering_.erase(it) : std::next(it);
-      if (msg && !msg->empty()) toast(*msg);
-      fetch_crew_async();
-      InvalidateRect(hwnd_, nullptr, FALSE);
-      return 0;
-    }
     case WM_LEVELS_DONE: refresh(); return 0;
-    case WM_CREW_PLAY: {
-      std::unique_ptr<std::string> id(reinterpret_cast<std::string*>(lp));
-      if (id && page_ == Page::Match && *id == angle_id_) play_from(pos_ms());
-      return 0;
-    }
     case WM_CLIP_DONE: {
       std::unique_ptr<std::wstring> msg(reinterpret_cast<std::wstring*>(lp));
       --exporting_;
@@ -422,30 +398,32 @@ void LibraryWindow::show_game(const std::string& id) {
 void LibraryWindow::show_settings_page() {
   if (page_ != Page::Settings) before_settings_ = page_;
   go(Page::Settings);
-  place_settings();
 }
 
 void LibraryWindow::close_settings_page() {
   if (page_ == Page::Settings) go(before_settings_ == Page::Settings ? Page::Home : before_settings_);
 }
 
-void LibraryWindow::place_settings() {
-  if (!settings_view_) return;
-  if (page_ != Page::Settings) { ShowWindow(settings_view_, SW_HIDE); return; }
-  RECT rc;
-  GetClientRect(hwnd_, &rc);
-  const int top = (int)std::lround(kHead * GetDpiForWindow(hwnd_) / 96.f);
-  SetWindowPos(settings_view_, HWND_TOP, 0, top, rc.right, std::max<int>(0, rc.bottom - top), SWP_SHOWWINDOW);
-  SetFocus(settings_view_);
+void LibraryWindow::place_child() {
+  const HWND crew = crew_view_ ? crew_view_->hwnd() : nullptr;
+  const HWND on = page_ == Page::Settings ? settings_view_ : page_ == Page::Crew ? crew : nullptr;
+  for (HWND h : {settings_view_, crew}) if (h && h != on) ShowWindow(h, SW_HIDE);
+  if (on) {
+    RECT rc;
+    GetClientRect(hwnd_, &rc);
+    const int top = (int)std::lround(kHead * GetDpiForWindow(hwnd_) / 96.f);
+    const bool shown = IsWindowVisible(on);
+    SetWindowPos(on, HWND_TOP, 0, top, rc.right, std::max<int>(0, rc.bottom - top), SWP_SHOWWINDOW | SWP_NOACTIVATE);
+    if (!shown) SetFocus(on);  // not on every resize: you may be typing
+  }
+  if (crew_view_) crew_view_->visible(on && on == crew);
 }
 
 void LibraryWindow::go(Page p) {
-  if (p != Page::Settings && settings_view_) ShowWindow(settings_view_, SW_HIDE);
   if (p != Page::Match) {
     player_.close();
     KillTimer(hwnd_, TIMER_PLAYHEAD);
   }
-  if (p == Page::Crew && p != page_) fetch_crew_async();
   angle_id_.clear();
   audio_ = 0;
   page_ = p;
@@ -456,6 +434,7 @@ void LibraryWindow::go(Page p) {
   moments_scroll_ = 0;
   moments_user_scrolled_ = false;
   hover_id_ = 0;
+  place_child();
   InvalidateRect(hwnd_, nullptr, FALSE);
 }
 
@@ -505,31 +484,7 @@ void LibraryWindow::click(float x, float y) {
       if (page_ == Page::Settings) close_settings_page();
       else if (on_settings) on_settings();
       break;
-    case H_CREW: go(Page::Crew); break;
-    case H_CREW_SETUP:
-      if (on_server_settings) on_server_settings();
-      else if (on_settings) on_settings();
-      break;
-    case H_CREW_DL: download_video(h->arg, false); break;
-    case H_CREW_WATCH:
-      if (h->arg >= 0 && h->arg < (int)crew_.videos.size()) {
-        const auto& v = crew_.videos[h->arg];
-        // In this match too? Watch it in sync with your own recording.
-        for (auto& en : entries_)
-          if (same_match(en.s.extra.value("match_key", ""), v.match_key)) {
-            match_id_ = en.s.id;
-            game_id_ = en.s.game_id;
-            go(Page::Match);
-            angle_id_ = v.id;
-            play_from(v.range_start_ms);
-            return;
-          }
-        const fs::path f = crew_cache_file(v.id);
-        ShellExecuteW(hwnd_, L"open", f.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
-      }
-      break;
-    case H_REQ_SEND: answer_request(h->arg, true); break;
-    case H_REQ_DECLINE: answer_request(h->arg, false); break;
+    case H_CREW: go(page_ == Page::Crew ? Page::Home : Page::Crew); break;
     case H_ANGLE: {
       const int64_t at = player_.is_open() ? pos_ms() : 0;
       auto list = angles();
@@ -538,13 +493,14 @@ void LibraryWindow::click(float x, float y) {
         play_from(at);
       } else if (h->arg - 1 < (int)list.size()) {
         const auto& a = list[h->arg - 1];
-        angle_id_ = crew_.videos[a.video].id;
+        angle_id_ = crew().videos[a.video].id;
         if (a.cached) play_from(at);
         else download_video(a.video, true);
       }
       break;
     }
     case H_ASK_FULL: ask_full_quality(); break;
+    case H_CLIP_SHARE: share_clip(h->arg); break;
     case H_AUDIO: choose_audio(audio_btn_); break;
     case H_EXP_MODE: ensure_export_defaults(); export_mixed_ = h->arg == 0; break;
     case H_EXP_TRACK:
@@ -637,7 +593,7 @@ int64_t LibraryWindow::pos_ms() const {
   if (!e || !player_.is_open()) return 0;
   int64_t pos = player_.position_ms();
   for (auto& a : angles())
-    if (player_.file() == crew_cache_file(crew_.videos[a.video].id)) return pos + a.offset_ms;
+    if (player_.file() == crew_cache_file(crew().videos[a.video].id)) return pos + a.offset_ms;
   for (auto& f : e->s.files)
     if (player_.file().filename() == fs::path(widen(f.name)).filename()) return pos + f.start_ms;
   return pos;
@@ -651,7 +607,7 @@ void LibraryWindow::play_from(int64_t ms) {
   int64_t start = 0;
   if (!angle_id_.empty()) {
     for (auto& a : angles())
-      if (crew_.videos[a.video].id == angle_id_ && a.cached) {
+      if (crew().videos[a.video].id == angle_id_ && a.cached) {
         file = crew_cache_file(angle_id_);
         start = a.offset_ms;
       }
@@ -878,25 +834,40 @@ void LibraryWindow::export_clip(int64_t start_ms, int64_t end_ms, const std::str
 
 // ---------------------------------------------------------------- crew
 
-void LibraryWindow::show_crew() {
+const CrewData& LibraryWindow::crew() const {
+  static const CrewData none;
+  return hub_ ? hub_->data() : none;
+}
+
+void LibraryWindow::set_crew(CrewHub* hub, CrewView* view) {
+  hub_ = hub;
+  crew_view_ = view;
+  hub_->on_data([this] { if (IsWindowVisible(hwnd_)) InvalidateRect(hwnd_, nullptr, FALSE); });
+  crew_view_->on_watch = [this](const CrewVideo& v) { watch(v); };
+  crew_view_->was_there = [this](const CrewVideo& v) {
+    return std::any_of(entries_.begin(), entries_.end(), [&](auto& e) { return same_match(js(e.s.extra, "match_key"), v.match_key); });
+  };
+}
+
+void LibraryWindow::show_crew(CrewView::Page p) {
   show();
-  go(Page::Crew);
+  if (crew_view_) crew_view_->open(p);
+  if (page_ != Page::Crew) go(Page::Crew);
 }
 
-void LibraryWindow::set_crew(const CrewData& d, bool fixed) {
-  crew_ = d;
-  crew_fixed_ = fixed;
-  InvalidateRect(hwnd_, nullptr, FALSE);
-}
-
-void LibraryWindow::fetch_crew_async() {
-  if (crew_fixed_ || crew_loading_ || !hwnd_) return;
-  crew_loading_ = true;
-  HWND hw = hwnd_;
-  std::thread([hw] {
-    auto* d = new CrewData(guarded("crew fetch", [] { return fetch_crew(); }, CrewData{}));
-    if (!PostMessageW(hw, WM_CREW_DATA, 0, reinterpret_cast<LPARAM>(d))) delete d;
-  }).detach();
+// A downloaded video from a friend. In the same match? Then in sync with your own recording.
+void LibraryWindow::watch(const CrewVideo& v) {
+  if (v.kind != "clip")
+    for (auto& en : entries_)
+      if (same_match(js(en.s.extra, "match_key"), v.match_key)) {
+        match_id_ = en.s.id;
+        game_id_ = en.s.game_id;
+        go(Page::Match);
+        angle_id_ = v.id;
+        for (auto& a : angles()) if (crew().videos[a.video].id == v.id) return play_from(a.offset_ms);
+        return play_from(0);
+      }
+  ShellExecuteW(hwnd_, L"open", crew_cache_file(v.id).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
 }
 
 std::wstring LibraryWindow::game_title(const std::string& id) const {
@@ -913,12 +884,12 @@ std::vector<LibraryWindow::Angle> LibraryWindow::angles() const {
   const std::string key = e->s.extra.value("match_key", "");
   const auto mine = parse_utc_iso(e->s.started_utc);
   if (key.empty() || !mine) return out;
-  for (int i = 0; i < (int)crew_.videos.size(); ++i) {
-    const auto& v = crew_.videos[i];
-    if (!same_match(key, v.match_key) || v.owner == crew_.me) continue;
+  for (int i = 0; i < (int)crew().videos.size(); ++i) {
+    const auto& v = crew().videos[i];
+    if (v.kind == "clip" || !same_match(key, v.match_key) || v.owner == crew().me) continue;
     Angle a;
     a.video = i;
-    a.name = w(v.owner) + (v.kind == "full" ? L" \u00b7 full" : L"");
+    a.name = w(v.owner_name) + (v.kind == "full" ? L" \u00b7 full" : L"");
     // CS2: lined up on a moment you both saw in the game, whatever your PC clocks say.
     // League: by when each recording started.
     if (auto shared = shared_moment_offset(key, v.match_key)) {
@@ -928,82 +899,74 @@ std::vector<LibraryWindow::Angle> LibraryWindow::angles() const {
       if (!theirs) continue;
       a.offset_ms = *theirs - *mine + v.range_start_ms;
     }
-    std::error_code ec;
-    const fs::path f = crew_cache_file(v.id);
-    a.cached = fs::exists(f, ec) && (v.bytes <= 0 || (int64_t)fs::file_size(f, ec) == v.bytes);
+    a.cached = crew_cached(v);
     out.push_back(a);
   }
   return out;
 }
 
 void LibraryWindow::download_video(int i, bool then_play) {
-  if (i < 0 || i >= (int)crew_.videos.size()) return;
-  const CrewVideo v = crew_.videos[i];
-  if (downloads_.count(v.id)) return;
-  auto prog = std::make_shared<std::atomic<int>>(0);
-  downloads_[v.id] = prog;
+  if (!hub_ || i < 0 || i >= (int)crew().videos.size()) return;
+  const CrewVideo v = crew().videos[i];
   SetTimer(hwnd_, TIMER_CREW_ANIM, 400, nullptr);
-  toast(L"Downloading " + w(v.owner) + L"\u2019s video\u2026");
-  HWND hw = hwnd_;
-  std::thread([=] {
-    std::string err;
-    const bool ok = guarded("crew download", [&] {
-      return download_crew_video(v, nullptr, [&](double p) { prog->store((int)(p * 1000)); }, &err);
-    }, false);
-    prog->store(-1);
-    if (ok) log_info("downloaded {}'s video {}", v.owner, v.id);
-    else log_warn("download {} failed: {}", v.id, err);
-    if (ok && then_play) {
-      auto* id = new std::string(v.id);
-      if (!PostMessageW(hw, WM_CREW_PLAY, 0, reinterpret_cast<LPARAM>(id))) delete id;
-    }
-    auto* msg = new std::wstring(ok ? (then_play ? L"" : widen(v.owner) + L"\u2019s video is ready")
-                                    : L"Download stopped: " + widen(err));
-    if (!PostMessageW(hw, WM_CREW_DONE, ok, reinterpret_cast<LPARAM>(msg))) delete msg;
-  }).detach();
+  toast(L"Getting " + w(v.owner_name) + L"\u2019s view\u2026");
+  hub_->download(v, [this, then_play, id = v.id] {
+    if (then_play && page_ == Page::Match && id == angle_id_) play_from(pos_ms());
+    InvalidateRect(hwnd_, nullptr, FALSE);
+  }, true);
 }
 
-void LibraryWindow::answer_request(int i, bool approve) {
-  if (i < 0 || i >= (int)crew_.requests.size()) return;
-  const CrewRequest r = crew_.requests[i];
-  if (answering_.count(r.id)) return;
-  auto prog = std::make_shared<std::atomic<int>>(0);
-  answering_[r.id] = prog;
-  SetTimer(hwnd_, TIMER_CREW_ANIM, 400, nullptr);
-  HWND hw = hwnd_;
-  const fs::path root = root_;
-  std::thread([=] {
-    std::string err;
-    const bool ok = guarded("crew answer", [&] {
-      return answer_full_quality(r, approve, root, nullptr, [&](double p) { prog->store((int)(p * 1000)); }, &err);
-    }, false);
-    prog->store(-1);
-    auto* msg = new std::wstring(!ok ? L"Couldn\u2019t answer: " + widen(err)
-                                 : approve ? L"Sent to " + widen(r.requester) : L"Declined " + widen(r.requester) + L"\u2019s request");
-    if (!PostMessageW(hw, WM_CREW_DONE, ok, reinterpret_cast<LPARAM>(msg))) delete msg;
-  }).detach();
-}
-
+// The minute around what you're watching, in the quality your friend recorded it.
 void LibraryWindow::ask_full_quality() {
   for (auto& a : angles()) {
-    const auto& v = crew_.videos[a.video];
+    const auto& v = crew().videos[a.video];
     if (v.id != angle_id_ || v.kind != "multicam") continue;
     const int64_t t = pos_ms() - a.offset_ms;  // their time
-    const int64_t from = std::max<int64_t>(0, t - 30'000);
-    const int64_t to = std::min<int64_t>(v.duration_ms > 0 ? v.duration_ms : t + 30'000, t + 30'000);
-    if (to <= from) return;
-    HWND hw = hwnd_;
-    toast(std::format(L"Asking {} for {} \u2013 {} in full quality\u2026", w(v.owner), w(format_duration(from)),
-                      w(format_duration(to))));
-    std::thread([=] {
-      std::string err;
-      const bool ok = guarded("crew request", [&] { return request_full_quality(v, from, to, &err); }, false);
-      auto* msg = new std::wstring(ok ? L"Asked " + widen(v.owner) + L". You\u2019ll see it on the Crew page when they send it."
-                                      : L"Couldn\u2019t ask: " + widen(err));
-      if (!PostMessageW(hw, WM_CREW_DONE, ok, reinterpret_cast<LPARAM>(msg))) delete msg;
-    }).detach();
+    ClipAsk ask;
+    ask.owner = v.owner;
+    ask.session_id = v.session_id;
+    ask.game_id = v.game_id;
+    ask.game = v.game;
+    ask.match_key = v.match_key;
+    ask.start_utc = v.start_utc;
+    ask.range_start_ms = std::max<int64_t>(0, t - 30'000);
+    ask.range_end_ms = std::min<int64_t>(v.duration_ms > 0 ? v.duration_ms : t + 30'000, t + 30'000);
+    if (ask.range_end_ms <= ask.range_start_ms) return;
+    const std::wstring who = w(v.owner_name);
+    toast(std::format(L"Asking {} for {} \u2013 {} in full quality\u2026", who, w(format_duration(ask.range_start_ms)), w(format_duration(ask.range_end_ms))));
+    hub_->run([ask] {
+      CrewHub::Answer r;
+      r.ok = ask_for_clip(ask, &r.error);
+      return r;
+    }, [this, who](const CrewHub::Answer& r) {
+      toast(r.ok ? L"Asked " + who + L". You\u2019ll hear when it\u2019s here." : L"Couldn\u2019t ask: " + widen(r.error));
+      hub_->refresh();
+    });
     return;
   }
+}
+
+std::wstring LibraryWindow::share_state(const json& c) const {
+  const Entry* e = match();
+  if (!e || !hub_ || !crew().signed_in) return {};
+  if (auto t = hub_->transfers().find("clip:" + e->s.id + "/" + narrow(fs::path(widen(js(c, "file"))).filename().wstring()))) {
+    if (t->state < Transfer::Done) return L"Sending\u2026";
+    if (t->state == Transfer::Done) return L"Shared \u2713";
+  }
+  for (auto& v : crew().videos)
+    if (v.kind == "clip" && v.owner == crew().me && v.session_id == e->s.id && v.range_start_ms == ji(c, "start_ms") && v.range_end_ms == ji(c, "end_ms")) return L"Shared \u2713";
+  return {};
+}
+
+void LibraryWindow::share_clip(int i) {
+  const Entry* e = match();
+  if (!e || !hub_ || !e->s.extra.contains("clips") || i < 0 || i >= (int)e->s.extra["clips"].size()) return;
+  if (!crew().signed_in) return show_crew();  // join one first
+  const auto c = local_clip(e->folder, e->s, e->s.extra["clips"][i]);
+  if (!c) return toast(L"That clip isn\u2019t on this PC any more");
+  hub_->share(to_outbox(*c));
+  SetTimer(hwnd_, TIMER_CREW_ANIM, 400, nullptr);
+  toast(L"Sharing it with your crew. You can follow it on the Crew page, under Transfers.");
 }
 
 // ---------------------------------------------------------------- painting
@@ -1015,8 +978,8 @@ void LibraryWindow::paint() {
     case Page::Home: paint_home(); break;
     case Page::Game: paint_game(); break;
     case Page::Match: paint_match(); break;
-    case Page::Crew: paint_crew(); break;
-    case Page::Settings: break;  // the settings view draws itself below the header
+    case Page::Crew:
+    case Page::Settings: break;  // these draw themselves below the header
   }
   paint_header();  // last: on top of scrolled content
   if (!toast_.empty()) {
@@ -1121,8 +1084,8 @@ void LibraryWindow::paint_header() {
   pill(page_ == Page::Settings ? L"\u2715  Close settings" : L"\u2699  Settings", H_SETTINGS);
   {
     int asks = 0;
-    for (auto& r : crew_.requests) asks += r.for_me && (r.status == "pending" || r.status == "awaiting_owner");
-    pill(asks ? std::format(L"Crew  \u2022 {}", asks) : std::wstring(L"Crew"), H_CREW);
+    for (auto& r : crew().requests) asks += r.needs_me();
+    pill(page_ == Page::Crew ? std::wstring(L"\u2715  Close crew") : asks ? std::format(L"Crew  \u2022 {}", asks) : std::wstring(L"Crew"), H_CREW);
   }
   pill(L"Recordings folder", H_ROOT);
 
@@ -1573,9 +1536,9 @@ void LibraryWindow::paint_match() {
     chip(L"You", 0, angle_id_.empty());
     bool multicam_on = false;
     for (int i = 0; i < (int)views.size(); ++i) {
-      const auto& v = crew_.videos[views[i].video];
+      const auto& v = crew().videos[views[i].video];
       std::wstring t = views[i].name;
-      if (auto d = downloads_.find(v.id); d != downloads_.end()) t += std::format(L"  {}%", std::max(0, d->second->load()) / 10);
+      if (auto d = hub_->transfers().find(v.id); d && d->state < Transfer::Done) t += std::format(L"  {}%", d->total > 0 ? d->done * 100 / d->total : 0);
       else if (!views[i].cached) t += L"  \u2193";
       const bool on = v.id == angle_id_ && player_.is_open();
       multicam_on |= on && v.kind == "multicam";
@@ -1697,9 +1660,9 @@ void LibraryWindow::paint_match() {
     cv_.fill(markers_box_, kPanel, 1, 12);
     cv_.push_clip(markers_box_);
     float my = ry + 8 - marker_scroll_;
-    auto clip_row = [&](const std::wstring& title, const std::wstring& sub, auto&& buttons) {
-      cv_.text(title, {rx + 14, my, rx + right_w - 120, my + 22}, 13.5f, kText, 1, DWRITE_FONT_WEIGHT_SEMI_BOLD);
-      cv_.text(sub, {rx + 14, my + 22, rx + right_w - 120, my + 40}, 12, kMuted);
+    auto clip_row = [&](const std::wstring& title, const std::wstring& sub, float text_w, auto&& buttons) {
+      cv_.text(title, {rx + 14, my, rx + right_w - text_w, my + 22}, 13.5f, kText, 1, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+      cv_.text(sub, {rx + 14, my + 22, rx + right_w - text_w, my + 40}, 12, kMuted);
       buttons(my);
       my += 50;
     };
@@ -1722,7 +1685,7 @@ void LibraryWindow::paint_match() {
       const bool saved = !hl.file.empty() && fs::exists(fs::path(e->folder) / widen(hl.file));
       clip_row(w(hl.label.empty() ? "Highlight" : hl.label),
                w(format_duration(hl.start_ms)) + L" \u2013 " + w(format_duration(hl.end_ms)) + L"  \u00b7  " +
-                   w(format_duration(hl.end_ms - hl.start_ms)),
+                   w(format_duration(hl.end_ms - hl.start_ms)), 120,
                [&](float yy) {
                  if (saved) cv_.text(L"Saved \u2713", {rx + right_w - 110, yy + 6, rx + right_w - 14, yy + 32}, 12.5f, kGreen, 1,
                                      DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_TRAILING);
@@ -1733,11 +1696,16 @@ void LibraryWindow::paint_match() {
       const auto& c = clips[i];
       clip_row(L"\u2702 " + w(js(c, "label")),
                w(format_duration(ji(c, "start_ms"))) + L" \u2013 " + w(format_duration(ji(c, "end_ms"))) + L"  \u00b7  " +
-                   w(js(c, "file").substr(6)),
+                   w(js(c, "file").substr(6)), 215,
                [&](float yy) {
                  float bx = rx + right_w - 14;
                  bx -= row_btn(bx, yy, L"Show", H_CLIP_SHOW, i, false) + 6;
-                 row_btn(bx, yy, L"Play", H_CLIP_PLAY, i, false);
+                 bx -= row_btn(bx, yy, L"Play", H_CLIP_PLAY, i, false) + 6;
+                 if (hub_) {
+                   const std::wstring st = share_state(c);
+                   if (st.empty()) row_btn(bx, yy, L"Share", H_CLIP_SHARE, i, true);
+                   else cv_.text(st, {bx - 74, yy + 6, bx, yy + 32}, 12.5f, kGreen, 1, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_TRAILING);
+                 }
                });
     }
     cv_.pop_clip();
@@ -1768,208 +1736,6 @@ void LibraryWindow::paint_match() {
   }
   cv_.pop_clip();
   marker_content_h_ = e->s.markers.size() * 32.f + 12;
-}
-
-void LibraryWindow::paint_crew() {
-  const float W = cv_.width(), H = cv_.height();
-  view_h_ = H - kHead;
-  float y = kHead + 18 - scroll_;
-  cv_.text(L"\u2039  Your games", {kPad, y, kPad + 300, y + 30}, 14, hover_id_ == H_BACK ? kCyan : kMuted);
-  cv_.hit({kPad, y, kPad + 140, y + 30}, H_BACK);
-  y += 36;
-  cv_.text(L"Crew", {kPad, y, W - kPad, y + 40}, 28, kText, 1, DWRITE_FONT_WEIGHT_BOLD);
-  std::wstring sub = crew_.ok ? std::format(L"{} \u00b7 signed in as {}", w(crew_.group), w(crew_.me))
-                              : std::wstring(L"Your friends, their views of your matches, and full-quality requests");
-  if (crew_loading_) sub += L" \u00b7 checking\u2026";
-  cv_.text(sub, {kPad, y + 40, W - kPad, y + 62}, 14, kMuted);
-  y += 82;
-
-  auto button = [&](float right, float yy, const std::wstring& t, int id, int arg, bool accent) {
-    const float bw = cv_.text_width(t, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 26;
-    D2D1_RECT_F b{right - bw, yy, right, yy + 30};
-    const bool hov = hover_id_ == id && hover_arg_ == arg;
-    if (accent) cv_.hgrad(b, kCyan, kViolet, hov ? 1.f : 0.85f, 15);
-    else cv_.fill(b, hov ? kPanel2 : kNight, 1, 15);
-    cv_.stroke(b, 0xFFFFFF, hov ? 0.22f : 0.1f, 15);
-    cv_.text(t, b, 13, accent ? kNight : kText, 1, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_CENTER);
-    cv_.hit(b, id, arg);
-    return bw;
-  };
-  auto section = [&](float x, float yy, float wdt, const std::wstring& t) {
-    cv_.text(t, {x, yy, x + wdt, yy + 26}, 16, kText, 1, DWRITE_FONT_WEIGHT_SEMI_BOLD);
-  };
-
-  if (!crew_.ok) {
-    D2D1_RECT_F box{kPad, y, W - kPad, y + 230};
-    cv_.fill(box, kPanel, 1, 18);
-    cv_.stroke(box, 0xFFFFFF, 0.07f, 18);
-    draw_mark(cv_.rt(), {W / 2 - 30, y + 28, W / 2 + 30, y + 88}, 0.9f);
-    std::wstring msg = crew_loading_ && crew_.error.empty() ? L"Checking Crew Clips\u2026"
-                       : crew_.error.empty() ? L"No Crew Clips yet." : w(crew_.error);
-    cv_.para(msg, {W / 2 - 330, y + 104, W / 2 + 330, y + 160}, 15, kText, 1, DWRITE_TEXT_ALIGNMENT_CENTER);
-    if (!crew_loading_) {
-      const std::wstring t = L"Open Crew Clips settings";
-      const float bw = cv_.text_width(t, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 26;
-      button(W / 2 + bw / 2, y + 170, t, H_CREW_SETUP, 0, true);
-    }
-    content_h_ = 0;
-    return;
-  }
-
-  const float right_w = 380, left_w = W - 2 * kPad - right_w - 24, rx = W - kPad - right_w;
-  float ry = y, ly = y;
-
-  // ---- right: weekly upload meter
-  {
-    D2D1_RECT_F c{rx, ry, rx + right_w, ry + 104};
-    cv_.fill(c, kPanel, 1, 14);
-    cv_.text(L"Your multi-cam uploads this week", {c.left + 18, c.top + 14, c.right - 18, c.top + 36}, 14, kText, 1,
-             DWRITE_FONT_WEIGHT_SEMI_BOLD);
-    const float frac = crew_.cap_bytes > 0 ? std::min(1.f, (float)crew_.used_bytes / (float)crew_.cap_bytes) : 0;
-    D2D1_RECT_F bar{c.left + 18, c.top + 46, c.right - 18, c.top + 56};
-    cv_.fill(bar, 0xFFFFFF, 0.08f, 5);
-    if (frac > 0)
-      cv_.hgrad({bar.left, bar.top, bar.left + (bar.right - bar.left) * frac, bar.bottom}, kCyan, frac > 0.8f ? kGold : kViolet, 1, 5);
-    cv_.text(std::format(L"{} of {}", gb((uint64_t)crew_.used_bytes), gb((uint64_t)crew_.cap_bytes)),
-             {c.left + 18, c.top + 64, c.right - 18, c.top + 84}, 13, kText);
-    cv_.text(L"Oldest copies make room automatically", {c.left + 18, c.top + 80, c.right - 18, c.top + 98}, 12, kMuted);
-    ry += 104 + 22;
-  }
-
-  // ---- right: friends
-  section(rx, ry, right_w, std::format(L"Friends ({})", crew_.members.size()));
-  ry += 32;
-  {
-    const float h = std::max<float>(1, (float)crew_.members.size()) * 46 + 12;
-    D2D1_RECT_F c{rx, ry, rx + right_w, ry + h};
-    cv_.fill(c, kPanel, 1, 14);
-    float my = ry + 6;
-    for (auto& m : crew_.members) {
-      UINT32 col = kMuted;
-      std::wstring st = L"Offline";
-      if (m.state == "in_game") { col = kGreen; st = L"In a game \u00b7 " + game_title(m.game_id); }
-      else if (m.state == "queue") { col = kGold; st = L"In queue"; }
-      else if (m.state == "idle") { col = kCyan; st = L"Online"; }
-      cv_.circle({rx + 26, my + 23}, 5, col);
-      cv_.text(w(m.name) + (m.name == crew_.me ? L"  (you)" : L"") + (m.role == "owner" ? L"  \u2605" : L""),
-               {rx + 42, my + 4, rx + right_w - 16, my + 24}, 14, kText, 1, DWRITE_FONT_WEIGHT_SEMI_BOLD);
-      cv_.text(st + (m.build_ok ? L"" : L" \u00b7 on another build"), {rx + 42, my + 24, rx + right_w - 16, my + 42}, 12.5f,
-               m.build_ok ? kMuted : kGold);
-      my += 46;
-    }
-    if (crew_.members.empty()) cv_.text(L"Nobody else yet", {rx + 18, my, rx + right_w, my + 30}, 13, kMuted);
-    ry += h + 22;
-  }
-
-  // ---- right: full-quality requests
-  section(rx, ry, right_w, L"Full-quality requests");
-  ry += 32;
-  {
-    std::vector<int> shown;
-    for (int i = 0; i < (int)crew_.requests.size() && shown.size() < 12; ++i)
-      if (crew_.requests[i].for_me || crew_.requests[i].requester == crew_.me) shown.push_back(i);
-    const float h = std::max<float>(1, (float)shown.size()) * 74 + 12;
-    D2D1_RECT_F c{rx, ry, rx + right_w, ry + h};
-    cv_.fill(c, kPanel, 1, 14);
-    float my = ry + 8;
-    if (shown.empty())
-      cv_.para(L"None yet. Watching a friend\u2019s view of a match, ask for a minute in full quality.",
-               {rx + 18, my + 4, rx + right_w - 18, my + 60}, 13, kMuted);
-    for (int i : shown) {
-      const auto& r = crew_.requests[i];
-      const std::wstring range = std::format(L"{} \u2013 {}", w(format_duration(r.range_start_ms)), w(format_duration(r.range_end_ms)));
-      std::wstring title, line;
-      UINT32 col = kMuted;
-      if (r.for_me) {
-        title = w(r.requester) + L" asks for " + range;
-        line = std::format(L"From your recording \u00b7 about {}", gb((uint64_t)r.est_bytes));
-      } else {
-        title = L"You asked " + w(r.owner) + L" for " + range;
-        line = L"Waiting for " + w(r.owner);
-      }
-      if (r.status == "uploading") line = w(r.owner) + L" is sending it";
-      if (r.status == "awaiting_owner") line = r.for_me ? L"Uploaded \u2014 send to finish" : w(r.owner) + L" is sending it";
-      if (r.status == "approved") { line = r.for_me ? L"Sent" : L"Ready to download"; col = kGreen; }
-      if (r.status == "declined") { line = r.for_me ? L"You declined" : w(r.owner) + L" said no"; col = kRed; }
-      cv_.text(title, {rx + 18, my, rx + right_w - 18, my + 22}, 13.5f, kText, 1, DWRITE_FONT_WEIGHT_SEMI_BOLD);
-      cv_.text(line, {rx + 18, my + 22, rx + right_w - 18, my + 40}, 12.5f, col);
-      float bx = rx + right_w - 16;
-      if (auto it = answering_.find(r.id); it != answering_.end()) {
-        const int pm = std::max(0, it->second->load());
-        cv_.text(std::format(L"Sending {}%", pm / 10), {rx + 18, my + 40, bx, my + 66}, 12.5f, kCyan, 1,
-                 DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_TRAILING);
-      } else if (r.for_me && (r.status == "pending" || r.status == "awaiting_owner" || r.status == "uploading")) {
-        bx -= button(bx, my + 38, L"Decline", H_REQ_DECLINE, i, false) + 8;
-        button(bx, my + 38, L"Send", H_REQ_SEND, i, true);
-      } else if (!r.for_me && r.status == "approved") {
-        for (int v = 0; v < (int)crew_.videos.size(); ++v) {
-          if (crew_.videos[v].id != r.upload_id) continue;
-          std::error_code ec;
-          if (auto d = downloads_.find(r.upload_id); d != downloads_.end())
-            cv_.text(std::format(L"{}%", std::max(0, d->second->load()) / 10), {rx + 18, my + 40, bx, my + 66}, 12.5f, kCyan, 1,
-                     DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_TRAILING);
-          else if (fs::exists(crew_cache_file(r.upload_id), ec)) button(bx, my + 38, L"\u25b6 Watch", H_CREW_WATCH, v, true);
-          else button(bx, my + 38, L"Download", H_CREW_DL, v, true);
-        }
-      }
-      my += 74;
-    }
-    ry += h + 22;
-  }
-
-  // ---- left: friends' videos
-  section(kPad, ly, left_w, L"Friends\u2019 views");
-  ly += 32;
-  std::vector<int> vids;
-  for (int i = 0; i < (int)crew_.videos.size(); ++i)
-    if (crew_.videos[i].owner != crew_.me) vids.push_back(i);
-  if (vids.empty()) {
-    D2D1_RECT_F c{kPad, ly, kPad + left_w, ly + 110};
-    cv_.fill(c, kPanel, 1, 14);
-    cv_.para(L"When friends finish a game, a 720p copy of their view lands here (it uploads while they\u2019re not playing). "
-             L"If you played the same match, open it and switch views under the timeline.",
-             {c.left + 20, c.top + 18, c.right - 20, c.bottom - 10}, 13.5f, kMuted);
-    ly += 110;
-  }
-  for (int i : vids) {
-    const auto& v = crew_.videos[i];
-    D2D1_RECT_F c{kPad, ly, kPad + left_w, ly + 84};
-    cv_.fill(c, kPanel, 1, 14);
-    D2D1_RECT_F badge{c.left + 12, c.top + 12, c.left + 12 + 107, c.bottom - 12};
-    cv_.hgrad(badge, v.kind == "full" ? kGold : kCyan, kViolet, 0.85f, 8);
-    cv_.text(w(v.owner.substr(0, 1)), badge, 26, kNight, 1, DWRITE_FONT_WEIGHT_BOLD, DWRITE_TEXT_ALIGNMENT_CENTER);
-    Session tmp;
-    tmp.id = v.session_id;
-    tmp.started_utc = v.start_utc;
-    bool shared = false;
-    for (auto& en : entries_) shared |= same_match(en.s.extra.value("match_key", ""), v.match_key);
-    const float tx = badge.right + 16;
-    cv_.text(w(v.owner) + L" \u00b7 " + game_title(v.game_id), {tx, c.top + 12, c.right - 200, c.top + 36}, 15, kText, 1,
-             DWRITE_FONT_WEIGHT_SEMI_BOLD);
-    std::wstring line = when(tmp) + L" \u00b7 " + w(format_duration(v.duration_ms)) + L" \u00b7 " + gb((uint64_t)v.bytes);
-    line += v.kind == "full" ? std::format(L" \u00b7 full quality {}\u2013{}", w(format_duration(v.range_start_ms)),
-                                           w(format_duration(v.range_end_ms)))
-                             : std::wstring(L" \u00b7 720p multi-cam");
-    cv_.text(line, {tx, c.top + 36, c.right - 200, c.top + 56}, 12.5f, kMuted);
-    if (shared) cv_.text(L"You were in this match too", {tx, c.top + 56, c.right - 200, c.top + 74}, 12.5f, kCyan);
-    std::error_code ec;
-    const fs::path f = crew_cache_file(v.id);
-    const bool cached = fs::exists(f, ec) && (v.bytes <= 0 || (int64_t)fs::file_size(f, ec) == v.bytes);
-    if (auto d = downloads_.find(v.id); d != downloads_.end()) {
-      const float pf = std::max(0, d->second->load()) / 1000.f;
-      D2D1_RECT_F bar{c.right - 180, c.top + 40, c.right - 18, c.top + 46};
-      cv_.fill(bar, 0xFFFFFF, 0.08f, 3);
-      cv_.hgrad({bar.left, bar.top, bar.left + (bar.right - bar.left) * pf, bar.bottom}, kCyan, kViolet, 1, 3);
-      cv_.text(std::format(L"Downloading {}%", (int)(pf * 100)), {c.right - 180, c.top + 16, c.right - 18, c.top + 36}, 12.5f,
-               kText, 1, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_TRAILING);
-    } else if (cached) {
-      button(c.right - 18, c.top + 27, shared ? L"\u25b6 Watch in sync" : L"\u25b6 Watch", H_CREW_WATCH, i, true);
-    } else {
-      button(c.right - 18, c.top + 27, L"Download", H_CREW_DL, i, false);
-    }
-    ly += 84 + 10;
-  }
-  content_h_ = std::max(ly, ry) + scroll_ - kHead + 20;
 }
 
 }  // namespace gl::ui

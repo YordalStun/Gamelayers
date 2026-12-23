@@ -7,9 +7,10 @@
 #include <string>
 #include <vector>
 #include <nlohmann/json.hpp>
-#include "crew.h"
+#include "crew_hub.h"
 #include "gl/session.h"
 #include "ui/canvas.h"
+#include "ui/crew_view.h"
 #include "ui/player.h"
 
 namespace gl::ui {
@@ -24,11 +25,12 @@ struct LibraryStatus {
 // The Library, drawn with Direct2D:
 //   Home   one tile per game, pictured with a frame from your latest match
 //   Game   your stats for that game and a grid of matches
-//   Match  built-in player, timeline of markers and highlights, frames, stats
+//   Match  built-in player, timeline of markers and highlights, frames, stats,
+//          friends' views of the same match
+// The Crew and Settings pages are child windows shown below the header.
 class LibraryWindow {
  public:
   std::function<void()> on_settings;   // the Settings button
-  std::function<void()> on_server_settings;  // "Set up Crew Clips" on the Crew page
 
   void create(HINSTANCE inst, const std::wstring& recordings_dir, const std::wstring& build_text);
   void show();
@@ -39,15 +41,14 @@ class LibraryWindow {
   void set_mic_mono(bool on) { mic_mono_ = on; }  // fold the mic to mono when mixing exports
   void open_match(const std::string& session_id);  // jump straight to a match
   void show_game(const std::string& game_id);
-  void show_crew();
+  void show_crew(CrewView::Page p = CrewView::Page::Crew);
   // Settings live inside this window: `view` is the settings child window, shown
   // below the header when the Settings page is open.
   void set_settings_view(HWND view) { settings_view_ = view; }
   void show_settings_page();
   void close_settings_page();
-  // Friend-server data for the Crew page and match views. fixed=true keeps it
-  // (demo screenshots) instead of fetching from the server.
-  void set_crew(const CrewData& d, bool fixed = false);
+  // What's known about the crew, and the page that shows it.
+  void set_crew(CrewHub* hub, CrewView* view);
   void show_clip_editor() { start_clip_mode(); tab_ = 1; InvalidateRect(hwnd_, nullptr, FALSE); }
   HWND hwnd() const { return hwnd_; }
 
@@ -57,7 +58,7 @@ class LibraryWindow {
  private:
   enum class Page { Home, Game, Match, Crew, Settings };
   struct Angle {           // a friend's view of the open match
-    int video = -1;        // into crew_.videos
+    int video = -1;        // into the crew's videos
     std::wstring name;
     int64_t offset_ms = 0; // their video time + offset = this match's time
     bool cached = false;
@@ -78,17 +79,17 @@ class LibraryWindow {
   static LRESULT CALLBACK proc(HWND, UINT, WPARAM, LPARAM);
   LRESULT handle(UINT, WPARAM, LPARAM);
   void paint();
-  void place_settings();
+  void place_child();                  // the Crew or Settings page, below the header
+  void watch(const CrewVideo& v);
+  void share_clip(int clip);
+  std::wstring share_state(const nlohmann::json& clip) const;  // "Shared", "Sending…" or nothing
   void paint_header();
   void paint_home();
   void paint_game();
   void paint_match();
   void paint_timeline(D2D1_RECT_F r, const Entry& e);
   void paint_moments(D2D1_RECT_F r, const Entry& e);
-  void paint_crew();
-  void fetch_crew_async();
   void download_video(int video, bool then_play);
-  void answer_request(int req, bool approve);
   void ask_full_quality();
   std::vector<Angle> angles() const;
   int64_t pos_ms() const;  // the playhead in this match's time, whichever view is playing
@@ -151,11 +152,10 @@ class LibraryWindow {
   std::string export_for_;        // match the export choice belongs to
   D2D1_RECT_F audio_btn_{};
   // Crew
-  CrewData crew_;
-  bool crew_fixed_ = false, crew_loading_ = false;
+  CrewHub* hub_ = nullptr;
+  CrewView* crew_view_ = nullptr;
+  const CrewData& crew() const;
   std::string angle_id_;   // upload id of the friend's view playing, empty = yours
-  std::map<std::string, std::shared_ptr<std::atomic<int>>> downloads_;  // upload id -> permille
-  std::map<int64_t, std::shared_ptr<std::atomic<int>>> answering_;      // request id -> permille
   std::wstring toast_;
   DWORD toast_until_ = 0;
 };

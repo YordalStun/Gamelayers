@@ -1,9 +1,11 @@
 #include "server_link.h"
 #include <windows.h>
 #include <wincrypt.h>
+#include <ncrypt.h>
 #include <winhttp.h>
 #include <format>
 #include <fstream>
+#include <mutex>
 #include <optional>
 #include <nlohmann/json.hpp>
 #include "gl/json_safe.h"
@@ -58,24 +60,51 @@ std::optional<Url> parse_url(const std::string& u) {
   if (u.rfind(pre, 0) != 0) return std::nullopt;
   std::string rest = u.substr(pre.size());
   rest = rest.substr(0, rest.find('/'));
+  auto a = parse_address(rest);
+  if (!a) return std::nullopt;
   Url out;
-  auto colon = rest.rfind(':');
-  if (colon != std::string::npos) {
-    out.port = std::atoi(rest.c_str() + colon + 1);
-    rest = rest.substr(0, colon);
-  }
-  out.host = widen(rest);
+  // An address without a port in a setup file means the usual https port.
+  const bool has_port = rest.find(':', rest.find(']') == std::string::npos ? 0 : rest.find(']')) != std::string::npos;
+  out.port = has_port ? a->port : 443;
+  out.host = widen(a->host.find(':') != std::string::npos ? "[" + a->host + "]" : a->host);
   return out;
+}
+
+std::string pem_to_der(const std::string& pem) {
+  DWORD n = 0;
+  if (!CryptStringToBinaryA(pem.c_str(), 0, CRYPT_STRING_BASE64HEADER, nullptr, &n, nullptr, nullptr)) return {};
+  std::string der(n, '\0');
+  if (!CryptStringToBinaryA(pem.c_str(), 0, CRYPT_STRING_BASE64HEADER, (BYTE*)der.data(), &n, nullptr, nullptr)) return {};
+  der.resize(n);
+  return der;
+}
+
+std::string sha256_hex(const std::string& data) {
+  BYTE h[32];
+  DWORD n = sizeof h;
+  if (!CryptHashCertificate2(L"SHA256", 0, nullptr, (const BYTE*)data.data(), (DWORD)data.size(), h, &n) || n != 32) return {};
+  std::string out;
+  for (BYTE b : h) out += std::format("{:02x}", b);
+  return out;
+}
+
+// Friends' own certificates come from the same authority: only one made for a server counts as the server.
+bool made_for_a_server(PCCERT_CONTEXT c) {
+  DWORD n = 0;
+  if (!CertGetEnhancedKeyUsage(c, 0, nullptr, &n) || !n) return false;
+  std::string buf(n, '\0');
+  auto* u = reinterpret_cast<CERT_ENHKEY_USAGE*>(buf.data());
+  if (!CertGetEnhancedKeyUsage(c, 0, u, &n)) return false;
+  for (DWORD i = 0; i < u->cUsageIdentifier; ++i)
+    if (std::string_view(u->rgpszUsageIdentifier[i]) == szOID_PKIX_KP_SERVER_AUTH) return true;
+  return false;
 }
 
 // The server's certificate must be signed by the CA from the setup file.
 bool signed_by(PCCERT_CONTEXT server, const std::string& ca_pem) {
-  std::string der;
-  DWORD n = 0;
-  if (!CryptStringToBinaryA(ca_pem.c_str(), 0, CRYPT_STRING_BASE64HEADER, nullptr, &n, nullptr, nullptr)) return false;
-  der.resize(n);
-  CryptStringToBinaryA(ca_pem.c_str(), 0, CRYPT_STRING_BASE64HEADER, (BYTE*)der.data(), &n, nullptr, nullptr);
-  PCCERT_CONTEXT ca = CertCreateCertificateContext(X509_ASN_ENCODING, (const BYTE*)der.data(), n);
+  const std::string der = pem_to_der(ca_pem);
+  if (der.empty() || !made_for_a_server(server)) return false;
+  PCCERT_CONTEXT ca = CertCreateCertificateContext(X509_ASN_ENCODING, (const BYTE*)der.data(), (DWORD)der.size());
   if (!ca) return false;
   BOOL ok = CryptVerifyCertificateSignatureEx(0, X509_ASN_ENCODING, CRYPT_VERIFY_CERT_SIGN_SUBJECT_CERT, (void*)server,
                                               CRYPT_VERIFY_CERT_SIGN_ISSUER_CERT, (void*)ca, 0, nullptr);
@@ -83,6 +112,90 @@ bool signed_by(PCCERT_CONTEXT server, const std::string& ca_pem) {
   return ok;
 }
 
+fs::path server_dir() { return paths::app_data() / L"server"; }
+
+// The session every ServerApi shares.
+std::mutex g_session_mu;
+std::string g_token, g_token_user;
+std::shared_ptr<DeviceCert> g_cert;
+std::string g_cert_from;  // hash of the bundle it came from
+
+}  // namespace
+
+struct DeviceCert {
+  HCERTSTORE store = nullptr;
+  PCCERT_CONTEXT cert = nullptr;
+  ~DeviceCert() {
+    if (cert) {
+      // Opening the bundle put a copy of its key in this account's key store (TLS in Windows
+      // needs it there): take it out again.
+      DWORD n = 0;
+      if (CertGetCertificateContextProperty(cert, CERT_KEY_PROV_INFO_PROP_ID, nullptr, &n)) {
+        std::string buf(n, '\0');
+        auto* info = reinterpret_cast<CRYPT_KEY_PROV_INFO*>(buf.data());
+        if (CertGetCertificateContextProperty(cert, CERT_KEY_PROV_INFO_PROP_ID, info, &n)) {
+          if (info->dwProvType) {
+            HCRYPTPROV p = 0;
+            CryptAcquireContextW(&p, info->pwszContainerName, info->pwszProvName, info->dwProvType, CRYPT_DELETEKEYSET | (info->dwFlags & CRYPT_MACHINE_KEYSET));
+          } else {
+            HCRYPTPROV_OR_NCRYPT_KEY_HANDLE k = 0;
+            DWORD spec = 0;
+            BOOL free_it = FALSE;
+            if (CryptAcquireCertificatePrivateKey(cert, CRYPT_ACQUIRE_ONLY_NCRYPT_KEY_FLAG | CRYPT_ACQUIRE_SILENT_FLAG, nullptr, &k, &spec, &free_it))
+              NCryptDeleteKey(k, 0);  // frees the handle too
+          }
+        }
+      }
+      CertFreeCertificateContext(cert);
+    }
+    if (store) CertCloseStore(store, 0);
+  }
+};
+
+namespace {
+std::shared_ptr<DeviceCert> device_cert(const json& state, std::string* err) {
+  auto p12 = read_file(server_dir() / L"device.p12");
+  if (!p12) { if (err) *err = "not set up"; return nullptr; }
+  const std::string from = sha256_hex(*p12);
+  std::lock_guard lk(g_session_mu);
+  if (g_cert && g_cert_from == from) return g_cert;
+  auto d = std::make_shared<DeviceCert>();
+  std::wstring pw = widen(unprotect(state.value("p12_password", "")));
+  CRYPT_DATA_BLOB blob{(DWORD)p12->size(), (BYTE*)p12->data()};
+  d->store = PFXImportCertStore(&blob, pw.c_str(), CRYPT_USER_KEYSET);
+  SecureZeroMemory(pw.data(), pw.size() * sizeof(wchar_t));
+  if (!d->store) { if (err) *err = "this PC's certificate won't open. Connect again with a new-PC code"; return nullptr; }
+  // The bundle holds the CA too: use the certificate that has a private key.
+  PCCERT_CONTEXT c = nullptr;
+  while ((c = CertEnumCertificatesInStore(d->store, c))) {
+    DWORD sz = 0;
+    if (CertGetCertificateContextProperty(c, CERT_KEY_PROV_INFO_PROP_ID, nullptr, &sz)) break;
+  }
+  if (!c) { if (err) *err = "this PC's certificate has no key. Connect again with a new-PC code"; return nullptr; }
+  d->cert = c;
+  g_cert = d;
+  g_cert_from = from;
+  return d;
+}
+
+// Keeps a setup file's contents: from a file, or straight from the server after joining.
+bool store_setup(const json& j, const std::string& url, std::string* err) {
+  const fs::path dir = server_dir();
+  std::error_code ec;
+  fs::create_directories(dir, ec);
+  const std::string p12 = unb64(j.value("p12_base64", ""));
+  if (p12.empty()) { *err = "The setup file has no certificate."; return false; }
+  json st = {{"server_url", url},
+             {"username", j.value("username", "")},
+             {"role", j.value("role", "member")},
+             {"setup_build", j.value("server_build", 0)},
+             {"p12_password", protect(j.value("p12_password", ""))}};
+  const bool ok = atomic_write(dir / L"device.p12", p12, err) && atomic_write(dir / L"ca.pem", j.value("ca_pem", ""), err) &&
+                  atomic_write(state_file(), st.dump(2), err);
+  std::lock_guard lk(g_session_mu);
+  g_token.clear();
+  return ok;
+}
 }  // namespace
 
 std::string ServerState::summary() const {
@@ -112,58 +225,35 @@ bool import_setup_file(const std::wstring& path, std::string* err) {
     return false;
   }
   if (!parse_url(j.value("server_url", ""))) { *err = "The setup file has no server address."; return false; }
-  const fs::path dir = paths::app_data() / L"server";
+  if (!store_setup(j, j["server_url"], err)) return false;
+  log_info("imported a Crew Clips setup file");
+  return true;
+}
+
+void leave_server() {
+  {
+    ServerApi api;
+    if (api.open(nullptr)) api.forget_credentials();
+  }
   std::error_code ec;
-  fs::create_directories(dir, ec);
-  std::string p12 = unb64(j.value("p12_base64", ""));
-  if (p12.empty()) { *err = "The setup file has no certificate."; return false; }
-  json st = {{"server_url", j["server_url"]},
-             {"username", j.value("username", "")},
-             {"role", j.value("role", "member")},
-             {"setup_build", j.value("server_build", 0)},
-             {"p12_password", protect(j.value("p12_password", ""))}};
-  bool ok = atomic_write(dir / L"device.p12", p12, err) && atomic_write(dir / L"ca.pem", j.value("ca_pem", ""), err) &&
-            atomic_write(state_file(), st.dump(2), err);
-  if (ok) log_info("imported Crew Clips setup for {} ({})", st["username"].get<std::string>(), st["server_url"].get<std::string>());
-  return ok;
+  for (auto f : {L"device.p12", L"ca.pem"}) fs::remove(server_dir() / f, ec);
+  fs::remove(state_file(), ec);
+  std::lock_guard lk(g_session_mu);
+  g_token.clear();
+  g_cert.reset();
+  g_cert_from.clear();
+  log_info("left Crew Clips on this PC");
 }
 
 void refresh_server_state(ServerState& s) {
   s.reachable = false;
   s.mismatch = false;
   if (!s.configured) return;
-  auto txt = read_file(state_file());
-  auto j = parse_object(txt ? *txt : "");
-  auto p12 = read_file(paths::app_data() / L"server" / L"device.p12");
-  auto ca = read_file(paths::app_data() / L"server" / L"ca.pem");
-  auto url = parse_url(s.url);
-  if (!p12 || !ca || !url || j.is_discarded()) { s.error = "setup files missing"; return; }
-
-  std::wstring pw = widen(unprotect(j.value("p12_password", "")));
-  CRYPT_DATA_BLOB blob{(DWORD)p12->size(), (BYTE*)p12->data()};
-  HCERTSTORE store = PFXImportCertStore(&blob, pw.c_str(), CRYPT_USER_KEYSET);
-  if (!store) { s.error = "certificate won't open"; return; }
-  PCCERT_CONTEXT cert = nullptr;
-  // The bundle holds the CA too: use the certificate that has a private key.
-  while ((cert = CertEnumCertificatesInStore(store, cert))) {
-    DWORD sz = 0;
-    if (CertGetCertificateContextProperty(cert, CERT_KEY_PROV_INFO_PROP_ID, nullptr, &sz)) break;
-  }
-  if (!cert) { CertCloseStore(store, 0); s.error = "no key in certificate"; return; }
-
-  HttpRequest r;
-  r.host = url->host;
-  r.port = url->port;
-  r.path = "/api/version";
-  r.client_cert = cert;
-  r.ignore_cert_errors = true;  // our own CA; checked below instead
-  r.verify_server = [&](const void* sc) { return signed_by(static_cast<PCCERT_CONTEXT>(sc), *ca); };
-  r.timeout_ms = 5000;
-  HttpResult res = http(r);
-  CertFreeCertificateContext(cert);
-  CertCloseStore(store, 0);
+  ServerApi api;
+  if (!api.open(&s.error)) return;
+  const auto res = api.call("GET", "/api/version", {}, "application/json", 5000);
   if (res.status != 200) {
-    s.error = res.status ? "HTTP " + std::to_string(res.status) : res.error;
+    s.error = reply_error(res);
     return;
   }
   auto b = json::parse(res.body, nullptr, false);
@@ -191,30 +281,14 @@ std::string machine_id() {
 }
 }  // namespace
 
-ServerApi::~ServerApi() {
-  if (cert_) CertFreeCertificateContext(static_cast<PCCERT_CONTEXT>(cert_));
-  if (store_) CertCloseStore(static_cast<HCERTSTORE>(store_), 0);
-}
-
 bool ServerApi::open(std::string* err) {
   auto txt = read_file(state_file());
   auto j = parse_object(txt ? *txt : "");
-  auto p12 = read_file(paths::app_data() / L"server" / L"device.p12");
-  auto ca = read_file(paths::app_data() / L"server" / L"ca.pem");
+  auto ca = read_file(server_dir() / L"ca.pem");
   auto url = parse_url(j.value("server_url", ""));
-  if (!txt || !p12 || !ca || !url) { if (err) *err = "not set up"; return false; }
-  std::wstring pw = widen(unprotect(j.value("p12_password", "")));
-  CRYPT_DATA_BLOB blob{(DWORD)p12->size(), (BYTE*)p12->data()};
-  HCERTSTORE store = PFXImportCertStore(&blob, pw.c_str(), CRYPT_USER_KEYSET);
-  if (!store) { if (err) *err = "certificate won't open"; return false; }
-  PCCERT_CONTEXT cert = nullptr;
-  while ((cert = CertEnumCertificatesInStore(store, cert))) {
-    DWORD sz = 0;
-    if (CertGetCertificateContextProperty(cert, CERT_KEY_PROV_INFO_PROP_ID, nullptr, &sz)) break;
-  }
-  if (!cert) { CertCloseStore(store, 0); if (err) *err = "no key in certificate"; return false; }
-  store_ = store;
-  cert_ = cert;
+  if (!txt || !ca || !url) { if (err) *err = "not set up"; return false; }
+  cert_ = device_cert(j, err);
+  if (!cert_) return false;
   host_ = url->host;
   port_ = url->port;
   ca_pem_ = *ca;
@@ -224,8 +298,13 @@ bool ServerApi::open(std::string* err) {
   return true;
 }
 
+std::string ServerApi::token() const {
+  std::lock_guard lk(g_session_mu);
+  return g_token_user == user_ ? g_token : std::string();
+}
+
 ServerApi::Reply ServerApi::raw(const std::string& method, const std::string& path, const std::string& body,
-                                const std::string& ct, int timeout_ms) {
+                                const std::string& ct, int timeout_ms, const std::function<bool(size_t)>& on_sent) {
   HttpRequest r;
   r.method = method;
   r.host = host_;
@@ -233,8 +312,9 @@ ServerApi::Reply ServerApi::raw(const std::string& method, const std::string& pa
   r.path = path;
   r.body = body;
   r.content_type = ct;
-  r.bearer = token_;
-  r.client_cert = cert_;
+  r.bearer = token();
+  r.on_sent = on_sent;
+  r.client_cert = cert_->cert;
   r.ignore_cert_errors = true;
   const std::string& ca = ca_pem_;
   r.verify_server = [&ca](const void* sc) { return signed_by(static_cast<PCCERT_CONTEXT>(sc), ca); };
@@ -243,20 +323,20 @@ ServerApi::Reply ServerApi::raw(const std::string& method, const std::string& pa
   return {h.status, h.body, h.status ? std::string() : h.error};
 }
 
-bool ServerApi::download(const std::string& path, const fs::path& file, const std::function<bool()>& cancel,
+bool ServerApi::download(const std::string& path, int64_t bytes, const fs::path& file, const std::function<bool()>& cancel,
                          const std::function<void(uint64_t, uint64_t)>& progress, std::string* err) {
-  const fs::path part = fs::path(file.wstring() + L".part");
-  for (int attempt = 0; attempt < 2; ++attempt) {
+  // The size is part of the name: if the server has made the video smaller since, an old half is no use.
+  const fs::path part = fs::path(file.wstring() + L"." + std::to_wstring(bytes) + L".part");
+  for (int attempt = 0; attempt < 3; ++attempt) {
     std::error_code ec;
     uint64_t have = fs::exists(part, ec) ? fs::file_size(part, ec) : 0;
-    // How big is it? (HEAD isn't routed; the upload record has the size.)
     HttpRequest r;
     r.method = "GET";
     r.host = host_;
     r.port = port_;
-    r.path = path;
-    r.bearer = token_;
-    r.client_cert = cert_;
+    r.path = path + "?bytes=" + std::to_string(bytes);
+    r.bearer = token();
+    r.client_cert = cert_->cert;
     r.ignore_cert_errors = true;
     const std::string& ca = ca_pem_;
     r.verify_server = [&ca](const void* sc) { return signed_by(static_cast<PCCERT_CONTEXT>(sc), ca); };
@@ -272,11 +352,12 @@ bool ServerApi::download(const std::string& path, const fs::path& file, const st
       }
       out.write(p, (std::streamsize)n);
       done += n;
-      if (progress) progress(done, 0);
+      if (progress) progress(done, (uint64_t)bytes);
       return !(cancel && cancel()) && out.good();
     };
     HttpResult h = http(r);
     out.close();
+    if (have && have == (uint64_t)bytes && h.status == 416) h.status = 206, h.error.clear();  // it was all here already
     if (h.status == 401 && attempt == 0 && login(user_, password_, nullptr, nullptr)) continue;
     if (h.status == 200 && have) {
       // The server ignored the range and sent it all: what we wrote was appended. Start again cleanly.
@@ -285,10 +366,12 @@ bool ServerApi::download(const std::string& path, const fs::path& file, const st
     }
     if (h.status == 416) { fs::remove(part, ec); continue; }
     if (h.status != 200 && h.status != 206) {
+      if (h.status == 412) fs::remove(part, ec);  // it changed: the next try starts over with the new one
       if (err) *err = h.status ? reply_error({h.status, h.body, h.error}) : h.error;
       return false;
     }
     if (!h.error.empty()) { if (err) *err = h.error; return false; }  // stopped part-way: resume next time
+    if (done != (uint64_t)bytes) { if (err) *err = "the connection dropped"; return false; }
     fs::remove(file, ec);
     fs::rename(part, file, ec);
     if (ec) { if (err) *err = ec.message(); return false; }
@@ -311,7 +394,11 @@ bool ServerApi::login(const std::string& user, const std::string& password, bool
   if (r.status != 200) { if (err) *err = reply_error(r); return false; }
   auto j = parse_object(r.body);
   if (!j.contains("token")) { if (err) *err = "unexpected reply"; return false; }
-  token_ = j.value("token", "");
+  {
+    std::lock_guard lk(g_session_mu);
+    g_token = j.value("token", "");
+    g_token_user = user;
+  }
   if (must_change) *must_change = j.value("must_change_password", false);
   user_ = user;
   password_ = password;
@@ -321,7 +408,7 @@ bool ServerApi::login(const std::string& user, const std::string& password, bool
   st["username"] = user;
   st["password"] = protect(password);
   atomic_write(state_file(), st.dump(2));
-  log_info("signed in to Crew Clips as {}", user);
+  log_info("signed in to Crew Clips");
   return true;
 }
 
@@ -334,7 +421,10 @@ bool ServerApi::change_password(const std::string& old_pw, const std::string& ne
 
 void ServerApi::forget_credentials() {
   password_.clear();
-  token_.clear();
+  {
+    std::lock_guard lk(g_session_mu);
+    g_token.clear();
+  }
   auto txt = read_file(state_file());
   auto st = parse_object(txt ? *txt : "");
   if (!st.empty()) {
@@ -344,15 +434,116 @@ void ServerApi::forget_credentials() {
 }
 
 ServerApi::Reply ServerApi::call(const std::string& method, const std::string& path, const std::string& body,
-                                 const std::string& ct, int timeout_ms) {
-  if (token_.empty() && !password_.empty()) login(user_, password_, nullptr, nullptr);
-  auto r = raw(method, path, body, ct, timeout_ms);
+                                 const std::string& ct, int timeout_ms, const std::function<bool(size_t)>& on_sent) {
+  // One sign-in at a time: several calls starting together share the first one's session.
+  static std::mutex signing_in;
+  const bool open_to_all = path == "/api/version";
+  auto sign_in = [&](const std::string& stale, std::string* err) {
+    std::lock_guard lk(signing_in);
+    if (auto t = token(); !t.empty() && t != stale) return true;  // someone else just did
+    return login(user_, password_, nullptr, err);
+  };
+  std::string err;
+  if (!open_to_all && token().empty() && !password_.empty() && !sign_in("", &err)) {
+    if (err.find("wrong user name or password") != std::string::npos) forget_credentials();  // changed elsewhere: ask again
+    return {0, {}, err};
+  }
+  const std::string used = token();
+  auto r = raw(method, path, body, ct, timeout_ms, on_sent);
   if (r.status == 401 && !password_.empty()) {
-    std::string err;
-    if (login(user_, password_, nullptr, &err)) r = raw(method, path, body, ct, timeout_ms);
-    else if (err.find("password") != std::string::npos) forget_credentials();  // changed elsewhere: ask again
+    if (sign_in(used, &err)) return raw(method, path, body, ct, timeout_ms, on_sent);
+    if (err.find("wrong user name or password") != std::string::npos) forget_credentials();
+    return {0, {}, err};
   }
   return r;
+}
+
+// ---------------------------------------------------------------- joining
+
+ServerApi::Reply JoinDoor::send(const std::string& method, const std::string& path, const std::string& body) {
+  HttpRequest r;
+  r.method = method;
+  r.host = widen(inv_.host.find(':') != std::string::npos ? "[" + inv_.host + "]" : inv_.host);
+  r.port = inv_.port;
+  r.path = path;
+  r.body = body;
+  r.ignore_cert_errors = true;  // the crew's own authority; checked here instead
+  r.verify_server = [this](const void* sc) { return signed_by(static_cast<PCCERT_CONTEXT>(sc), ca_pem_); };
+  r.timeout_ms = 15000;
+  HttpResult h = http(r);
+  return {h.status, h.body, h.status ? std::string() : h.error};
+}
+
+// Is this the server the invite came from? It shows its authority; the invite has its fingerprint.
+bool JoinDoor::knock(std::string* err) {
+  if (!ca_pem_.empty()) return true;
+  HttpRequest r;
+  r.host = widen(inv_.host.find(':') != std::string::npos ? "[" + inv_.host + "]" : inv_.host);
+  r.port = inv_.port;
+  r.path = "/join/hello";
+  r.ignore_cert_errors = true;
+  PCCERT_CONTEXT shown = nullptr;
+  r.verify_server = [&](const void* sc) { shown = CertDuplicateCertificateContext(static_cast<PCCERT_CONTEXT>(sc)); return shown != nullptr; };
+  r.timeout_ms = 8000;
+  const HttpResult h = http(r);
+  bool ok = false;
+  if (!h.status) *err = "Can't reach " + inv_.address() + ": " + h.error + ". Is the server on, and is the address right?";
+  else {
+    const std::string ca = parse_object(h.body).value("ca_pem", "");
+    if (h.status != 200 || ca.empty()) *err = "There's something at " + inv_.address() + ", but it isn't a Lobby Tapes server (or it's an old one).";
+    else if (authority_tag(sha256_hex(pem_to_der(ca))) != inv_.tag || !shown || !signed_by(shown, ca))
+      *err = "The server at " + inv_.address() + " isn't the one this invite was made for. Ask for a fresh invite.";
+    else { ca_pem_ = ca; ok = true; }
+  }
+  if (shown) CertFreeCertificateContext(shown);
+  return ok;
+}
+
+namespace {
+std::string sentence(std::string s) {
+  if (!s.empty()) s[0] = (char)std::toupper((unsigned char)s[0]);
+  if (!s.empty() && s.back() != '.') s += '.';
+  return s;
+}
+}  // namespace
+
+bool JoinDoor::lookup(JoinInfo* out, std::string* err) {
+  if (!knock(err)) return false;
+  auto r = send("POST", "/join/lookup", json{{"code", inv_.code}}.dump());
+  if (r.status != 200) { *err = sentence(reply_error(r)); return false; }
+  auto j = parse_object(r.body);
+  auto str = [&](const char* k) { auto it = j.find(k); return it != j.end() && it->is_string() ? it->get<std::string>() : std::string(); };
+  out->kind = str("kind");
+  out->crew = str("crew");
+  out->username = str("username");
+  out->name = str("name");
+  out->members.clear();
+  if (auto it = j.find("members"); it != j.end() && it->is_array())
+    for (auto& m : *it) if (m.is_string()) out->members.push_back(m);
+  if (auto it = j.find("seats_left"); it != j.end() && it->is_number_integer()) out->seats_left = it->get<int>();
+  if (auto it = j.find("server"); it != j.end() && it->is_object()) if (auto b = build_from_json(*it)) out->server_build = b->build;
+  return true;
+}
+
+bool JoinDoor::join(const JoinForm& f, std::string* why, std::string* err) {
+  why->clear();
+  if (!knock(err)) return false;
+  const json b = {{"code", inv_.code}, {"username", f.username}, {"display_name", f.display_name}, {"password", f.password}, {"crew_name", f.crew_name}};
+  auto r = send("POST", "/join", b.dump());
+  auto j = parse_object(r.body);
+  if (r.status != 201) {
+    if (auto it = j.find("why"); it != j.end() && it->is_string()) *why = *it;
+    *err = sentence(reply_error(r));
+    return false;
+  }
+  if (!j.contains("setup_file") || !j["setup_file"].is_object()) { *err = "The server's answer made no sense. Is it up to date?"; return false; }
+  // The address that just worked for you is the one to keep, whatever the server calls itself.
+  if (!store_setup(j["setup_file"], inv_.url(), err)) return false;
+  ServerApi api;
+  if (!api.open(err)) return false;
+  if (!api.login(j.value("username", f.username), f.password, nullptr, err)) { *err = "You're in, but signing in failed: " + *err; return false; }
+  log_info("joined Crew Clips");
+  return true;
 }
 
 }  // namespace gl

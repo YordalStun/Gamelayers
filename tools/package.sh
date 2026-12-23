@@ -41,6 +41,7 @@ if [ "$PLATFORM" = "win64" ]; then
     D="$OUT/LobbyTapes-$LABEL-win64"; rm -rf "$D"; mkdir -p "$D/licenses"
     cp "$BUILD/client/LobbyTapes.exe" "$D/"
     cp "$ROOT"/third_party/ffmpeg-win64/bin/*.dll "$D/"
+    rm -f "$D"/avfilter-*.dll  # only ffmpeg.exe, on the server, uses it
     cp "$ROOT"/third_party/ffmpeg-win64/LICENSE-*.txt "$D/licenses/"
     echo "$STAMP" > "$D/BUILD.txt"
     check_deps "$D"
@@ -68,6 +69,9 @@ if [ "$PLATFORM" = "win64" ]; then
   D="$OUT/LobbyTapesServer-$LABEL-win64"; rm -rf "$D"; mkdir -p "$D/licenses"
   cp "$BUILD/server/gl_server.exe" "$D/"
   cp "$ROOT/third_party/openssl-win64/LICENSE-OpenSSL.txt" "$D/licenses/"
+  # ffmpeg makes shared videos smaller in the quiet hours. On Linux it's a system package.
+  cp "$ROOT"/third_party/ffmpeg-win64/bin/{ffmpeg,ffprobe}.exe "$ROOT"/third_party/ffmpeg-win64/bin/*.dll "$D/"
+  cp "$ROOT"/third_party/ffmpeg-win64/LICENSE-*.txt "$D/licenses/"
   cp "$ROOT/docs/SERVER.md" "$D/README.md" 2>/dev/null || true
   echo "$STAMP" > "$D/BUILD.txt"
   check_deps "$D"

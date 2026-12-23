@@ -14,6 +14,8 @@ add_executable(LobbyTapes WIN32
   src/app.cpp
   src/archive.cpp
   src/crew.cpp
+  src/crew_hub.cpp
+  src/demo_crew.cpp
   src/cs2_adapter.cpp
   src/audio_capture.cpp
   src/benchmark.cpp
@@ -40,7 +42,10 @@ add_executable(LobbyTapes WIN32
   src/ui/library.cpp
   src/ui/overlay.cpp
   src/ui/player.cpp
-  src/ui/prompt.cpp
+  src/ui/crew_view.cpp
+  src/ui/crew_join.cpp
+  src/ui/crew_pages.cpp
+  src/ui/crew_admin.cpp
   src/ui/settings.cpp
   src/ui/welcome.cpp
   res/app.rc
@@ -53,7 +58,7 @@ target_link_options(LobbyTapes PRIVATE -municode)
 target_link_libraries(LobbyTapes PRIVATE gl_common gl_ffmpeg
   d3d11 dxgi d2d1 dwrite windowscodecs runtimeobject
   mmdevapi ole32 oleaut32 uuid avrt ksuser winmm
-  winhttp version psapi mfplat mfplay mfreadwrite mfuuid propsys crypt32 comctl32 comdlg32 uxtheme dwmapi shcore shell32 user32 gdi32 advapi32 ws2_32)
+  winhttp ncrypt version psapi mfplat mfplay mfreadwrite mfuuid propsys crypt32 comctl32 comdlg32 uxtheme dwmapi shcore shell32 user32 gdi32 advapi32 ws2_32)
 
 # FFmpeg DLLs next to the exe, so it runs straight from the build folder.
 add_custom_command(TARGET LobbyTapes POST_BUILD

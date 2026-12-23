@@ -1,58 +1,58 @@
-# Joining a crew during first setup
+# Joining a crew
 
-Handoff for anyone building this part. Status: **screens decided, app and server work not started.**
-The look (screens, camera move, hut) is being drafted in `docs/mockups/setup`. Don't build the look yet. The parts below can start now.
+Handoff for the first-setup screens (the hut). Status: **the app and the server do this now**, in plain Crew
+pages (`client/src/ui/crew_join.cpp`). The hut only has to be a nicer way to ask the same things.
+The look is being drafted in `docs/mockups/setup`.
 
-## What the user sees
-1. **Start with your PC?** Should Lobby Tapes start when Windows starts, quietly in the tray. Yes or no.
-2. **Want to join a crew?**
-   - **No:** straight to the main screen.
-   - **Yes:** the camera walks into a cosy forest hut with a fire, and the hut asks for everything needed to join.
-3. **In the hut** (proposal, waiting for approval):
-   1. Invite code. When it's right, show the crew's name and who is in it.
-   2. Username and a password they choose.
+## What the user sees in the first setup
+1. **Start with your PC?** Yes or no.
+2. **Want to join a crew?** No: straight to the main screen. Yes: the camera walks into the hut.
+3. **In the hut:**
+   1. Paste the invite. When it's right, show the crew's name and who is in it.
+   2. The name the crew sees, a user name and a password they choose.
    3. "You're in", then the main screen.
 
-Joining later stays possible from Settings.
+Joining later: **Crew**, or tray › **Connect with your crew…**
 
-## What exists today
-| Part | Where | State |
+## One line to paste
+`address/code/fingerprint`, for example `203.0.113.7/K7QF-9TMB-X4/ABCDEFGHJKLMNPQRSTUV`. A short code alone can't work:
+the app needs to know which server to ask, and has to check that it's the right one before it sends a password.
+A whole chat message with the line somewhere in it is fine too.
+
+| The line is for | Who gives it | Ask for |
 |---|---|---|
-| Start with Windows | `set_start_with_windows` in `client/src/ui/settings.cpp`, `cfg.start_with_windows` | Works. The new screen only has to call it. |
-| Invite code per crew | `create_group` in `server/src/server.cpp`, looks like `ABCD-EFGH-JK` | Works |
-| Join with a code | `POST /api/groups/join` | Only moves someone who **already has an account and is signed in** |
-| New account | `add_user`, admin panel or console only | Makes a temporary password and a `.gl-cert` setup file |
-| New PC connects | `import_setup_file` in `client/src/server_link.cpp` | Needs that setup file |
-| Sign in, change password | `ServerApi::login`, `ServerApi::change_password` | Works |
+| `setup`: becoming the owner | The server shows it at its first start | Name, user name, password, crew name |
+| `crew`: joining | Copy invite on the Crew page | Name, user name, password |
+| `device`: another PC of someone in the crew | Admin › People, or You › Add another PC | Password only |
 
-## The gap
-An invite code alone can't get a new person in today:
-- The app doesn't know **which server** to talk to. The address is only in the setup file.
-- The app can't check that it's **the right server**. The server's own CA is only in the setup file.
-- The server only talks to PCs that already have a **device certificate** (`SSLServer` is given a client CA in `server.cpp`), and a new PC has none.
-- Nothing lets a new person **create their own account**.
+## What the screens call
+All of it is in `client/src/server_link.h`. Never call it from the window's own thread, it waits for the network.
 
-## Suggested way (not decided)
-- **Invite the owner can copy and send:** one line holding the server address, the crew's code and a fingerprint of the server's CA. The user pastes one thing. Typing just the short code can't work, because of the first two points above.
-- **A separate, small join door on the server** for PCs without a certificate. Only two calls, nothing else reachable there:
-  - look up a code: gives the crew's name and members, or "that code doesn't match"
-  - join: code, username, password and this PC's id. Creates the account, returns the device certificate.
-- **The app** checks the CA fingerprint before it sends anything, then stores the certificate the same way `import_setup_file` does. After that, everything runs as it does now.
-- **The setup file keeps working** for people who already have one.
+```cpp
+auto inv = parse_invite(text, &err);          // common/include/gl/invite.h; err is a sentence to show
+JoinDoor door(*inv);
+JoinInfo info;
+door.lookup(&info, &err);                      // info.kind, the crew's name and members. Checks the fingerprint first
+door.join({user, name, password, crew}, &why, &err);  // this PC gets its certificate and is signed in
+```
+
+- `err` is always a plain sentence to show as it is. `why` is a short word for picking the box to point at:
+  `username_taken`, `name_taken`, `crew_full`, `wrong_code`, `wrong_password`.
+- `CrewView` has the finished flow, with real text boxes, errors at the right box and the network on another thread.
+  After joining, call `on_account`, so sharing and the Crew page start.
+- Start with Windows: `set_start_with_windows` in `client/src/ui/settings.cpp`, `cfg.start_with_windows`.
+
+## Decided
+- Anyone with the crew's line can join until the owner makes a new one (Admin › People › New invite). The owner can rename or remove anyone.
+- A new crew is started by whoever sets up a server. **Cloud** comes later. The Connect screen says so.
+- People pick a name. No pictures yet.
 
 ## Rules to keep
-- Section 4.1 and 5.2 of `TODO.md`: sign-in needs both the password and the certificate, no email is stored, and only the server signs certificates.
-- The lockout for wrong attempts (5 failures, 15 minutes) must cover wrong codes too.
+- Sign-in needs both the password and the certificate, no email is stored, and only the server signs certificates.
+- 5 wrong codes or passwords lock that address out for 15 minutes.
 - Never write codes, passwords or certificates to a log.
-- Weekly upload caps have a fixed total, so a crew can be **full**. Say that in plain words, don't fail with a technical error.
-- Every error needs a plain sentence: wrong code, name taken, password too short, crew full, server can't be reached, app and server builds don't match.
+- A crew can be **full**. Say that in plain words.
 
-## Questions for the owner of the project
-- Can anyone with the code join, or does the crew's owner approve each person?
-- Should a code stop working after a while, or can the owner replace it?
-- Can someone **start** a new crew from the app, or only join one?
-- Do people pick a picture, or just a name?
-
-## Done when
-- A PC with no setup file joins with an invite, and shows up in the crew on another PC.
-- Tests in `tests/test_server.cpp` cover: right code, wrong code, lockout, name taken, crew full, and no other call reachable without a certificate.
+## Tested
+- `tests/test_server.cpp`: right code, wrong code, lockout, name taken, crew full, and nothing else reachable without a certificate.
+- `LobbyTapes.exe --server-test "<owner's line>"` on real Windows, every build: the owner sets up a crew, a friend joins with the invite, both see each other, and a clip is asked for and sent.

@@ -1,6 +1,7 @@
 #include "ui/canvas.h"
 #include <objbase.h>
 #include <algorithm>
+#include <cmath>
 #include <format>
 
 namespace gl::ui {
@@ -113,13 +114,22 @@ void Canvas::text(const std::wstring& s, D2D1_RECT_F r, float size, UINT32 c, fl
                   DWRITE_TEXT_ALIGNMENT al) {
   if (s.empty()) return;
   if (auto* f = format(size, w, al, false))
-    rt_->DrawText(s.c_str(), (UINT32)s.size(), f, r, brush(c, a), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+    rt_->DrawText(s.c_str(), (UINT32)s.size(), f, r, brush(c, a), text_colours(s, D2D1_DRAW_TEXT_OPTIONS_CLIP));
 }
 
 void Canvas::para(const std::wstring& s, D2D1_RECT_F r, float size, UINT32 c, float a, DWRITE_TEXT_ALIGNMENT al) {
   if (s.empty()) return;
   if (auto* f = format(size, DWRITE_FONT_WEIGHT_NORMAL, al, true))
-    rt_->DrawText(s.c_str(), (UINT32)s.size(), f, r, brush(c, a), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+    rt_->DrawText(s.c_str(), (UINT32)s.size(), f, r, brush(c, a), text_colours(s, D2D1_DRAW_TEXT_OPTIONS_CLIP));
+}
+
+float Canvas::para_height(const std::wstring& s, float width, float size) {
+  auto* f = format(size, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_LEADING, true);
+  ComPtr<IDWriteTextLayout> lay;
+  if (s.empty() || !f || FAILED(dwrite()->CreateTextLayout(s.c_str(), (UINT32)s.size(), f, std::max(1.f, width), 4000, &lay))) return 0;
+  DWRITE_TEXT_METRICS m{};
+  lay->GetMetrics(&m);
+  return std::ceil(m.height);
 }
 
 float Canvas::text_width(const std::wstring& s, float size, DWRITE_FONT_WEIGHT w) {

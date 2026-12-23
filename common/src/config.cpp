@@ -29,7 +29,7 @@ json config_to_json(const Config& c) {
                   {"window_start", c.archive_window_start}, {"window_end", c.archive_window_end},
                   {"cpu_idle", c.archive_cpu_idle}, {"gpu_idle", c.archive_gpu_idle},
                   {"enabled", c.archive_enabled}};
-  j["general"] = {{"start_with_windows", c.start_with_windows}, {"server_url", c.server_url}, {"welcome_done", c.welcome_done}};
+  j["general"] = {{"start_with_windows", c.start_with_windows}, {"server_url", c.server_url}, {"welcome_done", c.welcome_done}, {"share_games", c.share_games}};
   j["schema"] = 1;
   return j;
 }
@@ -85,6 +85,7 @@ Config config_from_json(const json& j) {
   json g = j.value("general", json::object());
   get(g, "start_with_windows", c.start_with_windows); get(g, "server_url", c.server_url);
   get(g, "welcome_done", c.welcome_done);
+  get(g, "share_games", c.share_games);
 
   // Clamp values a hand-edited file could break.
   if (c.fps < 10 || c.fps > 240) c.fps = 60;

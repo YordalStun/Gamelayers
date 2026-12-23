@@ -48,6 +48,7 @@ class Db {
   std::recursive_mutex mu_;
 };
 
-void migrate(Db& db);
+void migrate(Db& db);     // brings any database up to date
+void migrate_v1(Db& db);  // the first version of the tables
 
 }  // namespace gl::db
