@@ -175,12 +175,15 @@ quit_app()
 server.seconds = 0
 
 step("2. An older app in the tray updates itself while nobody uses the PC")
+shutil.rmtree(downloads / str(N), ignore_errors=True)  # what the setup left: it would go in before the app even opens
 here = log_end()
 subprocess.Popen([exe, "--tray"], env=env(LOBBYTAPES_TEST_BUILD="1"))
 first = wait("the app starts", running, 30)
 wait("the new version is in", lambda: said(f"updated to build {N}", here), 120)
 second = wait("the new version runs", running, 30)
-assert second != first and not window_shown(), "it should have come back in the tray"
+assert second != first, "it's still the older app"
+time.sleep(3)
+assert not window_shown(), "it should have come back in the tray, not with its window"
 print("ok: replaced and back in the tray")
 wait("the download is tidied away", lambda: not (downloads / str(N)).exists(), 30)
 assert not (downloads / "install.json").exists()
