@@ -226,6 +226,7 @@ def main():
     get_everything()
     r = test()
     if '--test' in sys.argv: say(json.dumps(r)); return
+    level(r['level'])  # every start begins the way the test went
     order = [l.split() for l in (W / 'fin' / 'jobs' / 'order').read_text().splitlines() if l.strip()]; todo = []
     if only := os.environ.get('ONLY'): only = only.split(','); order = [o for o in order if o[0] in only]
     if CUBE: order = order[:2]
@@ -254,6 +255,7 @@ def main():
     def show():
         rate = (time.time() - t0) / st['w'] if st['w'] > 20 * r['fixed'] else 1.; s = st['left'] * rate
         line(f'{st["n"]} of {total} pictures   last one {st["last"]:.0f} s   about {span(s)} to go   ready {time.strftime("%a %H:%M", time.localtime(time.time() + s))}')
+    failed = []; before = None  # one part that fails doesn't cost the night: the others go on
     for name, folder, mode, opened, J in todo:
         need = [j for j in J if not there(name, folder, mode, opened, j)]; bad = 0
         if not need: continue
@@ -263,12 +265,16 @@ def main():
         write(); show()
         while bad < 3:
             n0 = st['n']
-            if blender(d, ['@' + str(W / 'now.txt')], mode, bool(re.fullmatch(r'leg[1-6]|plate[1-6]|leaf.*', name)), opened, done): break
+            if blender(d, ['@../now.txt'], mode, bool(re.fullmatch(r'leg[1-6]|plate[1-6]|leaf.*', name)), opened, done): break
             clean(d); bad = 0 if st['n'] > n0 else bad + 1; need = [j for j in J if not there(name, folder, mode, opened, j)]; write()
             if bad == 2 and level() < 1: level(1)
             time.sleep(3)
-        else: stop(f'It stopped at "{name}" and doesn\'t get further.')
+        else:
+            failed.append(name); LOG.write(f'gave up on {name} for now\n')
+            if failed[-2:] == [before, name] or not any((PIC / 'w').glob('*.exr')): stop(f'It stopped at "{name}" and doesn\'t get further.')
+        before = name
     if left: print()
+    if failed: stop(f'Everything else is done, but this part didn\'t work: {", ".join(failed)}.')
     if os.environ.get('ONLY'): return
     send = whole_film(r); say(); say('ALL DONE.'); say()
     say('"WATCH THE WALK" is the video to look at, without the screens, buttons and sound.')

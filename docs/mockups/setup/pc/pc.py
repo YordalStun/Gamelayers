@@ -30,8 +30,10 @@ if os.environ.get('CUBE'):  # only for trying the folder out where the forest is
     s = bpy.context.scene; s.render.engine = 'CYCLES'; after(s); s.cycles.samples = 4; s.render.resolution_x, s.render.resolution_y = 320, 192; s.render.resolution_percentage = 100
     s.render.image_settings.media_type = 'MULTI_LAYER_IMAGE'; s.render.image_settings.file_format = 'OPEN_EXR_MULTILAYER'; s.render.image_settings.color_depth = '16'; s.render.image_settings.exr_codec = 'DWAA'
     os.makedirs(a[1], exist_ok=True)
-    for j in (open(a[2][1:]).read().split() if a[2][0] == '@' else a[2:]):
-        o = f'{a[1]}/{int(j.split(":")[0]):04d}.exr'
+    JOBS = [j.split(':') for j in a[2:]]
+    if len(JOBS) == 1 and JOBS[0][0].startswith('@'): JOBS = [j.split(':') for j in open(JOBS[0][0][1:]).read().split()]  # the same as fin.py
+    for j in JOBS:
+        o = f'{a[1]}/{int(j[0]):04d}.exr'
         if os.path.exists(o): continue
         t = time.time(); s.render.filepath = o[:-4] + '.t.exr'; bpy.ops.render.render(write_still=True)
         p = OpenEXR.File(o[:-4] + '.t.exr', separate_channels=False).parts[0]; x = [v.pixels for k, v in p.channels.items() if 'Combined' in k or k.startswith('RGB')][0]
