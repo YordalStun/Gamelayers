@@ -48,7 +48,8 @@ constexpr UINT WM_SHOW_LIBRARY = WM_APP + 4;
 constexpr UINT WM_BENCH = WM_APP + 6;      // lParam: ui::BenchView* (owned by receiver)
 constexpr UINT WM_SERVER = WM_APP + 5;     // lParam: ServerState* (owned by receiver)
 enum { HK_MARKER = 1, HK_TOGGLE, HK_LIBRARY };
-enum { MENU_LIBRARY = 100, MENU_MARK, MENU_PAUSE, MENU_RECORDINGS, MENU_ABOUT, MENU_QUIT, MENU_SETTINGS, MENU_NEVER, MENU_CREW };
+// MENU_QUIT keeps its number for good: a new version closes an older one that's still running by sending it.
+enum { MENU_LIBRARY = 100, MENU_MARK, MENU_PAUSE, MENU_RECORDINGS, MENU_ABOUT, MENU_QUIT = 107, MENU_SETTINGS, MENU_NEVER, MENU_CREW };
 constexpr UINT_PTR TIMER_DETECT = 1, TIMER_STATUS = 2, TIMER_SERVER = 3, TIMER_AFTER_SPLASH = 4;
 
 struct Found {
