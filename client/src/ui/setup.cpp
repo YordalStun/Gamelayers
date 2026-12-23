@@ -1124,7 +1124,8 @@ void SetupWindow::shadowed(const std::wstring& s, D2D1_RECT_F r, float size, UIN
 
 void SetupWindow::title(const std::wstring& s, float y, float size, float a) {
   const bool hut = page_ == Page::Invite || page_ == Page::Account;
-  const D2D1_RECT_F r = hut ? rect(800, y, 460, size * 1.2f) : rect(140, y, 1000, size * 1.2f);
+  const float room = size * 0.14f;  // above and below: Segoe UI's g and y hang lower than the line, and what's outside is cut off
+  const D2D1_RECT_F r = hut ? rect(800, y - room, 460, size * 1.2f + 2 * room) : rect(140, y - room, 1000, size * 1.2f + 2 * room);
   float sz = size;  // a long crew name gets smaller letters rather than dots
   while (sz > size * 0.6f && cv_.text_width(s, sz, DWRITE_FONT_WEIGHT_EXTRA_BOLD) > r.right - r.left - 6) sz -= 2;
   shadowed(s, r, sz, kWhite, DWRITE_FONT_WEIGHT_EXTRA_BOLD, hut ? DWRITE_TEXT_ALIGNMENT_LEADING : DWRITE_TEXT_ALIGNMENT_CENTER, a, 34, 0.85f, 3);
@@ -1360,7 +1361,7 @@ void SetupWindow::welcome_page() {
     order_.push_back(id);
   };
   card(B_REC, 256, 3.05, L"Recommended", L"We set it all up for you. With your OK, a quick test finds the best video quality for this PC.", true);
-  card(B_CUSTOM, 652, 3.17, L"Custom", L"Choose it yourself: your video quality, what happens to old matches, your look and your folders.", false);
+  card(B_CUSTOM, 652, 3.17, L"Custom", L"Choose it yourself: video quality, old matches, your look and your folders.", false);
   if (float a = in(3.6, 8, &dy); a > 0)
     shadowed(L"You can change everything later in Settings.", rect(140, 694 + dy, 1000, 20), 14, 0xB9B6C8, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_CENTER, a, 10, 0.95f, 1);
 }
