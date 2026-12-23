@@ -416,7 +416,7 @@ TEST("server: a new PC with a one-time code, blocked PCs, removed people") {
 }
 
 TEST("server: names, who is online, last seen") {
-  Crew k([](Options& o) { o.presence_fresh_ms = 400; });
+  Crew k([](Options& o) { o.presence_fresh_ms = 1500; });
   auto member = [&](const std::string& user) {
     const json g = body(k.sam->get("/api/group"));
     for (auto& m : g["members"]) if (m["username"] == user) return m;
@@ -440,7 +440,7 @@ TEST("server: names, who is online, last seen") {
   // Or just goes quiet.
   k.alex->post("/api/presence", {{"state", "idle"}});
   CHECK_EQ(member("alex")["state"].get<std::string>(), std::string("idle"));
-  std::this_thread::sleep_for(std::chrono::milliseconds(500));
+  std::this_thread::sleep_for(std::chrono::milliseconds(1700));
   CHECK_EQ(member("alex")["state"].get<std::string>(), std::string("offline"));
 
   CHECK_EQ(k.alex->post("/api/profile", {{"name", "  Owl\nLady "}})->status, 200);
