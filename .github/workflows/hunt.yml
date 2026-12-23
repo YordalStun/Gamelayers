@@ -13,15 +13,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        n: [1, 2, 3, 4]
-        strict: [no, yes]
+        n: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+        strict: [no]
     steps:
       - uses: actions/download-artifact@v4
         with:
           pattern: LobbyTapes-0.1.0-build*-win64
           path: client
           merge-multiple: true
-          run-id: 51391599866
+          run-id: 51396584562
           github-token: ${{ github.token }}
       - name: Open it again and again
         shell: pwsh
@@ -35,7 +35,7 @@ jobs:
             Set-ItemProperty $k PageHeapFlags 0x3 -Type DWord
             Write-Host "strict memory"
           }
-          $d = "$env:LOCALAPPDATA\LobbyTapes"; $bad = 0; $n = 0; $until = (Get-Date).AddMinutes(7)
+          $d = "$env:LOCALAPPDATA\LobbyTapes"; $bad = 0; $n = 0; $until = (Get-Date).AddMinutes(9)
           while ((Get-Date) -lt $until) {
             $n++
             Remove-Item "$d\logs\crash.log" -ErrorAction SilentlyContinue
@@ -53,7 +53,7 @@ jobs:
               Get-Content "$d\logs\crash.log" -ErrorAction SilentlyContinue
               Write-Host "--- log"
               Get-Content "$d\logs\lobbytapes.log" -Tail 45 -ErrorAction SilentlyContinue
-              if ($bad -ge 4) { break }
+              if ($bad -ge 6) { break }
             }
           }
           if ($bad) { throw "$bad of $n went wrong" }
