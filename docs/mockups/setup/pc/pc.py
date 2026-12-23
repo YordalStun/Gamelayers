@@ -35,12 +35,14 @@ if os.environ.get('CUBE'):  # only for trying the folder out where the forest is
         if os.path.exists(o): continue
         t = time.time(); s.render.filepath = o[:-4] + '.t.exr'; bpy.ops.render.render(write_still=True)
         p = OpenEXR.File(o[:-4] + '.t.exr', separate_channels=False).parts[0]; x = [v.pixels for k, v in p.channels.items() if 'Combined' in k or k.startswith('RGB')][0]
-        OpenEXR.File(dict(compression=OpenEXR.DWAA_COMPRESSION), {'RGB': x[..., :3].astype(np.float16).copy()}).write(o); os.remove(o[:-4] + '.t.exr'); print('done', o, round(time.time() - t, 1), flush=True)
+        OpenEXR.File(dict(compression=OpenEXR.DWAA_COMPRESSION), {'RGB': x[..., :3].astype(np.float16).copy(), 'Mist.Z': np.full(x.shape[:2], .5, np.float16)}).write(o); os.remove(o[:-4] + '.t.exr'); print('done', o, round(time.time() - t, 1), flush=True)
     print('ALLDONE', flush=True); sys.exit()
 
 src = open('../fin/fin.py', encoding='utf-8').read()
-for x, y in (("PO=np.load('../fin/poses.npy'); s.view_layers[0]", "PO=np.load('../fin/poses.npy'); s.view_layers[0]"), ("cy.use_animated_seed=True\n", "cy.use_animated_seed=True; AFTER(s)\n")):
+for x, y in (("PO=np.load('../fin/poses.npy'); s.view_layers[0]", "PO=np.load('../fin/poses.npy'); s.view_layers[0]"), ("cy.use_animated_seed=True\n", "cy.use_animated_seed=True; AFTER(s)\n"),
+             ("    cy.samples=int(j[1]); ", "    cy.samples=int(j[1]); cy.adaptive_threshold=FINE(int(j[1])); ")):
     assert src.count(x) == 1, x
     src = src.replace(x, y)
 sys.argv = ['fin.py'] + a; AFTER = after
+FINE = lambda n: .02 if n <= 10 or n == 48 else .01 if n <= 64 else .005  # when a spot counts as clean enough to stop
 exec(compile(src, 'fin.py', 'exec'))

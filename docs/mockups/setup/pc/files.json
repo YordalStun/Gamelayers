@@ -1566,10 +1566,64 @@
 "sha256": "d74f02854fc498370c39b24b026e4c31a308191e1ed0aa7a1810b32decff28c3"
 },
 {
-"to": "py/openexr-3.5.5-cp313-cp313-win_amd64.whl",
+"to": "dl/openexr-3.5.5-cp313-cp313-win_amd64.whl",
 "url": "https://files.pythonhosted.org/packages/a9/2a/be8672080b9d4ade440d90c143bc0d81de83b5a9941de47de24fbaac6a90/openexr-3.5.5-cp313-cp313-win_amd64.whl",
 "size": 1174000,
 "sha256": "40117ef696ee337d7d370822fc2ab7f056374f781332f873654a56881df93dd5",
+"into": [
+"py",
+"lib"
+],
 "has": "OpenEXR.cp313-win_amd64.pyd"
+},
+{
+"to": "dl/numpy-2.5.5-cp313-cp313-win_amd64.whl",
+"url": "https://files.pythonhosted.org/packages/45/74/bb9161943fb65caf24e4bb04c788f5c7815e6cb78ac595e7f46781033c82/numpy-2.5.5-cp313-cp313-win_amd64.whl",
+"size": 12573354,
+"sha256": "e0608d1585557b68dcb6a70a41654f7536567960afad79d91752d2863b242b68",
+"into": [
+"lib"
+],
+"has": "numpy/__init__.py"
+},
+{
+"to": "dl/numba-0.68.1-cp313-cp313-win_amd64.whl",
+"url": "https://files.pythonhosted.org/packages/da/81/4eee3a003765c3116f3360f11b7d45e71bb6bfc09118b06bc34a3a5cb859/numba-0.68.1-cp313-cp313-win_amd64.whl",
+"size": 2832621,
+"sha256": "dc3f29d540be5fc60699dbac53fc04f246cbf503a4e2e8315f04b70fcd9f1ec7",
+"into": [
+"lib"
+],
+"has": "numba/__init__.py"
+},
+{
+"to": "dl/llvmlite-0.50.0-cp313-cp313-win_amd64.whl",
+"url": "https://files.pythonhosted.org/packages/d5/17/894321d44cf94fa5cf921eff4e7ff24c7732c3d702236d40d6055b68a693/llvmlite-0.50.0-cp313-cp313-win_amd64.whl",
+"size": 41865552,
+"sha256": "266a6a29be71c3e3a22960ddcedf66b4e0388e5abb6cc4991cc093d6df402ad7",
+"into": [
+"lib"
+],
+"has": "llvmlite/__init__.py"
+},
+{
+"to": "dl/opencv_python_headless-5.1.0.95-cp37-abi3-win_amd64.whl",
+"url": "https://files.pythonhosted.org/packages/26/d1/a52c8d8e1cecf86725930170dfba1c7c1f59674ac8f131e96583aa41433d/opencv_python_headless-5.1.0.95-cp37-abi3-win_amd64.whl",
+"size": 47789463,
+"sha256": "2fd11ce2e88feb28869ad5762a31546ce0062e7c55c130c425ccd3918a19e4fa",
+"into": [
+"lib"
+],
+"has": "cv2/__init__.py"
+},
+{
+"to": "dl/imageio_ffmpeg-0.8.2-py3-none-win_amd64.whl",
+"url": "https://files.pythonhosted.org/packages/d9/07/73b19acba7237928a8199c5526d9370b842bf51db457c4cbe835d7d2b9cd/imageio_ffmpeg-0.8.2-py3-none-win_amd64.whl",
+"size": 38893844,
+"sha256": "c5d528e1daa9c17c71d7a600c31e1a0983ca739a20dd014159b2b7431b0b1ea7",
+"into": [
+"lib"
+],
+"has": "imageio_ffmpeg/__init__.py"
 }
 ]

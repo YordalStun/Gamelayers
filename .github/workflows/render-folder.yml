@@ -24,6 +24,8 @@ jobs:
           Copy-Item "$s/pc.py" "$d\work\fin"
           Copy-Item "$s/jobs/*" "$d\work\fin\jobs"
           Copy-Item "$s/cv2.py","$s/fx.py" "$d\work\py"
+          Copy-Item "$s/film" "$d\work\film" -Recurse
+          python -c "import lzma,sys; [open(sys.argv[1]+'/'+n,'wb').write(lzma.compress(bytes(k),preset=1)) for n,k in (('flame.xz',300*240*192*2),('light.xz',2048*2048*2),('gobo2.xz',1024*1024*2))]" "$d\work\film"
       - name: Open it, twice
         shell: cmd
         env:
@@ -40,6 +42,7 @@ jobs:
         run: |
           $d = "$env:RUNNER_TEMP\a folder (1)\walk"
           Get-Content "$d\work\log.txt" -Tail 60
-          Get-ChildItem $d -Recurse -File -Include *.exr,*.png -ErrorAction SilentlyContinue | Where-Object FullName -NotLike "*\blender\*" | Format-Table Length, FullName -Wrap
+          Get-ChildItem $d -Recurse -File -Include *.exr,*.png,*.mp4,*.mkv,walk.json -ErrorAction SilentlyContinue | Where-Object FullName -NotLike "*\work\*" | Format-Table Length, FullName -Wrap
           $n = (Get-ChildItem "$d\pictures\w\*.exr","$d\pictures\p\*.exr").Count
           if ($n -ne 3) { throw "$n pictures instead of 3" }
+          foreach ($f in "TEST PICTURE.png", "WATCH THE WALK.mp4", "SEND THIS BACK\walk-1.mkv", "SEND THIS BACK\walk.json") { if (-not (Test-Path "$d\$f")) { throw "$f isn't there" } }

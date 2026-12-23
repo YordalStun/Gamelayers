@@ -1,9 +1,19 @@
 LOBBY TAPES - RENDER THE WALK
 
-1. Unpack the whole zip on a drive with about 30 GB free (right-click, Extract All).
+BEFORE
+1. Unpack the whole zip on a drive with about 40 GB free (right-click, Extract All).
 2. Open RENDER. Windows may ask if you trust it: More info, Run anyway.
-3. The first time it gets Blender and the textures (about 1.3 GB). Nothing is installed.
-4. It renders two test pictures and shows how fast your PC is. Send me a picture of that window.
-5. Press Enter and it renders everything. Close it whenever you like, open it again to carry on.
+   The first time it gets Blender and the textures (about 1.5 GB). Nothing is installed.
+3. It renders three test pictures and a tiny video. Look at TEST PICTURE, and at the times it shows.
+4. Type 1, 2 or 3 for how fine you want it, press Enter, and leave it.
+   Close it whenever you like, open it again to carry on.
 
-To remove it all, delete this folder.
+AFTER
+5. WATCH THE WALK is the video to look at. No screens, buttons or sound yet: those go on top here.
+6. Send me what's in the folder SEND THIS BACK:
+   - Open github.com/YordalStun/Gamelayers in your browser and click Releases, then "Draft a new release".
+   - Drop the files from SEND THIS BACK on "Attach binaries", and wait until they're all up.
+   - Click "Save draft". Not "Publish": a draft is only visible to you and me.
+   - Tell me it's there.
+
+Keep this folder until you have the finished video. To remove everything, delete the folder.
