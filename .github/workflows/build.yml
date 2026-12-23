@@ -465,15 +465,25 @@ jobs:
           fi
           # An app only updates to a higher number, so an older one would reach nobody.
           LAST="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2>/dev/null | sed -n 's/^build-//p' || true)"
-          if [ -n "$LAST" ] && [ "$N" -le "$LAST" ]; then echo "Build $LAST is already out, this is build $N"; exit 1; fi
+          if [ -n "$LAST" ] && [ "$N" -lt "$LAST" ]; then echo "Build $LAST is already out, this is build $N"; exit 1; fi
           chmod +x LobbyTapesServer-*-linux-x64/gl_server
           zip -qr "LobbyTapesServer-$LABEL-win64.zip" "LobbyTapesServer-$LABEL-win64"
           tar czf "LobbyTapesServer-$LABEL-linux-x64.tar.gz" "LobbyTapesServer-$LABEL-linux-x64"
           python3 tools/make-update.py package release --extra LobbyTapesServer-*.zip LobbyTapesServer-*.tar.gz
           ls -la release; cat release/update.json release-notes.md
-      # A draft until everything is up: nobody gets half a release.
+      # Made here: a draft until everything is up. Made on GitHub's own page: it's there already, so fill it,
+      # with the list (update.json) last. Either way nobody gets half a release.
       - name: Release
+        env:
+          GH_REPO: ${{ github.repository }}
         run: |
           TAG="build-${LABEL##*build}"
-          gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "Lobby Tapes ${TAG/-/ }" --notes-file release-notes.md release/*
+          TITLE="Lobby Tapes $(cat VERSION_NAME)"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            for f in release/*; do [ "$f" = release/update.json ] || gh release upload "$TAG" "$f" --clobber; done
+            gh release upload "$TAG" release/update.json --clobber
+            gh release edit "$TAG" --title "$TITLE" --notes-file release-notes.md
+          else
+            gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "$TITLE" --notes-file release-notes.md release/*
+          fi
           gh release edit "$TAG" --draft=false --latest

@@ -308,7 +308,7 @@ int run_screenshots(HINSTANCE inst, const fs::path& out) {
   fs::create_directories(out, ec);
   const fs::path root = fs::temp_directory_path() / L"LobbyTapesDemo";
   make_demo(root);
-  const std::wstring build = widen(version_full());
+  const std::wstring build = widen(version_shown());
   int saved = 0;
 
   ui::LibraryWindow lib;
@@ -460,7 +460,7 @@ int run_screenshots(HINSTANCE inst, const fs::path& out) {
   {
     ui::SplashView opening, getting, installing, offline;
     opening.t = getting.t = installing.t = offline.t = 1.2f;
-    opening.line = L"Version " + widen(this_build().version) + L" \u00b7 " + widen(build_label());
+    opening.line = widen(version_name()) + L" \u00b7 " + widen(build_label());
     opening.progress = 0.8f;
     getting.working = installing.working = getting.can_close = offline.can_close = true;
     getting.line = L"Getting Lobby Tapes \u00b7 4.2 of 9.6 MB";

@@ -210,7 +210,7 @@ int App::run(HINSTANCE inst, bool start_in_tray, bool after_setup) {
   const fs::path cfg_path = paths::config_file();
   cfg_ = load_config(cfg_path);
   if (!fs::exists(cfg_path)) save_config(cfg_path, cfg_);
-  build_text_ = widen(this_build().version) + L" \u00b7 " + widen(build_label());
+  build_text_ = widen(version_name()) + L" \u00b7 " + widen(build_label());
 
   INITCOMMONCONTROLSEX icc{sizeof(icc), ICC_LISTVIEW_CLASSES | ICC_STANDARD_CLASSES};
   InitCommonControlsEx(&icc);
@@ -233,19 +233,19 @@ int App::run(HINSTANCE inst, bool start_in_tray, bool after_setup) {
 
   // The very first start opens with the first setup, whose film is a splash of its own.
   const bool first = !cfg_.welcome_done && !start_in_tray;
-  if (!after_setup && !first) ui::show_splash(inst, L"Version " + build_text_);
+  if (!after_setup && !first) ui::show_splash(inst, build_text_);
   // Started by hand: open the Library once the splash is done. Started with
   // Windows (--tray): stay quietly in the tray.
   if (!start_in_tray) SetTimer(hwnd_, TIMER_AFTER_SPLASH, after_setup || first ? 30 : 1900, nullptr);
   badge_.init(inst);
-  library_.create(inst, paths::recordings(cfg_).wstring(), widen(version_full()));
+  library_.create(inst, paths::recordings(cfg_).wstring(), widen(version_shown()));
   library_.set_archive_dir(paths::archive(cfg_).wstring());
   library_.set_storage_cap(storage_limit_gb(cfg_));
   library_.set_mic_mono(cfg_.mic_mono);
   library_.on_settings = [this] { open_settings(); };
   library_.on_update = [this] { install_update(false); };
   ui::adopt_old_start_entry();
-  settings_.create(inst, widen(version_full()), library_.hwnd());  // a page of the Library, not its own window
+  settings_.create(inst, widen(version_shown()), library_.hwnd());  // a page of the Library, not its own window
   library_.set_settings_view(settings_.hwnd());
   settings_.on_close = [this] { library_.close_settings_page(); };
   settings_.on_changed = [this](const Config& c) { apply_settings(c); };
@@ -861,7 +861,7 @@ void App::start_benchmark(const Config* with) {
 }
 
 void App::about() {
-  std::wstring msg = L"Lobby Tapes\n" + widen(version_full()) + L"\n\nFFmpeg " + widen(av_version_info()) +
+  std::wstring msg = L"Lobby Tapes\n" + widen(version_shown()) + L"\n\nFFmpeg " + widen(av_version_info()) +
                      L"\nRecordings: " + paths::recordings(cfg_).wstring() + L"\nLogs: " + paths::logs().wstring() +
                      L"\n\n" + widen(server_.summary());
   MessageBoxW(nullptr, msg.c_str(), L"About Lobby Tapes", MB_OK | MB_ICONINFORMATION);

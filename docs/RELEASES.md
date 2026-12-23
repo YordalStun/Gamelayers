@@ -7,11 +7,14 @@ happens when a release is made on purpose.
 
 1. Write what's new under the first heading of `NEWS.md`, one plain line each. It goes on the release page
    and in the note the app shows after updating.
-2. Either way works:
+2. The name people see ("V0.1 beta") is in the file `VERSION_NAME`. The number that decides who updates is the build.
+3. Any of these works:
+   - GitHub → **Releases** → **Draft a new release**, new tag `build-<number>`, the branch as target, **Publish release**.
+     The build then puts the files in, about 20 minutes later.
    - GitHub → **Actions** → **Build** → **Run workflow**, pick the branch, tick **Release it**. (GitHub shows
      this button once the workflow is on the default branch.)
    - Put the tag `build-<number>` on the commit. The number is the commit count, as in every build's name.
-3. The build runs all its tests, then puts the release up. Every copy of Lobby Tapes updates to it within a few hours.
+4. The build runs all its tests, then puts the release up. Every copy of Lobby Tapes updates to it within a few hours.
 
 A release needs a higher build number than the last one. If a release turns out bad, delete it on GitHub: from
 then on nobody new gets it. Copies that already have it get the next higher one.

@@ -15,6 +15,8 @@ struct BuildInfo {
 };
 
 BuildInfo this_build();
+std::string version_name();  // "V0.1 beta", what people see (the file VERSION_NAME)
+std::string version_shown(); // "V0.1 beta, build 57 (a1b2c3d)"
 std::string version_full();  // "0.1.0 build 57 (a1b2c3d)"
 std::string build_label();   // "Build 57"
 

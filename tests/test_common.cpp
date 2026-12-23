@@ -28,6 +28,7 @@ TEST("version: build stamp is present and serialises") {
   CHECK(back.has_value());
   CHECK_EQ(back->build, b.build);
   CHECK_EQ(back->version, b.version);
+  CHECK(version_shown().starts_with(version_name() + ", build "));
   CHECK(version_full().find(std::to_string(b.build)) != std::string::npos);
 }
 

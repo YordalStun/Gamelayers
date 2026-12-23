@@ -5,6 +5,8 @@
 namespace gl {
 
 BuildInfo this_build() { return BuildInfo{GL_VERSION, GL_BUILD, GL_COMMIT}; }
+std::string version_name() { return GL_VERSION_NAME; }
+std::string version_shown() { return std::format("{}, build {} ({})", GL_VERSION_NAME, GL_BUILD, GL_COMMIT); }
 std::string version_full() { return GL_VERSION_FULL; }
 std::string build_label() { return std::format("Build {}", GL_BUILD); }
 

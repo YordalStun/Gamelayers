@@ -37,7 +37,7 @@ On your RTX PC every line should say `PASS`. The two lines worth checking:
 
 Double-click `LobbyTapes.exe`.
 
-- [ ] The splash screen shows the logo animation and `Version 0.1.0 · Build N`
+- [ ] The splash screen shows the logo animation and `V0.1 beta · Build N`
 - [ ] After the splash, the Library window opens with a "Lobby Tapes is running" notification
 - [ ] A tray icon appears (the logo tile). On Windows 11 it may be hidden under the **^** arrow next to the clock. Hover over it: the tooltip shows the build
 - [ ] Closing the Library keeps the app running in the tray. Quit it from the tray menu
