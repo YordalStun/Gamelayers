@@ -94,7 +94,7 @@ def level(new=None):
     return int(p.read_text()) if p.exists() else int(os.environ.get('LEVEL', '0'))
 
 
-def blender(folder, jobs, mode='film', far=False, open_=False, on_done=None):
+def blender(folder, jobs, mode='film', far=False, open_=False, on_done=None, testing=False):
     """One Blender for a list of pictures. True when all of them are there."""
     e = dict(os.environ, PYTHONUTF8='1', PYTHONPATH='', LEVEL=str(level()), MODE=mode, WIDE='1')
     for k, v in (('FAR', far), ('OPEN', open_)):
@@ -109,14 +109,18 @@ def blender(folder, jobs, mode='film', far=False, open_=False, on_done=None):
         l = l.rstrip()
         if not l or 'CUEW' in l: continue
         LOG.write(l + '\n')
-        if l.startswith('DEVICE '): state['device'] = l.split(' ', 2)[2]; state['kind'] = l.split(' ')[1]
+        if l.startswith('DEVICE '):
+            state['device'] = l.split(' ', 2)[2]; state['kind'] = l.split(' ')[1]
+            if state['kind'] == 'CPU' and level() < 3 and not CUBE:
+                p.kill(); p.wait(); print(); stop('Blender can\'t use the graphics card. Update its driver (NVIDIA app, or nvidia.com/drivers), restart the PC and open RENDER again.')
         if 'ALLDONE' in l: state['all'] = True
         if re.search(r'out of (GPU )?memory|failed to (allocate|build)|not enough memory', l, re.I): memory = True
         if m := re.match(r'done (.+) ([\d.]+)$', l):
             if on_done: on_done(pathlib.Path(m[1]), float(m[2]))
     p.wait()
-    if not state['all'] and memory and level() < 3:
+    if not state['all'] and memory and level() < (2 if testing else 1):  # halfway, the pictures have to stay alike: no smaller textures then
         level(level() + 1); print(); say(f'That was too much for the card\'s memory. Trying {LEVELS[level()]}.')
+    elif not state['all'] and memory and not testing: print(); stop('The graphics card\'s memory is full. Close games, browsers and other programs, and open RENDER again.')
     return state['all']
 
 
@@ -198,12 +202,14 @@ def test():
         def clock():
             while not stopit.wait(1): line(f'{"Rendering" if T else "Loading the forest (the first time takes a few minutes)"}... {span(time.time() - t0)}' + (f'   ({len(T)} of 3)' if T else ''))
         threading.Thread(target=clock, daemon=True).start()
-        ok = blender(d / 'w', ['270:6', '271:6', '272:64'], far=True, on_done=lambda p, s: T.append(time.time())); stopit.set(); time.sleep(.1)
+        ok = blender(d / 'w', ['270:6', '271:6', '272:64'], far=True, on_done=lambda p, s: T.append(time.time()), testing=True); stopit.set(); time.sleep(.1)
         if ok and len(T) == 3: break
-        if level() == l0: stop('The test picture didn\'t work.')
+        if level() == l0:
+            if level() >= 2: stop('The test picture didn\'t work.')
+            level(level() + 1); print(); say(f'That didn\'t work. Trying {LEVELS[level()]}.')
     print(); a, b = T[1] - T[0], T[2] - T[1]; each = max(.01, (b - a) / 58)
     r = {'six': a, 'finer': b, 'sample': each, 'fixed': max(.2, a - 6 * each), 'device': state['device'], 'kind': state.get('kind', ''), 'level': level()}
-    out = subprocess.run([str(PY), '-X', 'utf8', '-I', str(W / 'look.py'), str(d / 'w' / '0270.exr')], capture_output=True, text=True); LOG.write(out.stdout + out.stderr)
+    out = subprocess.run([str(PY), '-X', 'utf8', '-I', str(W / 'look.py'), str(d / 'w')], capture_output=True, text=True); LOG.write(out.stdout + out.stderr)
     if m := re.search(r'OFF ([\d.]+)', out.stdout): r['off'] = float(m[1])
     say('Making the tiny video...'); F = []
     if not film(270, 273, d, d, max(2, (os.cpu_count() or 4) - 1), F.append, W.parent / 'TEST PICTURE.png'): stop('The pictures work, but the video doesn\'t.')
@@ -258,7 +264,7 @@ def main():
             n0 = st['n']
             if blender(d, ['@' + str(W / 'now.txt')], mode, bool(re.fullmatch(r'leg[1-6]|plate[1-6]|leaf.*', name)), opened, done): break
             clean(d); bad = 0 if st['n'] > n0 else bad + 1; need = [j for j in J if not there(name, folder, mode, opened, j)]; write()
-            if bad == 2 and level() < 3: level(level() + 1)
+            if bad == 2 and level() < 1: level(1)
             time.sleep(3)
         else: stop(f'It stopped at "{name}" and doesn\'t get further.')
     if left: print()

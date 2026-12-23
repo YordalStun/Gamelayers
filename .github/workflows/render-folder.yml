@@ -34,8 +34,21 @@ jobs:
         run: |
           set "PATH=%SystemRoot%\system32;%SystemRoot%"
           call "%RUNNER_TEMP%\a folder (1)\walk\RENDER.bat"
+          if errorlevel 1 exit /b 1
           echo ---- again
           call "%RUNNER_TEMP%\a folder (1)\walk\RENDER.bat"
+      - name: Too deep a folder is refused
+        shell: cmd
+        env:
+          NOPAUSE: "1"
+        run: |
+          set "X=%RUNNER_TEMP%\a folder that sits really deep\and then another one inside it\and one more (2)"
+          mkdir "%X%\work"
+          copy "%RUNNER_TEMP%\a folder (1)\walk\RENDER.bat" "%X%"
+          copy "%RUNNER_TEMP%\a folder (1)\walk\work\run.py" "%X%\work"
+          call "%X%\RENDER.bat"
+          if exist "%X%\work\blender.zip" exit /b 1
+          exit /b 0
       - name: What came out
         if: always()
         shell: pwsh
