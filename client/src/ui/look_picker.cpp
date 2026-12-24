@@ -121,8 +121,71 @@ void LibraryWindow::paint_look() {
 // Which place the picture shows, and whether it moves: only while you're using this window, never during a game.
 void LibraryWindow::picture_rest() {
   const int place = page_ == Page::Game ? 1 : page_ == Page::Match ? 2 : page_ == Page::Crew ? 3 : page_ == Page::Settings ? 4 : 0;
-  backdrop().go(place);
+  if (!on_the_way_) backdrop().go(place);
   backdrop().move(active_ && !in_game_ && IsWindowVisible(hwnd_));
+}
+
+// ---------------------------------------------------------------- the way from one page to another
+
+int LibraryWindow::place_of(Page p) {
+  return p == Page::Home ? 0 : p == Page::Game ? 1 : p == Page::Match ? 2 : p == Page::Crew ? 3 : p == Page::Settings ? 4 : -1;
+}
+
+HWND LibraryWindow::child() const {
+  return page_ == Page::Settings ? settings_view_ : page_ == Page::Crew && crew_view_ ? crew_view_->hwnd() : page_ == Page::Packs && packs_view_ ? packs_view_->hwnd() : nullptr;
+}
+
+const themes::Move* LibraryWindow::way_to(Page p) const {
+  const int a = place_of(page_), b = place_of(p);
+  if (a < 0 || b < 0 || a == b || !hwnd_ || !IsWindowVisible(hwnd_) || IsIconic(hwnd_)) return nullptr;
+  if ((!active_ && !always_moves) || in_game_ || full_ || backdrop().calm() || backdrop().changing() || !cv_.sheet()) return nullptr;
+  for (auto& m : worn().moves) if (m.from == themes::kPlaces[(size_t)a] && m.to == themes::kPlaces[(size_t)b]) return &m;
+  return nullptr;  // this theme has none for it: it fades
+}
+
+void LibraryWindow::draw_child(ID2D1BitmapRenderTarget* on) {
+  const HWND c = child();
+  if (!on || !c) return;
+  const bool begun = on != cv_.rt();  // in the middle of paint() it's being drawn on already
+  if (begun) on->BeginDraw();
+  child_copy_.lend(on, 0, kHead, cv_.width(), cv_.height() - kHead);
+  SendMessageW(c, WM_DRAW_ON, 0, reinterpret_cast<LPARAM>(&child_copy_));
+  if (begun) on->EndDraw();
+}
+
+void LibraryWindow::set_out(const themes::Move& m, Page from) {
+  // What you clicked, and what it becomes: a game and the top of its page, a recording and the video.
+  const auto where = [&](int id, int arg) {
+    for (auto& h : cv_.hits()) if (h.id == id && h.arg == arg) return h.r;
+    return D2D1_RECT_F{};
+  };
+  const bool match = from == Page::Match || page_ == Page::Match, back = place_of(page_) < place_of(from);
+  int arg = -1;
+  if (match) arg = match_index();
+  else for (int i = 0; i < (int)groups_.size(); ++i) if (groups_[(size_t)i].id == game_id_) arg = i;
+  auto small = [&] { return where(match ? H_MATCH : H_GAME, arg); };
+  D2D1_RECT_F s = back ? D2D1_RECT_F{} : small(), b = back ? match ? video_ : banner_ : D2D1_RECT_F{};
+  left_at_ = GetTickCount64();
+  paint();  // the new page, on its sheet
+  if (back) s = small();
+  else b = match ? video_ : banner_;
+  cv_.way = {&m, kHead, back, {}, {}};
+  if (m.grows && s.bottom > kHead && s.top < cv_.height() && b.bottom > kHead && s.right > s.left && b.right > b.left) cv_.way.small = s, cv_.way.big = b;
+  if (!backdrop().play(worn().folder / m.file.name, place_of(page_))) arrive();
+}
+
+void LibraryWindow::arrive() {
+  if (!on_the_way_) return;
+  on_the_way_ = false;
+  cv_.let_go();
+  child_copy_.forget();
+  backdrop().cut_short();
+  if (child()) {
+    place_child();
+    UpdateWindow(child());
+  }
+  picture_rest();
+  InvalidateRect(hwnd_, nullptr, FALSE);
 }
 
 void LibraryWindow::wear_caption() {
@@ -134,12 +197,14 @@ void LibraryWindow::wear_caption() {
 void LibraryWindow::picture_moved() {
   const bool all = look_moves();
   if (all && hwnd_) wear_caption();
+  if (on_the_way_ && !backdrop().playing()) return arrive();
   if (!hwnd_ || !IsWindowVisible(hwnd_) || IsIconic(hwnd_)) return;
   if (all) {
     RedrawWindow(hwnd_, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN);  // the pages in it and their text boxes too
     return;
   }
   cv_.picture_soon();
+  if (on_the_way_) return;
   if (page_ == Page::Crew && crew_view_) crew_view_->picture_moved();
   if (page_ == Page::Packs && packs_view_) packs_view_->picture_moved();
   if (page_ == Page::Settings && on_settings_picture) on_settings_picture();

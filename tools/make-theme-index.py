@@ -6,6 +6,7 @@
 
 A theme that people have already: raise its version when you change a file. Files: <place>.jpg stands still and
 <place>.mp4 moves, for library, game, match, crew and settings. library.jpg has to be there.
+<from>-<to>.mp4 with <from>-<to>.json is the way from one page to another, see docs/THEMES.md.
 """
 import argparse, hashlib, json, pathlib, re, sys
 
@@ -29,12 +30,27 @@ def one(folder):
         if len(b) > 40 << 20:
             sys.exit(f"{folder.name}/{name} is {len(b) >> 20} MB. Everything in here stays in the project for good: keep it under 40 MB.")
         files.append({"name": name, "size": len(b), "sha256": hashlib.sha256(b).hexdigest()})
+    moves = []
+    for a, b in [(a, b) for a in PLACES for b in PLACES if a != b]:  # library-game.mp4 with library-game.json: how the pages move in it
+        p = folder / f"{a}-{b}.mp4"
+        if not p.exists():
+            continue
+        x, how = p.read_bytes(), json.loads(p.with_suffix(".json").read_text(encoding="utf-8"))
+        if len(x) > 40 << 20:
+            sys.exit(f"{folder.name}/{p.name} is {len(x) >> 20} MB: keep it under 40 MB")
+        if set(how) - {"grows", "leaving", "coming", "covered"}:
+            sys.exit(f"{folder.name}/{p.stem}.json: only grows, leaving, coming and covered belong in it")
+        moves.append({"from": a, "to": b, "name": p.name, "size": len(x), "sha256": hashlib.sha256(x).hexdigest(), **how})
     if not any(f["name"] == "library.jpg" for f in files):
         sys.exit(f"{folder.name}: library.jpg is missing")
-    extra = {p.name for p in folder.iterdir()} - {"theme.json"} - {f["name"] for f in files}
+    extra = {p.name for p in folder.iterdir()} - {"theme.json"} - {f["name"] for f in files} - {m["name"] for m in moves} - {m["name"][:-3] + "json" for m in moves}
     if extra:
         sys.exit(f"{folder.name}: what are {', '.join(sorted(extra))}?")
-    return {**{k: t[k] for k in ("id", "name", "line", "version", "min_build")}, "colours": t.get("colours", {}), "files": files}
+    return {**{k: t[k] for k in ("id", "name", "line", "version", "min_build")}, "colours": t.get("colours", {}), "files": files, **({"moves": moves} if moves else {})}
+
+def compact(x):  # rows of numbers on one line
+    s = json.dumps(x, indent=1)
+    return re.sub(r"\[[-\d.,\s\[\]e]+\]", lambda m: re.sub(r"\s+", "", m.group(0)), s)
 
 a = argparse.ArgumentParser()
 a.add_argument("--check", action="store_true")
@@ -52,5 +68,5 @@ was = {t["id"]: t for t in old["themes"]}
 for t in themes:
     if t["id"] in was and was[t["id"]] != t and was[t["id"]]["version"] == t["version"]:
         print(f"note: {t['id']} changed but is still version {t['version']}")
-out.write_text(json.dumps({"schema": 1, "serial": old["serial"] + 1, "themes": themes}, indent=1) + "\n", encoding="utf-8", newline="\n")
-print(f"themes/index.json: {len(themes)} themes, number {old['serial'] + 1}, " + ", ".join(f"{t['name']} {sum(f['size'] for f in t['files']) / 1e6:.1f} MB" for t in themes))
+out.write_text(compact({"schema": 1, "serial": old["serial"] + 1, "themes": themes}) + "\n", encoding="utf-8", newline="\n")
+print(f"themes/index.json: {len(themes)} themes, number {old['serial'] + 1}, " + ", ".join(f"{t['name']} {sum(f['size'] for f in t['files'] + t.get('moves', [])) / 1e6:.1f} MB" for t in themes))

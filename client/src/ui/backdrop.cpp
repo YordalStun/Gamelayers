@@ -1,5 +1,7 @@
 #include "ui/backdrop.h"
 #include <objbase.h>
+#include <dwmapi.h>
+#include <mmsystem.h>
 #include <wincodec.h>
 #include <wrl/client.h>
 #include <algorithm>
@@ -113,6 +115,17 @@ void Backdrop::show(const std::filesystem::path& folder, UINT32 colour, bool wit
 }
 void Backdrop::begin_bright() { std::lock_guard lk(mu_); bright_ = dirty_ = true; cv_.notify_all(); }
 void Backdrop::go(int place) { std::lock_guard lk(mu_); if (want_place_ != place) want_place_ = place, dirty_ = true, cv_.notify_all(); }
+bool Backdrop::play(const std::filesystem::path& file, int place) {
+  if (!th_.joinable()) return false;
+  std::lock_guard lk(mu_);
+  want_film_ = file;
+  want_place_ = place;
+  cut_ = false;
+  playing_ = dirty_ = true;
+  cv_.notify_all();
+  return true;
+}
+void Backdrop::cut_short() { std::lock_guard lk(mu_); if (playing_) cut_ = dirty_ = true, cv_.notify_all(); }
 void Backdrop::refresh() { std::lock_guard lk(mu_); again_ = dirty_ = true; cv_.notify_all(); }
 void Backdrop::shape(int w, int h) { std::lock_guard lk(mu_); if (w > 0 && h > 0) w_ = w, h_ = h; }
 void Backdrop::move(bool on) { std::lock_guard lk(mu_); if (move_ != on) move_ = on, dirty_ = true, cv_.notify_all(); }
@@ -182,12 +195,77 @@ std::shared_ptr<Picture> Backdrop::fit(const Picture& p, bool cut) {
   return o;
 }
 
+// The way's video: the picture, and below it the two masks side by side, at half its size.
+bool Backdrop::on_the_way(double now) {
+  auto over = [&](bool there) {
+    film_.reset();
+    film_began_ = -1;
+    timeEndPeriod(1);
+    if (there) {
+      scene_ = std::move(next_);
+      scene_.played = 0;
+      began_ = -1;
+    }
+    next_ = {};
+    playing_ = false;
+    if (there) publish(scene_.now, false, 1);
+    return !there;
+  };
+  bool cut;
+  {
+    std::lock_guard lk(mu_);
+    cut = std::exchange(cut_, false);
+  }
+  if (cut) return over(true), true;
+  if (film_->failed() || (film_began_ < 0 && now - film_asked_ > 1.5)) {
+    log_warn("the way to the next page can't be played");
+    return over(false), false;  // it fades then
+  }
+  if (film_began_ < 0) {
+    if (!film_->ready()) return true;
+    film_began_ = now;
+    film_at_ = -1;
+  }
+  const double fps = film_->fps(), takes = film_->seconds();
+  const int64_t due = (int64_t)((now - film_began_) * fps), n = film_->frames();
+  if (n > 0 && due >= n) return over(true), true;
+  int64_t got = -1;
+  const auto f = film_->at(due, &got);
+  if (!f || got == film_at_) return true;
+  film_at_ = got;
+  const int w = f->width, h = f->height * 2 / 3, bits = f->format == AV_PIX_FMT_YUV420P10LE ? 10 : f->format == AV_PIX_FMT_YUV420P ? 8 : 0;
+  if (!bits || w < 64 || h < 36) return over(false), false;
+  auto p = std::make_shared<Picture>();
+  p->w = kW, p->h = kH;
+  if (!scale(f->data, f->linesize, w, h, f->format, p.get())) return true;
+  auto m = std::make_shared<Masks>();
+  m->w = w / 2, m->h = f->height - h;
+  for (auto [to, x0] : {std::pair{&m->leaving, 0}, {&m->coming, w / 2}}) {
+    to->resize((size_t)m->w * m->h);
+    for (int y = 0; y < m->h; ++y) {
+      const uint8_t* line = f->data[0] + (size_t)(h + y) * f->linesize[0];
+      uint8_t* o = to->data() + (size_t)y * m->w;
+      for (int x = 0; x < m->w; ++x) {
+        const int v = bits == 10 ? (reinterpret_cast<const uint16_t*>(line)[x0 + x] - 64) * 255 / 876 : (line[x0 + x] - 16) * 255 / 219;
+        o[x] = (uint8_t)std::clamp(v, 0, 255);
+      }
+    }
+  }
+  auto soft = tiny(*p);
+  {
+    std::lock_guard lk(mu_);
+    view_ = {std::move(m), n > 1 ? (float)got / (float)(n - 1) : 1.f, (float)takes, std::move(p), std::move(soft), ++count_, false, lit_, false, 1};
+  }
+  if (!told_.exchange(true) && hwnd_) PostMessageW(hwnd_, msg_, 0, 0);
+  return true;
+}
+
 void Backdrop::publish(std::shared_ptr<const Picture> p, bool cut, float through) {
   if (!p) return;
   auto soft = tiny(*p);
   {
     std::lock_guard lk(mu_);
-    view_ = {std::move(p), std::move(soft), ++count_, cut, lit_, through < 1 && by_light_, through};
+    view_ = {nullptr, 1, 0, std::move(p), std::move(soft), ++count_, cut, lit_, through < 1 && by_light_, through};
   }
   if (!told_.exchange(true) && hwnd_) PostMessageW(hwnd_, msg_, 0, 0);
 }
@@ -195,23 +273,49 @@ void Backdrop::publish(std::shared_ptr<const Picture> p, bool cut, float through
 void Backdrop::run() {
   double last = seconds();
   for (;;) {
-    std::filesystem::path folder;
+    std::filesystem::path folder, film;
     UINT32 colour;
     int place;
     bool light, bright, again, move, calm, lit, had;
     double rest;
     {
       std::unique_lock lk(mu_);
-      const bool busy = began_ >= 0 || (move_ && !calm_ && scene_.clip) || std::fabs(lit_ - (want_lit_ ? 1.f : 0.f)) > 0.001f;
-      if (busy) cv_.wait_until(lk, Clock::now() + std::chrono::milliseconds(8), [&] { return stop_; });
+      if (film_) {  // in step with the screen: one picture each time it shows one
+        lk.unlock();
+        const double t = seconds();
+        DwmFlush();
+        if (seconds() - t < 0.002) std::this_thread::sleep_for(std::chrono::milliseconds(3));
+        lk.lock();
+      }
+      const bool busy = film_ || began_ >= 0 || (move_ && !calm_ && scene_.clip) || std::fabs(lit_ - (want_lit_ ? 1.f : 0.f)) > 0.001f;
+      if (film_) {}
+      else if (busy) cv_.wait_until(lk, Clock::now() + std::chrono::milliseconds(8), [&] { return stop_; });
       else cv_.wait(lk, [&] { return stop_ || dirty_; });
       if (stop_) return;
       rest = std::clamp(std::max(rest_ * 0.8, spent_ * 2), 1 / 31.0, 0.5);
-      folder = want_folder_, colour = want_flat_, place = want_place_;
+      folder = want_folder_, colour = want_flat_, place = want_place_, film = std::exchange(want_film_, {});
       had = std::exchange(dirty_, false);
       light = light_, bright = std::exchange(bright_, false), again = std::exchange(again_, false), move = move_ && !calm_, calm = calm_, lit = want_lit_;
     }
     const double now = seconds();
+    if (!film.empty()) {
+      if (!film_) timeBeginPeriod(1);
+      film_ = std::make_shared<FilmClip>(nullptr, film, false, 4);
+      film_asked_ = now;
+      film_began_ = -1;
+      next_ = {};
+      next_.folder = folder, next_.flat = colour, next_.place = place;
+      open(&next_);  // ready when the way ends
+    }
+    if (film_ && (film_->failed() || next_.folder != folder || next_.place != place)) {  // somewhere else all of a sudden
+      film_.reset();
+      timeEndPeriod(1);
+      playing_ = false;
+    }
+    if (film_) {
+      if (on_the_way(now)) { last = now; continue; }
+      had = true;
+    }
     // 30 pictures a second are enough. Where drawing one takes long, at least half the time is left for the rest.
     if (!had && now - last < rest) continue;
     const double dt = std::min(0.5, now - last);

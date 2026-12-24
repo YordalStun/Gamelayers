@@ -267,6 +267,13 @@ LRESULT SettingsWindow::handle(UINT m, WPARAM wp, LPARAM lp) {
     }
     case WM_SIZE: cv_.resize(LOWORD(lp), HIWORD(lp)); InvalidateRect(hwnd_, nullptr, FALSE); return 0;
     case WM_GETMINMAXINFO: reinterpret_cast<MINMAXINFO*>(lp)->ptMinTrackSize = {820, 560}; return 0;
+    case WM_DRAW_ON: {
+      auto& on = *reinterpret_cast<Canvas*>(lp);
+      std::swap(cv_, on);
+      paint();
+      std::swap(cv_, on);
+      return 0;
+    }
     case WM_PAINT: {
       if (cv_.painted_picture()) return 0;
       PAINTSTRUCT ps;

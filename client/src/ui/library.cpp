@@ -212,6 +212,19 @@ LRESULT CALLBACK LibraryWindow::proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
 }
 
 LRESULT LibraryWindow::handle(UINT m, WPARAM wp, LPARAM lp) {
+  // You don't have to wait for the way to end: a click or a key and you're there, and it counts.
+  if (on_the_way_) {
+    const bool press = m == WM_LBUTTONDOWN || m == WM_RBUTTONDOWN;
+    if (press && GetTickCount64() - left_at_ < GetDoubleClickTime()) return 0;  // the second half of a double click
+    if (press || m == WM_KEYDOWN || m == WM_SYSKEYDOWN || m == WM_MOUSEWHEEL || m == WM_XBUTTONUP || m == WM_SIZE || m == WM_CLOSE) {
+      arrive();
+      if (const HWND c = child(); c && (press || m == WM_KEYDOWN || m == WM_MOUSEWHEEL)) {
+        POINT at{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+        if (m == WM_KEYDOWN || m == WM_MOUSEWHEEL) return SendMessageW(c, m, wp, lp);
+        if (MapWindowPoints(hwnd_, c, &at, 1); at.y >= 0) return SendMessageW(c, m, wp, MAKELPARAM(at.x, at.y));
+      }
+    }
+  }
   switch (m) {
     case WM_CREATE: {
       BOOL dark = TRUE;
@@ -417,21 +430,28 @@ void LibraryWindow::close_settings_page() {
 void LibraryWindow::place_child() {
   const HWND crew = crew_view_ ? crew_view_->hwnd() : nullptr;
   const HWND packs = packs_view_ ? packs_view_->hwnd() : nullptr;
-  const HWND on = page_ == Page::Settings ? settings_view_ : page_ == Page::Crew ? crew : page_ == Page::Packs ? packs : nullptr;
+  const HWND on = child();
   for (HWND h : {settings_view_, crew, packs}) if (h && h != on) ShowWindow(h, SW_HIDE);
   if (on) {
     RECT rc;
     GetClientRect(hwnd_, &rc);
     const int top = (int)std::lround(kHead * GetDpiForWindow(hwnd_) / 96.f);
     const bool shown = IsWindowVisible(on);
-    SetWindowPos(on, HWND_TOP, 0, top, rc.right, std::max<int>(0, rc.bottom - top), SWP_SHOWWINDOW | SWP_NOACTIVATE);
-    if (!shown) SetFocus(on);  // not on every resize: you may be typing
+    SetWindowPos(on, HWND_TOP, 0, top, rc.right, std::max<int>(0, rc.bottom - top), (on_the_way_ ? 0 : SWP_SHOWWINDOW) | SWP_NOACTIVATE);  // on the way it's part of the picture
+    if (!shown && !on_the_way_) SetFocus(on);  // not on every resize: you may be typing
   }
   if (crew_view_) crew_view_->visible(on && on == crew);
   if (packs_view_) packs_view_->visible(on && on == packs);
 }
 
 void LibraryWindow::go(Page p) {
+  arrive();
+  const Page from = page_;
+  const themes::Move* const way = way_to(p);
+  if (way) {
+    if (const HWND c = child(); c && IsWindowVisible(c)) draw_child(cv_.sheet());
+    on_the_way_ = cv_.hold();
+  }
   close_save();
   stop_clip_mode();
   go_full(false);
@@ -457,6 +477,7 @@ void LibraryWindow::go(Page p) {
   picture_rest();
   ask_who_played(false);
   InvalidateRect(hwnd_, nullptr, FALSE);
+  if (on_the_way_) set_out(*way, from);
 }
 
 void LibraryWindow::scroll(float dy) {
@@ -991,8 +1012,9 @@ void LibraryWindow::paint() {
     cv_.stroke(r, kCyan, 0.5f, 20);
     cv_.text(toast_, r, 14, kText, 1, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_CENTER);
   }
+  if (on_the_way_ && child()) draw_child(cv_.sheet());
   cv_.end();
-  if (page_ == Page::Match) {
+  if (page_ == Page::Match && !on_the_way_) {
     place_player();
     place_cams();
   }
@@ -1167,6 +1189,7 @@ void LibraryWindow::paint_game() {
   cv_.hit(back, H_BACK);
   y += 40;
   D2D1_RECT_F ban{kPad, y, W - kPad, y + 190};
+  banner_ = ban;
   cv_.fill(ban, kPanel, 1, 18);
   if (!cv_.picture(thumb_of(entries_[g->idx.front()].folder, entries_[g->idx.front()].s), ban, 18, 0.55f))
     cv_.hgrad(ban, 0x1C1836, 0x2A1F4F, 1, 18);

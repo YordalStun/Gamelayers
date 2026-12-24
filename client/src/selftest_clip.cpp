@@ -97,7 +97,7 @@ bool write_source(const fs::path& file, bool wide, const std::vector<float>& ton
 struct Seen { int number = -1, left = 0, right = 0, u = 0, v = 0; };  // what a picture of the clip shows
 
 // Every picture of a finished clip. Empty: this build can't read that kind.
-std::vector<Seen> look(const fs::path& file) {
+std::vector<Seen> look_at(const fs::path& file) {
   std::vector<Seen> out;
   AVFormatContext* in = nullptr;
   if (avformat_open_input(&in, narrow(file.wstring()).c_str(), nullptr, nullptr) < 0) return out;
@@ -316,7 +316,7 @@ void check_clips(const fs::path& where, bool windows, const std::function<void(b
   check(mi && res.frames == kWant && std::llabs(mi->duration_ms - 3700) < 60 && mi->width == 320 && mi->height == 180 && mi->audio_streams == 1,
         std::format("a clip with two cuts is made, to the frame ({} of {} pictures, {} ms, {})", res.frames, kWant, mi ? mi->duration_ms : 0, res.encoder), true);
 
-  if (const auto seen = look(job.dst); !seen.empty()) {
+  if (const auto seen = look_at(job.dst); !seen.empty()) {
     int off = 0, wrong = 0;
     std::string first;
     for (int n = 0; n < (int)seen.size() && n < kWant; ++n) {

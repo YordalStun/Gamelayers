@@ -5,6 +5,11 @@ Plain words, one line each, the biggest first.
 
 ## Next
 
+- Going to another page is a walk through the forest now: past a mossy trunk to Settings, through the leaves into a game, past the trees to the campfire of your crew. Every theme brings its own ways.
+- In Forest the whole window is in the theme's colours now, the bar at the top too.
+
+## Build 210
+
 - Themes: Forest and Deep Sea, with moving backgrounds on every page. Pick one right after the first setup, or any time in Settings, Look.
 - Changing theme goes through the light: beams grow out of the old picture and the new one comes in through them.
 - "Low performance" keeps the look you know: nothing moves, all power for your game. Themes always stand still while you play.

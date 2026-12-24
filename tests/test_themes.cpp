@@ -32,6 +32,31 @@ TEST("themes: the list from GitHub is read, and nothing strange gets in") {
   CHECK(!themes::read_index(R"({"schema":2,"themes":[]})"));
 }
 
+TEST("themes: the ways between pages are the theme's own, and a bad one only costs itself") {
+  auto way = [](const std::string& more, const std::string& from = "library", const std::string& to = "game", const std::string& name = "library-game.mp4") {
+    return R"({"from":")" + from + R"(","to":")" + to + R"(","name":")" + name + R"(","size":7,"sha256":")" + kSum + "\"" + more + "}";
+  };
+  auto moves = [&](const std::string& list) { return themes::read_index(index_of(theme("ok", "\"moves\":[" + list + "],"))); };
+  const auto x = moves(way(R"(,"grows":true,"leaving":[[1,0.5,0.5,0,0],[1.9,0.5,0.4,0,-0.2]],"covered":[1,0,1])") + "," + way("", "game", "library", "game-library.mp4"));
+  CHECK_EQ(x->themes[0].moves.size(), (size_t)2);
+  const auto* m = x->themes[0].move("library", "game");
+  CHECK(m && m->grows && m->coming.empty());
+  CHECK_EQ(x->themes[0].size(), (int64_t)24);
+  CHECK(!x->themes[0].move("library", "crew"));  // none for that: it fades
+  const auto half = themes::pose_at(m->leaving, 0.5f);
+  CHECK(std::fabs(half.scale - 1.45f) < 1e-5 && std::fabs(half.dy + 0.1f) < 1e-5);
+  CHECK_EQ(themes::pose_at(m->leaving, 7).scale, 1.9f);
+  CHECK_EQ(themes::pose_at(m->coming, 0.3f).scale, 1.f);
+  CHECK(std::fabs(themes::value_at(m->covered, 0.25f, 9) - 0.5f) < 1e-5);
+  CHECK_EQ(themes::value_at({}, 0.25f, 9), 9.f);
+  for (const std::string& bad : {way("", "library", "library"), way("", "library", "attic"), way("", "library", "game", "../x.mp4"), way(R"(,"leaving":[[1,2]])"), way(R"(,"leaving":[["a",0,0,0,0]])"),
+                                 way(R"(,"coming":[[0,0,0,0,0]])"), way(R"(,"covered":[2])"), std::string("5")}) {
+    const auto y = moves(bad);
+    CHECK_EQ(y->themes.size(), (size_t)1);  // the theme is still there
+    CHECK(y->themes[0].moves.empty());
+  }
+}
+
 TEST("themes: colours go from one to the other") {
   themes::Colours a, b;
   a.night = 0x000000, b.night = 0xFF8040;
@@ -102,6 +127,8 @@ TEST("themes: the ones in this folder are whole") {
     CHECK_EQ(x->themes[0].id, std::string("forest"));  // the one that's picked from the start
     for (auto& t : x->themes)
       for (auto& f : t.files) CHECK_EQ((int64_t)fs::file_size(root / t.id / f.name, ec), f.size);
+    for (auto& t : x->themes)
+      for (auto& m : t.moves) CHECK_EQ((int64_t)fs::file_size(root / t.id / m.file.name, ec), m.file.size);
     return;
   }
 }

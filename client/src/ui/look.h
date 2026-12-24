@@ -29,9 +29,11 @@ struct Wear {
   std::string id = "low";
   std::filesystem::path folder;   // the theme's pictures
   themes::Colours c;
+  std::vector<themes::Move> moves;  // the ways between its pages that are here
 };
 void wear(const Wear& w, bool with_light);
 const Wear& worn();
+void worn_moves(std::vector<themes::Move> m);  // more of them are here now
 void picking_look(bool on);       // the picker is open: also the app's own look has something to show then
 // Call it when the backdrop has something new. True: the colours changed too, so everything has to be drawn again.
 bool look_moves();

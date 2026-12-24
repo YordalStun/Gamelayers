@@ -33,6 +33,45 @@ int64_t number(const json& j, const char* name) {
   return i != j.end() && i->is_number_integer() ? i->get<int64_t>() : 0;
 }
 
+std::optional<File> file(const json& x) {
+  File one{text(x, "name", 60), text(x, "sha256", 64), number(x, "size")};
+  if (!plain_name(one.name, true) || one.sha256.size() != 64 || one.size <= 0 || one.size > (100ll << 20)) return std::nullopt;
+  return one;
+}
+
+bool numbers(const json& a, size_t want, float least, float most, std::vector<float>* out) {
+  if (!a.is_array() || (want && a.size() != want) || a.size() > 1000) return false;
+  for (auto& v : a) {
+    if (!v.is_number()) return false;
+    const float f = v.get<float>();
+    if (!std::isfinite(f) || f < least || f > most) return false;
+    out->push_back(f);
+  }
+  return true;
+}
+
+std::optional<Move> read_move(const json& j) {
+  if (!j.is_object()) return std::nullopt;
+  Move m;
+  m.from = text(j, "from", 20), m.to = text(j, "to", 20);
+  auto place = [](const std::string& s) { return std::find(kPlaces.begin(), kPlaces.end(), s) != kPlaces.end(); };
+  auto f = file(j);
+  if (!f || !place(m.from) || !place(m.to) || m.from == m.to) return std::nullopt;
+  m.file = std::move(*f);
+  if (const auto g = j.find("grows"); g != j.end()) m.grows = g->is_boolean() && g->get<bool>();
+  for (auto [name, to] : {std::pair{"leaving", &m.leaving}, {"coming", &m.coming}})
+    if (const auto a = j.find(name); a != j.end()) {
+      if (!a->is_array() || a->size() > 1000) return std::nullopt;
+      for (auto& p : *a) {
+        std::vector<float> v;
+        if (!numbers(p, 5, -20, 20, &v) || v[0] < 0.01f) return std::nullopt;
+        to->push_back({v[0], v[1], v[2], v[3], v[4]});
+      }
+    }
+  if (const auto a = j.find("covered"); a != j.end() && !numbers(*a, 0, 0, 1, &m.covered)) return std::nullopt;
+  return m;
+}
+
 std::optional<Theme> read(const json& j) {
   if (!j.is_object()) return std::nullopt;
   Theme t;
@@ -49,10 +88,13 @@ std::optional<Theme> read(const json& j) {
   const auto f = j.find("files");
   if (f == j.end() || !f->is_array()) return std::nullopt;
   for (auto& x : *f) {
-    File one{text(x, "name", 60), text(x, "sha256", 64), number(x, "size")};
-    if (!plain_name(one.name, true) || one.sha256.size() != 64 || one.size <= 0 || one.size > (100ll << 20)) return std::nullopt;
-    t.files.push_back(std::move(one));
+    auto one = file(x);
+    if (!one) return std::nullopt;
+    t.files.push_back(std::move(*one));
   }
+  if (const auto m = j.find("moves"); m != j.end() && m->is_array())
+    for (auto& x : *m)
+      if (auto one = read_move(x); one && !t.move(one->from, one->to)) t.moves.push_back(std::move(*one));  // one it can't read: that change just fades
   if (!t.file("library.jpg")) return std::nullopt;  // there has to be something to show
   return t;
 }
@@ -67,6 +109,22 @@ std::optional<Index> read_index(std::string_view text) {
   for (auto& t : j["themes"])
     if (auto one = read(t); one && std::none_of(x.themes.begin(), x.themes.end(), [&](auto& o) { return o.id == one->id; })) x.themes.push_back(std::move(*one));
   return x;
+}
+
+Pose pose_at(const std::vector<Pose>& p, float t) {
+  if (p.empty()) return {};
+  const float at = std::clamp(t, 0.f, 1.f) * (float)(p.size() - 1);
+  const size_t i = std::min((size_t)at, p.size() - 1), n = std::min(i + 1, p.size() - 1);
+  const float k = at - (float)i;
+  auto m = [&](float a, float b) { return a + (b - a) * k; };
+  return {m(p[i].scale, p[n].scale), m(p[i].x, p[n].x), m(p[i].y, p[n].y), m(p[i].dx, p[n].dx), m(p[i].dy, p[n].dy)};
+}
+
+float value_at(const std::vector<float>& v, float t, float without) {
+  if (v.empty()) return without;
+  const float at = std::clamp(t, 0.f, 1.f) * (float)(v.size() - 1);
+  const size_t i = std::min((size_t)at, v.size() - 1), n = std::min(i + 1, v.size() - 1);
+  return v[i] + (v[n] - v[i]) * (at - (float)i);
 }
 
 Colours mix(const Colours& a, const Colours& b, float t) {

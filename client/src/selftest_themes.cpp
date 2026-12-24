@@ -39,10 +39,10 @@ void check_themes(const fs::path& where, const std::function<void(bool, const st
   back.shape(1200, 800);
   themes::Colours blue;
   blue.night = 0x031020, blue.accent = 0x40E0FF;
-  ui::wear({"a", where / L"a", {}}, false);
+  ui::wear({"a", where / L"a", {}, {}}, false);
   const bool first = wait(5000, [&] { ui::look_moves(); const auto v = back.view(); return v.sharp && v.through >= 1 && v.sharp->px[2] < 60; });
   check(first && ui::palette().glass, "themes: the picture comes behind the pages", true);
-  ui::wear({"b", where / L"b", blue}, true);
+  ui::wear({"b", where / L"b", blue, {}}, true);
   int steps = 0;
   unsigned long long last = 0;
   const int64_t t0 = steady_ms();
@@ -70,7 +70,7 @@ void check_themes(const fs::path& where, const std::function<void(bool, const st
     const auto t = store.item(id);
     check(whole, std::format("themes: {} downloads{}", t->name, t->error.empty() ? "" : ": " + t->error), false);
     if (whole && fs::exists(t->folder / L"library.mp4", ec)) {
-      ui::wear({id, t->folder, t->colours}, false);
+      ui::wear({id, t->folder, t->colours, t->moves}, false);
       back.move(true);
       unsigned long long from = 0;
       wait(8000, [&] { ui::look_moves(); const auto v = back.view(); if (v.sharp && v.through >= 1 && !from) from = v.id; return from && v.id > from + 15; });

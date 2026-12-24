@@ -293,7 +293,8 @@ For a LAN party: the owner switches it on for a day under Crew > Admin > LAN Mod
 - [ ] Each theme sets the page backgrounds (done), the page transitions, the splash and the in-game badge.
 - [x] **The new clip screens get a Forest and a Deep Sea version too** (user, 24 Dec 2026): the clip editor, the sound mixer, the crew timeline, full screen and the Save clip window. Build them so colours, panels and pictures come from the theme. Drafts of the themed looks first.
 - [x] The same goes for screens made after the theme drafts: the crew panel, multicam and the LAN Mode page.
-- [ ] Forest transitions between all main pages, each one different. Drafts and list: `docs/mockups/forest/SCREENS.md`.
+- [ ] **Every theme brings its own ways between the pages** (user, 24 Dec 2026): they're files in the theme's folder, so they can be changed or added without an app update. The app plays them (`docs/THEMES.md`); Deep Sea still needs its ten.
+- [x] Forest transitions between all main pages, each one different. Drafts and list: `docs/mockups/forest/SCREENS.md`.
 - [ ] Settings pages all stay at the same spot in the forest: no camera move between them.
 - [ ] Forest splash. The current splash stays for low performance mode and any theme without its own.
 - [ ] Forest in-game badge: same size, place and timing as the current one, with a vine, moss and ferns growing around it.

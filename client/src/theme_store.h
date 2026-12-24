@@ -32,6 +32,7 @@ class ThemeStore {
     bool busy = false;        // being downloaded
     bool needs_app = false;   // this app is too old for it
     int percent = 0;
+    int pages = 0;            // how many of its pictures and backgrounds are here
     std::string error;
   };
   std::vector<Item> list() const;     // in the order they're shown

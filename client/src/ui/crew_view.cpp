@@ -157,6 +157,13 @@ LRESULT CrewView::handle(UINT m, WPARAM wp, LPARAM lp) {
       cv_.resize(LOWORD(lp), HIWORD(lp));
       redraw();
       return 0;
+    case WM_DRAW_ON: {
+      auto& on = *reinterpret_cast<Canvas*>(lp);
+      std::swap(cv_, on);
+      paint();
+      std::swap(cv_, on);
+      return 0;
+    }
     case WM_PAINT: {
       if (cv_.painted_picture()) return 0;
       PAINTSTRUCT ps;

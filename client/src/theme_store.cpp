@@ -30,6 +30,12 @@ HttpResult fetch(const std::string& ref, const std::string& file, int timeout_ms
   return http(r);
 }
 
+std::vector<themes::File> all_files(const themes::Theme& t) {  // what you see first comes first, the moves between pages last
+  auto l = t.files;
+  for (auto& m : t.moves) l.push_back(m.file);
+  return l;
+}
+
 std::string trouble(int status) {
   if (status == 0) return "GitHub can't be reached. This PC may be offline.";
   return std::format("GitHub answered with an error ({}). Try again in a few minutes.", status);
@@ -42,7 +48,7 @@ ThemeStore::ThemeStore(fs::path folder) : dir_(std::move(folder)) {
   from_ = trim(read_file(dir_ / L"from.txt").value_or(kRefs[0]));
   // What's here from the last time. A file with the right size was checked when it came.
   for (auto& t : index_.themes)
-    for (auto& f : t.files) {
+    for (auto& f : all_files(t)) {
       std::error_code ec;
       if (fs::file_size(dir_ / widen(t.id) / widen(f.name), ec) == (uintmax_t)f.size && !ec && read_file(dir_ / widen(t.id) / widen(f.name + ".is")).value_or("") == f.sha256)
         here_.insert(t.id + "/" + f.name + "/" + f.sha256);
@@ -183,7 +189,7 @@ void ThemeStore::get_now(const std::string& id) {
   bool ok = t.has_value();
   int64_t done = 0;
   if (t)
-    for (auto& f : t->files) {  // in the list's order: the page you see first comes first
+    for (auto& f : all_files(*t)) {  // in the list's order: the page you see first comes first
       if (!(ok = get_file(*t, f, &why))) break;
       done += f.size;
       {
@@ -206,7 +212,10 @@ ThemeStore::Item ThemeStore::describe(const themes::Theme& t) const {
   static_cast<themes::Theme&>(i) = t;
   i.folder = dir_ / widen(t.id);
   auto has = [&](const themes::File& f) { return here_.contains(t.id + "/" + f.name + "/" + f.sha256); };
-  i.whole = std::all_of(t.files.begin(), t.files.end(), has);
+  const auto files = all_files(t);
+  i.pages = (int)std::count_if(t.files.begin(), t.files.end(), has);
+  i.whole = std::all_of(files.begin(), files.end(), has);
+  std::erase_if(i.moves, [&](auto& m) { return !has(m.file); });  // only the ones that are here
   const auto* f = t.file("library.jpg");
   i.shows = f && has(*f);
   i.busy = busy_.contains(t.id);

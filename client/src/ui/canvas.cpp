@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cmath>
 #include <format>
+#include <utility>
 #include "ui/backdrop.h"
 
 namespace gl::ui {
@@ -13,10 +14,21 @@ using Microsoft::WRL::ComPtr;
 
 bool Canvas::begin(HWND hwnd) {
   hwnd_ = hwnd;
+  if (lent_) {
+    rt_ = lent_;
+    w_ = lent_at_.right - lent_at_.left, h_ = lent_at_.bottom - lent_at_.top;
+    layered_ = palette().glass;
+    glass_.Reset();
+    rt_.As(&glass_);
+    hits_.clear();
+    rt_->SetTransform(D2D1::Matrix3x2F::Translation(lent_at_.left, lent_at_.top));
+    rt_->PushAxisAlignedClip({0, 0, w_, h_}, D2D1_ANTIALIAS_MODE_ALIASED);
+    return true;
+  }
   RECT rc;
   GetClientRect(hwnd, &rc);
   if (rc.right <= 0 || rc.bottom <= 0) return false;
-  if (win_ && at_once_ != palette().glass) win_.Reset();
+  if (win_ && at_once_ != palette().glass) win_.Reset(), let_go();
   if (!win_) {
     // A moving picture is handed over at once: waiting for the screen each time, for every page in the window, would hold up the mouse.
     at_once_ = palette().glass;
@@ -71,8 +83,17 @@ bool Canvas::begin(HWND hwnd) {
 void Canvas::end() {
   if (!rt_) return;
   if (clipped_) pop_clip();
+  if (lent_) {
+    rt_->PopAxisAlignedClip();
+    rt_->SetTransform(D2D1::Matrix3x2F::Identity());
+    lent_.Reset();
+    glass_.Reset();
+    layered_ = false;
+    return;
+  }
   if (rt_->EndDraw() == (HRESULT)D2DERR_RECREATE_TARGET) {
     win_.Reset();
+    let_go();
     sheet_.Reset();
     glass_.Reset();
     layered_ = false;
@@ -101,6 +122,10 @@ bool Canvas::painted_picture() {
 void Canvas::show_picture() {
   if (!layered_ || !win_ || !sheet_) return;
   const auto v = backdrop().view();
+  if (held_ && v.masks && !leaving_) {  // the first picture of the way: it comes out of the one that was there
+    before_ = std::exchange(sharp_, nullptr);
+    before_soft_ = std::exchange(soft_, nullptr);
+  }
   if (v.sharp && v.id != picture_) {
     auto give = [&](const look::Picture& p, ComPtr<ID2D1Bitmap>& to) {
       const D2D1_SIZE_U s{(UINT32)p.w, (UINT32)p.h}, had = to ? to->GetPixelSize() : D2D1_SIZE_U{};
@@ -113,10 +138,20 @@ void Canvas::show_picture() {
     };
     give(*v.sharp, sharp_);
     if (v.soft) give(*v.soft, soft_);
+    if (held_ && v.masks)
+      for (auto [px, to] : {std::pair{&v.masks->leaving, std::addressof(leaving_)}, {&v.masks->coming, std::addressof(coming_)}}) {
+        const D2D1_SIZE_U s{(UINT32)v.masks->w, (UINT32)v.masks->h}, had = *to ? (*to)->GetPixelSize() : D2D1_SIZE_U{};
+        if (!*to || had.width != s.width || had.height != s.height) {
+          to->Reset();
+          win_->CreateBitmap(s, px->data(), s.width, D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED)), to->GetAddressOf());
+        } else {
+          (*to)->CopyFromMemory(nullptr, px->data(), s.width);
+        }
+      }
     picture_ = v.id;
   }
   ComPtr<ID2D1Bitmap> sheet;
-  if (FAILED(sheet_->GetBitmap(&sheet))) return;
+  if (FAILED((held_ && !(v.masks && leaving_) ? held_ : sheet_)->GetBitmap(&sheet))) return;  // until the way begins you see the page you leave
 
   // The picture belongs to the whole window; a page inside it shows its own part.
   const HWND top = GetAncestor(hwnd_, GA_ROOT);
@@ -139,8 +174,9 @@ void Canvas::show_picture() {
     }
     win_->DrawBitmap(b, r, a, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
   };
-  put(sharp_.Get(), 1);
-  put(soft_.Get(), 0.45f * (1 - v.lit));  // calmer behind words
+  const bool going = held_ && v.masks && leaving_ && coming_;
+  put(going ? before_.Get() : sharp_.Get(), 1);
+  put(going ? before_soft_.Get() : soft_.Get(), 0.45f * (1 - v.lit));  // calmer behind words
   auto veil = [&](std::initializer_list<D2D1_GRADIENT_STOP> st, float a) {  // the night colour over it, more towards the bottom
     if (a <= 0) return;
     std::vector<D2D1_GRADIENT_STOP> s(st);
@@ -153,9 +189,14 @@ void Canvas::show_picture() {
   };
   veil({{0.f, {0, 0, 0, 0.50f}}, {0.45f, {0, 0, 0, 0.58f}}, {1.f, {0, 0, 0, 0.88f}}}, 1 - v.lit);
   veil({{0.f, {0, 0, 0, 0.f}}, {0.32f, {0, 0, 0, 0.f}}, {0.64f, {0, 0, 0, 0.62f}}, {1.f, {0, 0, 0, 0.92f}}}, v.lit);
-  win_->DrawBitmap(sheet.Get(), D2D1_RECT_F{0, 0, w_, h_}, 1, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR);
+  if (going) {
+    const auto s = sharp_->GetSize();
+    const float z = std::max(W / s.width, H / s.height), w = s.width * z, h = s.height * z;
+    draw_way(v, window, {ox + (W - w) / 2, oy + (H - h) / 2, ox + (W + w) / 2, oy + (H + h) / 2});
+  } else win_->DrawBitmap(sheet.Get(), D2D1_RECT_F{0, 0, w_, h_}, 1, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR);
   if (win_->EndDraw() == (HRESULT)D2DERR_RECREATE_TARGET) {
     win_.Reset();
+    let_go();
     sheet_.Reset();
     glass_.Reset();
     layered_ = false;
@@ -163,6 +204,92 @@ void Canvas::show_picture() {
     InvalidateRect(hwnd_, nullptr, FALSE);
   }
   backdrop().drawn((double)(steady_us() - began_us_) / 1e6);
+}
+
+bool Canvas::hold() {
+  if (!layered_ || !sheet_ || !win_) return false;
+  let_go();
+  held_ = std::exchange(sheet_, nullptr);
+  glass_.Reset();
+  return true;
+}
+
+void Canvas::let_go() {
+  held_.Reset();
+  before_.Reset();
+  before_soft_.Reset();
+  leaving_.Reset();
+  coming_.Reset();
+  way = {};
+}
+
+static float between(float x, float a, float b) { const float t = std::clamp((x - a) / (b - a), 0.f, 1.f); return t * t * (3 - 2 * t); }
+static D2D1_RECT_F common(D2D1_RECT_F a, D2D1_RECT_F b) { return {std::max(a.left, b.left), std::max(a.top, b.top), std::min(a.right, b.right), std::min(a.bottom, b.bottom)}; }
+static bool some(D2D1_RECT_F r) { return r.right - r.left > 0.5f && r.bottom - r.top > 0.5f; }
+
+void Canvas::draw_way(const Backdrop::View& v, D2D1_RECT_F window, D2D1_RECT_F cover) {
+  static const themes::Move still;
+  const auto& how = way.how ? *way.how : still;
+  const float W = window.right - window.left, H = window.bottom - window.top;
+  win_->DrawBitmap(sharp_.Get(), cover, between(v.at * v.takes, -0.02f, 0.12f), D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+  ComPtr<ID2D1Bitmap> old, now;
+  if (FAILED(held_->GetBitmap(&old)) || FAILED(sheet_->GetBitmap(&now))) return;
+  const bool flies = some(way.small) && some(way.big);
+  const D2D1_RECT_F below{0, way.head, W, H};
+  const auto edges = win_->GetAntialiasMode();
+
+  // A page, where its mask lets it show. What flies on its own leaves an empty place in it.
+  auto page = [&](ID2D1Bitmap* sheet, ID2D1Bitmap* mask, const themes::Pose& p, D2D1_RECT_F hole) {
+    auto to = [&](D2D1_RECT_F r) {
+      const float cx = p.x * W, cy = p.y * H;
+      return D2D1_RECT_F{(r.left - cx) * p.scale + cx + p.dx * W, (r.top - cy) * p.scale + cy + p.dy * H, (r.right - cx) * p.scale + cx + p.dx * W, (r.bottom - cy) * p.scale + cy + p.dy * H};
+    };
+    ComPtr<ID2D1BitmapBrush> b;
+    if (FAILED(win_->CreateBitmapBrush(sheet, D2D1::BitmapBrushProperties(D2D1_EXTEND_MODE_CLAMP, D2D1_EXTEND_MODE_CLAMP, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR), &b))) return;
+    const auto o = to({0, 0, 0, 0});
+    b->SetTransform(D2D1::Matrix3x2F(p.scale, 0, 0, p.scale, o.left, o.top));
+    ComPtr<ID2D1BitmapBrush> where;  // the mask covers the window like the picture does
+    if (FAILED(win_->CreateBitmapBrush(mask, D2D1::BitmapBrushProperties(D2D1_EXTEND_MODE_CLAMP, D2D1_EXTEND_MODE_CLAMP, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR), &where))) return;
+    const auto m = mask->GetSize();
+    where->SetTransform(D2D1::Matrix3x2F((cover.right - cover.left) / m.width, 0, 0, (cover.bottom - cover.top) / m.height, cover.left, cover.top));
+    const D2D1_RECT_F all = common(to(below), below), h = some(hole) ? to(hole) : D2D1_RECT_F{all.right, all.bottom, all.right, all.bottom};
+    const float t = std::clamp(h.top, all.top, all.bottom), u = std::clamp(h.bottom, t, all.bottom);
+    win_->SetAntialiasMode(D2D1_ANTIALIAS_MODE_ALIASED);
+    for (const D2D1_RECT_F r : {D2D1_RECT_F{all.left, all.top, all.right, t}, D2D1_RECT_F{all.left, t, std::min(h.left, all.right), u}, D2D1_RECT_F{std::max(h.right, all.left), t, all.right, u},
+                                D2D1_RECT_F{all.left, u, all.right, all.bottom}}) {
+      if (!some(r)) continue;
+      ComPtr<ID2D1RectangleGeometry> g;
+      if (SUCCEEDED(d2d()->CreateRectangleGeometry(r, &g))) win_->FillGeometry(g.Get(), b.Get(), where.Get());
+    }
+    win_->SetAntialiasMode(edges);
+  };
+  page(old.Get(), leaving_.Get(), themes::pose_at(how.leaving, v.at), !flies ? D2D1_RECT_F{} : way.back ? way.big : way.small);
+  page(now.Get(), coming_.Get(), themes::pose_at(how.coming, v.at), !flies ? D2D1_RECT_F{} : way.back ? way.small : way.big);
+
+  if (flies) {
+    const float k = std::clamp((way.back ? 1 - v.at : v.at) * 1.03f, 0.f, 1.f), e = k * k * k * (k * (6 * k - 15) + 10);
+    auto mix = [&](float a, float b) { return a + (b - a) * e; };
+    const D2D1_RECT_F &s = way.small, &g = way.big, r{mix(s.left, g.left), mix(s.top, g.top), mix(s.right, g.right), mix(s.bottom, g.bottom)};
+    auto one = [&](ID2D1Bitmap* sheet, D2D1_RECT_F from, bool bottom, float a) {  // that part of the page, filling r and never stretched
+      ComPtr<ID2D1BitmapBrush> b;
+      if (a <= 0 || FAILED(win_->CreateBitmapBrush(sheet, D2D1::BitmapBrushProperties(D2D1_EXTEND_MODE_CLAMP, D2D1_EXTEND_MODE_CLAMP, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR), D2D1::BrushProperties(a), &b))) return;
+      const float z = std::max((r.right - r.left) / (from.right - from.left), (r.bottom - r.top) / (from.bottom - from.top));
+      const float y = bottom ? r.bottom - from.bottom * z : r.top - from.top * z;
+      b->SetTransform(D2D1::Matrix3x2F(z, 0, 0, z, r.left - from.left * z, y));
+      win_->FillRoundedRectangle({r, 16, 16}, b.Get());
+    };
+    win_->PushAxisAlignedClip(below, D2D1_ANTIALIAS_MODE_ALIASED);
+    one((way.back ? now : old).Get(), s, true, 1 - between(k, 0.54f, 0.70f));
+    one((way.back ? old : now).Get(), g, false, between(k, 0.42f, 0.60f));
+    win_->PopAxisAlignedClip();
+  }
+
+  // The header: as dark behind as on every page, also where the video has no page.
+  const float open = 1 - themes::value_at(how.covered, v.at, 1);
+  ComPtr<ID2D1SolidColorBrush> dark;
+  if (open > 0.01f && SUCCEEDED(win_->CreateSolidColorBrush(rgb(palette().c.night, 0.5f * open), &dark))) win_->FillRectangle({0, 0, W, way.head}, dark.Get());
+  const D2D1_RECT_F head{0, 0, W, way.head};
+  win_->DrawBitmap(now.Get(), head, 1, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR, head);
 }
 
 void Canvas::begin_on(ID2D1RenderTarget* rt, float w, float h) {

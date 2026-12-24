@@ -7,7 +7,9 @@
 #include <wincodec.h>
 #include <wrl/client.h>
 #include <cmath>
+#include <algorithm>
 #include <format>
+#include <functional>
 #include <optional>
 #include <random>
 #include "gl/log.h"
@@ -324,7 +326,7 @@ static std::optional<ui::Wear> look_for_tests() {
   if (!GetEnvironmentVariableW(L"LOBBYTAPES_LOOK", b, MAX_PATH)) return std::nullopt;
   const fs::path dir = b;
   const auto x = themes::read_index(read_file(dir.parent_path() / L"index.json").value_or(""));
-  if (x) for (auto& t : x->themes) if (widen(t.id) == dir.filename().wstring()) return ui::Wear{t.id, dir, t.colours};
+  if (x) for (auto& t : x->themes) if (widen(t.id) == dir.filename().wstring()) return ui::Wear{t.id, dir, t.colours, t.moves};
   log_warn("no theme in {}", narrow(dir.wstring()));
   return std::nullopt;
 }
@@ -334,7 +336,7 @@ static int shoot_picker(ui::LibraryWindow& lib, const ui::Wear& w, const fs::pat
   const auto x = themes::read_index(read_file(root / L"index.json").value_or(""));
   std::vector<ui::LibraryWindow::ThemeCard> cards;
   auto wear = [&](const std::string& id) {
-    for (auto& t : x->themes) if (t.id == id) return ui::wear({t.id, root / widen(t.id), t.colours}, true);
+    for (auto& t : x->themes) if (t.id == id) return ui::wear({t.id, root / widen(t.id), t.colours, t.moves}, true);
     ui::wear({}, true);
   };
   for (auto& t : x->themes) cards.push_back({t.id, widen(t.name), widen(t.line), root / widen(t.id) / L"library.jpg", t.id != "deep-sea", t.id == "deep-sea", false, 62, {}});
@@ -361,6 +363,39 @@ static int shoot_picker(ui::LibraryWindow& lib, const ui::Wear& w, const fs::pat
   if (taken != "low" || lib.picking()) { log_error("picking a theme with the keyboard didn't work ({})", taken); --n; }
   lib.on_try_theme = nullptr;
   lib.on_take_theme = nullptr;
+  return n;
+}
+
+// The ways between the pages that this theme has, each a third and two thirds through.
+static int shoot_ways(ui::LibraryWindow& lib, const ui::Wear& w, const fs::path& root, HWND settings, const fs::path& out) {
+  int n = 0;
+  std::string match;
+  std::error_code ec;
+  for (auto& e : fs::directory_iterator(root, ec))
+    if (const auto id = narrow(e.path().filename().wstring()); id.ends_with("_lol") && id > match) match = id;
+  lib.always_moves = true;
+  auto wait = [&](int ms, const std::function<bool()>& done = nullptr) {
+    for (const DWORD end = GetTickCount() + ms; GetTickCount() < end && !(done && done());) { pump(10); lib.picture_moved(); }
+  };
+  const std::function<void()> to[] = {[&] { lib.show_home(); }, [&] { lib.show_game("lol"); }, [&] { lib.open_match(match); }, [&] { lib.show_crew(); }, [&] { if (settings) lib.show_settings_page(); }};
+  auto at = [](const std::string& p) { return (size_t)(std::find(themes::kPlaces.begin(), themes::kPlaces.end(), p) - themes::kPlaces.begin()); };
+  for (auto& m : w.moves) {
+    if (!settings && (m.from == "settings" || m.to == "settings")) continue;
+    lib.always_moves = false;
+    to[at(m.from)]();
+    wait(1500);
+    lib.always_moves = true;
+    to[at(m.to)]();
+    int i = 0;
+    for (const float part : {0.33f, 0.66f}) {
+      wait(4000, [&] { return ui::backdrop().view().masks && ui::backdrop().view().at >= part; });
+      if (!lib.on_the_way()) { log_error("the way from {} to {} was over too soon", m.from, m.to); break; }
+      n += shoot(lib.hwnd(), out / widen(std::format("w-{}-{}-{}.png", m.from, m.to, ++i)));
+    }
+    wait(5000, [&] { return !lib.on_the_way(); });
+    if (lib.on_the_way()) log_error("the way from {} to {} doesn't end", m.from, m.to);
+  }
+  lib.always_moves = false;
   return n;
 }
 
@@ -626,6 +661,7 @@ int run_screenshots(HINSTANCE inst, const fs::path& out) {
     lib.show_settings_page();
     pump(300);
     saved += shoot(lib.hwnd(), out / L"3d-settings-in-library.png");
+    if (look) saved += shoot_ways(lib, *look, root, inset.hwnd(), out);
     lib.close_settings_page();
     lib.set_settings_view(nullptr);
   }

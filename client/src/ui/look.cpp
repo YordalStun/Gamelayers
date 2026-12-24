@@ -80,6 +80,7 @@ void wear(const Wear& w, bool with_light) {
   if (!with_light) g_palette.c = w.c;
 }
 const Wear& worn() { return g_worn; }
+void worn_moves(std::vector<themes::Move> m) { g_worn.moves = std::move(m); }
 
 void picking_look(bool on) {
   g_picking = on;

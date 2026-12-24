@@ -8,10 +8,13 @@
 #include <map>
 #include <string>
 #include <vector>
+#include "ui/backdrop.h"
 #include "ui/gfx.h"
 #include "ui/look.h"
 
 namespace gl::ui {
+
+constexpr UINT WM_DRAW_ON = WM_APP + 90;  // to a page in the window: draw yourself on this Canvas (LPARAM), once
 
 // A Direct2D drawing surface for one window, with the bits every custom
 // screen needs: rounded boxes, trimmed text, pictures from disk (cached),
@@ -33,6 +36,23 @@ class Canvas {
   // Start WM_PAINT with "if (cv_.painted_picture()) return 0;": true when only the picture had to be drawn.
   void picture_soon();
   bool painted_picture();
+
+  // Going to another page. hold(): what's on the sheet now is the page you leave, and stays; what's drawn from then on is the
+  // new one. The theme's video says where each of them shows and what passes in front (Backdrop::play). let_go(): it's there.
+  struct Way {
+    const themes::Move* how = nullptr;
+    float head = 0;                       // the header: always on top, never moves
+    bool back = false;                    // the big one flies back to its small place
+    D2D1_RECT_F small{}, big{};           // what you clicked, and what it becomes. Empty: nothing flies
+  };
+  bool hold();
+  void let_go();
+  bool holding() const { return (bool)held_; }
+  Way way;
+  ID2D1BitmapRenderTarget* held() const { return held_.Get(); }
+  ID2D1BitmapRenderTarget* sheet() const { return layered_ ? sheet_.Get() : nullptr; }
+  // The next begin() draws on somebody else's sheet instead, at x, y and w x h large: a page inside a window, as a part of it.
+  void lend(ID2D1RenderTarget* on, float x, float y, float w, float h) { lent_ = on, lent_at_ = {x, y, x + w, y + h}; }
   // Draw on something else that is already being drawn on, w x h large. forget() before it goes away.
   void begin_on(ID2D1RenderTarget* rt, float w, float h);
   void end_on();
@@ -83,6 +103,7 @@ class Canvas {
   IDWriteTextFormat* format(float size, DWRITE_FONT_WEIGHT w, DWRITE_TEXT_ALIGNMENT al, bool wrap);
 
  private:
+  void draw_way(const Backdrop::View& v, D2D1_RECT_F window, D2D1_RECT_F cover);
   ID2D1Bitmap* load(const std::filesystem::path& file);
   ID2D1SolidColorBrush* ink(UINT32 c, float a);  // exactly this colour
   UINT32 of_theme(UINT32 c, Paint what) const { return layered_ ? themed(c, what) : c; }  // the first setup always keeps its own colours
@@ -93,6 +114,10 @@ class Canvas {
   Microsoft::WRL::ComPtr<ID2D1HwndRenderTarget> win_;  // the window's own
   Microsoft::WRL::ComPtr<ID2D1BitmapRenderTarget> sheet_;  // with a theme: the page, without what's behind it
   Microsoft::WRL::ComPtr<ID2D1DeviceContext> glass_;       // the same one, for boxes that cover
+  Microsoft::WRL::ComPtr<ID2D1BitmapRenderTarget> held_;   // the page you leave
+  Microsoft::WRL::ComPtr<ID2D1Bitmap> before_, before_soft_, leaving_, coming_;  // the picture as it was, and the masks
+  Microsoft::WRL::ComPtr<ID2D1RenderTarget> lent_;
+  D2D1_RECT_F lent_at_{};
   Microsoft::WRL::ComPtr<ID2D1Bitmap> sharp_, soft_;       // the theme's picture on this window's device
   unsigned long long picture_ = 0;
   int64_t began_us_ = 0;     // drawing

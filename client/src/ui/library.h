@@ -78,10 +78,13 @@ class LibraryWindow {
   void pick_look(bool first, bool slow, const std::string& now);
   bool picking() const { return page_ == Page::Look; }
   bool at_home() const { return page_ == Page::Home; }
+  void show_home() { go(Page::Home); }
+  bool on_the_way() const { return on_the_way_; }  // between two pages, in the theme's own way
   std::function<void(const std::string& id)> on_try_theme;   // it's clicked: show it
   std::function<void(const std::string& id)> on_take_theme;  // "Start with Forest", "Done"
   void picture_moved();                  // the theme's picture is another one now
   std::function<void()> on_settings_picture;
+  bool always_moves = false;             // for the test pictures: also when the window isn't in use
   void set_in_game(bool on) { if (in_game_ != on) in_game_ = on, picture_rest(); }
   // What's known about the crew, and the page that shows it.
   void set_crew(CrewHub* hub, CrewView* view);
@@ -172,6 +175,13 @@ class LibraryWindow {
   void take_look();
   void try_look(const std::string& id);
   void picture_rest();                   // moves or stands still, and which place it shows
+  // The theme's way from one page to another (gl/themes.h, Move).
+  const themes::Move* way_to(Page p) const;
+  static int place_of(Page p);           // into themes::kPlaces, -1: none
+  void set_out(const themes::Move& m, Page from);  // both pages are there: go
+  void arrive();                         // also in the middle of it: the new page, at once
+  void draw_child(ID2D1BitmapRenderTarget* on);
+  HWND child() const;                    // the page that has a window of its own
   void watch(const CrewVideo& v);
   void share_clip(int clip);
   std::wstring share_state(const nlohmann::json& clip) const;  // "Shared", "Sending…" or nothing
@@ -332,6 +342,10 @@ class LibraryWindow {
   std::vector<ThemeCard> themes_;
   struct { bool first = false, slow = false; std::string id; Page back = Page::Home; } look_;
   bool active_ = false, in_game_ = false;
+  bool on_the_way_ = false;
+  ULONGLONG left_at_ = 0;
+  Canvas child_copy_;
+  D2D1_RECT_F banner_{};                 // the top of a game's page
   PacksView* packs_view_ = nullptr;
   struct { std::string id; std::wstring name, tells; } offer_;
   void paint_offer();

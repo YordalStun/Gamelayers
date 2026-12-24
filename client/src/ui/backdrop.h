@@ -9,6 +9,7 @@
 #include <optional>
 #include <string>
 #include <thread>
+#include <vector>
 #include "gl/look_change.h"
 
 namespace gl {
@@ -35,7 +36,20 @@ class Backdrop {
   void set_calm(bool on);             // animations off: no beams, no movement
   void lit(bool on);                  // the picture itself is what it's about (picking a theme): less in front of it
 
+  // On the way from one page to another: the theme's own video of it (gl/themes.h, Move). False when it can't be played now.
+  // playing() is false again when it's over, was cut short, or didn't work: then the place it went to is there.
+  bool play(const std::filesystem::path& file, int place);
+  void cut_short();
+  bool playing() const { return playing_; }
+  bool calm() const { std::lock_guard lk(mu_); return calm_; }
+
+  struct Masks {                      // 0..255: where the page you leave shows, and where the new one does
+    int w = 0, h = 0;
+    std::vector<uint8_t> leaving, coming;
+  };
   struct View {
+    std::shared_ptr<const Masks> masks;  // only on the way to another page
+    float at = 1, takes = 0;             // 0..1 of that way, and how many seconds it is
     std::shared_ptr<const look::Picture> sharp, soft;  // soft: the same, tiny and blurred
     uint64_t id = 0;                  // another one for every new picture
     bool cut = false;                 // already in the window's shape
@@ -63,6 +77,7 @@ class Backdrop {
   bool advance(Scene* s, double dt);  // true: a new picture
   std::shared_ptr<look::Picture> fit(const look::Picture& p, bool cut);
   void publish(std::shared_ptr<const look::Picture> p, bool cut, float through);
+  bool on_the_way(double now);         // true: the next picture of the way, or still waiting for it
 
   HWND hwnd_ = nullptr;
   UINT msg_ = 0;
@@ -74,14 +89,20 @@ class Backdrop {
   std::filesystem::path want_folder_;
   UINT32 want_flat_ = 0x0D0B1C;
   int want_place_ = 0, w_ = 1280, h_ = 760;
+  std::filesystem::path want_film_;   // the way to want_place_
+  bool cut_ = false;
   bool light_ = false, bright_ = false, again_ = false, move_ = false, calm_ = false, want_lit_ = false;
   View view_;
-  std::atomic<bool> changing_{false};
+  std::atomic<bool> changing_{false}, playing_{false};
   mutable std::atomic<bool> told_{false};
   // Only on the thread
   Scene scene_;
   std::shared_ptr<const look::Picture> from_;  // what the change starts at
   bool from_cut_ = false, by_light_ = false, any_ = false;
+  std::shared_ptr<FilmClip> film_;    // the way to another page
+  double film_began_ = -1, film_asked_ = 0;
+  int64_t film_at_ = -1;
+  Scene next_;                        // where it ends
   double began_ = -1, takes_ = 0;
   double spent_ = 0, rest_ = 0;       // drawing since the last picture, and the time between two pictures
   float lit_ = 0;

@@ -948,10 +948,10 @@ void App::wear_theme(const std::string& id, bool with_light) {
       if (ui::worn().id != "low") ui::wear({}, with_light);
       return;
     }
-    w = {id, t->folder, t->colours};
+    w = {id, t->folder, t->colours, t->moves};
     if (!t->whole) themes_->get(id);
   }
-  worn_files_ = id == "low" ? 0 : themes_->item(id)->percent;
+  worn_files_ = id == "low" ? 0 : themes_->item(id)->pages;
   ui::wear(w, with_light);
 }
 
@@ -962,8 +962,9 @@ void App::themes_changed() {
     if (!t.shows && !t.needs_app) continue;  // without its picture there's nothing to pick
     cards.push_back({t.id, widen(t.name), widen(t.line), t.folder / L"library.jpg", t.whole, t.busy, t.needs_app, t.percent, widen(t.error)});
     if (t.id == cfg_.theme && cfg_.theme_picked) text = widen(t.name) + L": " + widen(t.line) + L"." + (t.busy ? std::format(L" Getting it: {}%", t.percent) : L"");
-    if (ui::worn().id == t.id && t.percent != worn_files_) {  // more of it is here: the pictures start to move
-      worn_files_ = t.percent;
+    if (ui::worn().id == t.id) ui::worn_moves(t.moves);
+    if (ui::worn().id == t.id && t.pages != worn_files_) {  // more of it is here: the pictures start to move
+      worn_files_ = t.pages;
       ui::backdrop().refresh();
     }
   }
