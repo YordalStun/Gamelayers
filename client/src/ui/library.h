@@ -212,6 +212,7 @@ class LibraryWindow {
   ULONGLONG played_at_ = 0;
   bool multicam_ = false, grid_ = false, demo_here_ = false;
   std::vector<Cam> cams_;
+  mutable std::map<std::string, ULONGLONG> seen_here_;  // when a friend's video was last seen on this PC
   std::vector<MateKill> kills_;     // what's drawn now, for the clicks
   int hover_kill_ = -1;             // the friend's kill on the timeline under the mouse
   std::vector<std::string> shown_;  // multicam: whose tile is where, for the clicks

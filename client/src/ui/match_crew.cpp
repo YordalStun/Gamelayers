@@ -44,7 +44,12 @@ int64_t LibraryWindow::offset_of(const std::string& owner, const std::string& se
 bool LibraryWindow::here(int video) const {
   if (video < 0 || video >= (int)crew().videos.size()) return false;
   if (demo_here_) return true;
+  // Asked many times a second while everyone's view is playing: don't ask the disk each time.
+  const ULONGLONG now = GetTickCount64();
+  auto& seen = seen_here_[crew().videos[(size_t)video].id];
+  if (seen && now - seen < 3000) return true;
   for (int i : parts_of(video)) if (!crew_cached(crew().videos[(size_t)i])) return false;
+  seen = now;
   return true;
 }
 

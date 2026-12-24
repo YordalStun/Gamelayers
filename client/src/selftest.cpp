@@ -323,12 +323,13 @@ bool write_tone_mkv(const fs::path& mkv, const std::vector<float>& freqs, int te
 
 }  // namespace
 
-// Multicam: two players at once, one a second behind, catch up and stay together; and they trade places.
+// Multicam: two players at once, one a bit behind, catch up and stay together; and they trade places.
+// Without sound, so a PC without a sound card can do it too.
 void check_multicam(const fs::path& where, Report& rep) {
   std::string err;
   std::error_code ec;
   fs::create_directories(where, ec);
-  if (!write_tone_mkv(where / L"a.mkv", {440}, 1500) || !remux_to_mp4(where / L"a.mkv", where / L"a.mp4", &err) || !fs::copy_file(where / L"a.mp4", where / L"b.mp4", fs::copy_options::overwrite_existing, ec))
+  if (!write_tone_mkv(where / L"a.mkv", {}, 1500) || !remux_to_mp4(where / L"a.mkv", where / L"a.mp4", &err) || !fs::copy_file(where / L"a.mp4", where / L"b.mp4", fs::copy_options::overwrite_existing, ec))
     return rep.check(false, "multicam test videos" + (err.empty() ? "" : ": " + err), false);
   const HWND top = CreateWindowExW(0, L"STATIC", L"", WS_OVERLAPPEDWINDOW, 0, 0, 640, 240, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
   {
@@ -346,7 +347,6 @@ void check_multicam(const fs::path& where, Report& rep) {
     small.place({320, 0, 640, 180});
     if (opened) { big.play(); small.play(); }
     run(2500, [&] { big.tick(); small.tick(); });
-    // A PC without a sound card can't play a file with sound: nothing to see there.
     if (!opened || !big.playing() || big.position_ms() < 300) {
       rep.check(false, std::format("multicam: two videos play at once (opened {}, at {} and {} ms)", opened, big.position_ms(), small.position_ms()), false);
     } else {
