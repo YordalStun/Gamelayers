@@ -65,7 +65,7 @@ void PackAdapter::stop() {
   json st;
   {
     std::lock_guard lk(mu_);
-    st = engine_->stats();
+    st = stats_now();
   }
   if (on_stats_ && heard_ && !st.empty() && st != told_) on_stats_(st);
   told_ = st;
@@ -89,6 +89,13 @@ bool PackAdapter::match_over() const {
   return was_playing_ && left_ms_ && steady_ms() - left_ms_ > 5'000;
 }
 
+// One match in one recording: then it was won or lost as a whole.
+json PackAdapter::stats_now() const {
+  json st = engine_->stats();
+  if (pack_.split && st.contains("won")) st["result"] = st["won"] == 0 ? "Lose" : "Win";
+  return st;
+}
+
 bool PackAdapter::nap(int ms) const {
   for (; ms > 0 && !stop_; ms -= 50) Sleep((DWORD)std::min(ms, 50));
   return !stop_;
@@ -110,7 +117,7 @@ void PackAdapter::feed(const Feed& f, int64_t late_ms) {
       else if (was_playing_ && !left_ms_) left_ms_ = steady_ms();
     }
     if (on_stats_ && heard_) {
-      st = engine_->stats();
+      st = stats_now();
       if ((tell = !st.empty() && st != told_)) told_ = st;
     }
   }

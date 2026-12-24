@@ -194,7 +194,7 @@ std::vector<CrewPlayed> read_played(const json& body) {
     p.score = jobj(x, "score");
     for (auto& m : jlist(x, "moments")) {
       if (!m.is_object()) continue;
-      p.moments.push_back({jint(m, "t"), jstr(m, "label"), jstr(m, "weight"), jstr(m, "source")});
+      p.moments.push_back({jint(m, "t"), jstr(m, "label"), jstr(m, "weight"), jstr(m, "source"), jstr(m, "kind")});
       if (p.moments.size() >= 1000) break;
     }
     out.push_back(std::move(p));

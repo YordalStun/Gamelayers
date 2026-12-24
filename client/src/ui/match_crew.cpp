@@ -130,7 +130,7 @@ std::vector<LibraryWindow::MateKill> LibraryWindow::mate_kills(const std::vector
     if (ms[(size_t)i].played < 0) continue;
     for (auto& m : played_[(size_t)ms[(size_t)i].played].moments) {
       const int64_t t = m.t + ms[(size_t)i].offset_ms;
-      if (is_kill(m.label) && m.label != "MVP" && !(m.label == "Ace" && m.weight != "high") && t >= 0 && t <= e->s.duration_ms()) out.push_back({i, t, w(m.label)});
+      if (is_kill(m.label, m.kind) && m.label != "MVP" && !(m.label == "Ace" && m.weight != "high") && t >= 0 && t <= e->s.duration_ms()) out.push_back({i, t, w(m.label)});
     }
   }
   std::stable_sort(out.begin(), out.end(), [](auto& a, auto& b) { return a.t < b.t; });

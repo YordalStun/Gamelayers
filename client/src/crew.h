@@ -52,7 +52,7 @@ struct CrewPlayed {
   int64_t start_ms = 0, duration_ms = 0;
   std::optional<int64_t> zero_ms;  // where the game's clock is at zero on their recording
   nlohmann::json score;            // like Session.extra.stats
-  struct Moment { int64_t t = 0; std::string label, weight, source; };
+  struct Moment { int64_t t = 0; std::string label, weight, source, kind; };  // kind: from a game pack, "kill", "goal"
   std::vector<Moment> moments;
 };
 std::vector<CrewPlayed> read_played(const nlohmann::json& body);

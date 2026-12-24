@@ -37,7 +37,8 @@ fs::path thumb_of(const std::wstring& folder, const Session& s) {
   return t.empty() ? fs::path() : fs::path(folder) / widen(t);
 }
 
-bool is_kill(const std::string& l) {
+bool is_kill(const std::string& l, const std::string& kind) {
+  if (!kind.empty()) return kind == "kill" || kind == "goal";
   return l.find("kill") != std::string::npos || l == "Kill" || l == "Pentakill" || l == "First blood" || l == "Ace" || l == "Headshot" || l == "3K" || l == "4K" ||
          l == "MVP";
 }
@@ -109,6 +110,16 @@ std::wstring gb(uint64_t b) { return w(format_bytes(b)); }
 UINT32 marker_color(const Marker& m) {
   if (m.source == MarkerSource::Manual) return kPink;
   const std::string& l = m.label;
+  // A game pack says what kind it is.
+  if (const std::string kind = m.detail.is_object() ? js(m.detail, "kind") : ""; !kind.empty()) {
+    const bool good = m.weight == "high";
+    if (is_kill(l, kind)) return kCyan;
+    if (kind == "death" || kind == "loss" || (kind == "end" && !good)) return kRed;
+    if (kind == "win" || kind == "end") return kGreen;
+    if (kind == "assist") return kBlue;
+    if (kind == "start" || kind == "area" || kind == "round" || kind == "pit" || kind == "flag" || kind == "death_other" || kind == "goal_other") return kMuted;
+    return kGold;
+  }
   if (l == "Death" || l == "Defeat") return kRed;
   if (l == "Victory") return kGreen;
   if (l == "Assist") return kBlue;
@@ -1541,7 +1552,18 @@ void LibraryWindow::paint_match() {
   };
   // Draw content first to measure, then the card behind it would need two passes: use a fixed height.
   const bool has_stats = !champ.empty();
-  const float card_h = has_stats ? 300 : 170;
+  // What a game pack counted, in its own words.
+  std::vector<std::pair<std::wstring, std::wstring>> counted;
+  if (!has_stats && e->s.extra.contains("pack") && st.is_object())
+    for (auto& [k, v] : st.items()) {
+      if (k == "result" || k == "won" || counted.size() == 7 || !(v.is_number() || v.is_string())) continue;
+      std::string name = k;
+      std::replace(name.begin(), name.end(), '_', ' ');
+      if (name.ends_with(" kmh")) name.replace(name.size() - 3, 3, "(km/h)");
+      if (name[0] >= 'a' && name[0] <= 'z') name[0] -= 32;
+      counted.push_back({w(name), v.is_string() ? w(v.get<std::string>()) : v.is_number_integer() ? std::to_wstring(v.get<int64_t>()) : std::format(L"{:.1f}", v.get<double>())});
+    }
+  const float card_h = has_stats ? 300 : 170 + 26.f * (float)counted.size();
   card.bottom = ry + card_h;
   cv_.fill(card, kPanel, 1, 14);
   if (has_stats) {
@@ -1573,6 +1595,7 @@ void LibraryWindow::paint_match() {
     if (!mode.empty()) row(L"Mode", mode == "CLASSIC" ? L"Summoner's Rift" : mode == "ARAM" ? L"ARAM" : w(mode));
     }
   }
+  for (auto& [k, v] : counted) row(k, v);
   row(L"Length", w(format_duration(e->s.duration_ms())));
   row(L"Size on disk", gb(e->bytes));
   if (!e->s.files.empty())

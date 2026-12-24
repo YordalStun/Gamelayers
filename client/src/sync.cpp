@@ -604,7 +604,10 @@ void SyncWorker::tell_played(ServerApi& api, const MatchFolders& folders) {
     if (dump(score).size() > 3500) score = {{"kills", score.value("kills", json())}, {"deaths", score.value("deaths", json())}, {"assists", score.value("assists", json())}};
     json moments = json::array();
     for (auto& m : s->markers)
-      if (moments.size() < 600) moments.push_back({{"t", m.time_ms}, {"label", m.label.substr(0, 60)}, {"weight", m.weight}, {"source", to_string(m.source)}});
+      if (moments.size() < 600) {
+        moments.push_back({{"t", m.time_ms}, {"label", safe_utf8(m.label.substr(0, 60))}, {"weight", m.weight}, {"source", to_string(m.source)}});
+        if (const std::string kind = m.detail.is_object() ? jstr(m.detail, "kind") : ""; !kind.empty()) moments.back()["kind"] = kind;
+      }
     json b = {{"session_id", s->id}, {"game_id", s->game_id}, {"game_name", s->game_name}, {"match_key", jstr(s->extra, "match_key")},
                     {"start_ms", *began}, {"duration_ms", s->duration_ms()}, {"score", score}, {"moments", moments}};
     if (const auto zero = game_clock_zero(s->markers)) b["zero_ms"] = *zero;  // lines it up with a friend's recording

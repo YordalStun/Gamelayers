@@ -517,6 +517,42 @@ int run_screenshots(HINSTANCE inst, const fs::path& out) {
     lib.offer_pack("rocket-league", L"Rocket League\u00ae", L"Goals, saves, demolitions and the score");
     saved += shoot(lib.hwnd(), out / L"p7-pack-offer.png");
     lib.offer_pack("", L"", L"");
+    // A recording that a pack told us about.
+    {
+      Session s;
+      s.id = "2026-01-02_2010_rocketleague";
+      s.game_id = "rocketleague";
+      s.game_name = "Rocket League\u00ae";
+      s.state = SessionState::Complete;
+      s.started_utc = "2026-01-02T19:10:00Z";
+      s.app_build = version_full();
+      s.encoder = "h264_nvenc";
+      s.files.push_back({"recording.mp4", 0, 14 * 60'000, 1920, 1080});
+      s.tracks = default_tracks();
+      const std::tuple<int, const char*, const char*, bool> moments[] = {{70, "Goal!", "goal", true}, {150, "Epic Save", "stat", true}, {200, "Goal by Ann", "goal_other", false},
+        {260, "Demolished by Cy", "death", false}, {330, "Goal!", "goal", true}, {375, "Won the match", "end", true}, {520, "Goal by Cy", "goal_other", false}, {690, "Goal!", "goal", true}, {770, "Lost the match", "end", false}};
+      int n = 0;
+      for (auto& [at, label, kind, high] : moments) {
+        Marker m;
+        m.id = std::format("pk_{:04}", ++n);
+        m.time_ms = at * 1000;
+        m.label = label;
+        m.weight = high ? "high" : "normal";
+        m.source = MarkerSource::Api;
+        m.detail = {{"kind", kind}};
+        s.add_marker(m);
+      }
+      s.extra["pack"] = {{"id", "rocket-league"}, {"version", 1}};
+      s.extra["stats"] = {{"goals", 3}, {"assists", 1}, {"saves", 4}, {"shots", 7}, {"demos", 1}, {"score", 640}, {"won", 0}};
+      const fs::path dir = root / widen(s.id);
+      fs::create_directories(dir, ec);
+      save_session(dir / L"session.json", s);
+      lib.open_match(s.id);
+      saved += shoot(lib.hwnd(), out / L"p8-pack-recording.png");
+      lib.show_game("");
+      fs::remove_all(dir, ec);
+      lib.refresh();
+    }
     lib.set_packs_view(nullptr);
     DestroyWindow(packs.hwnd());
   }

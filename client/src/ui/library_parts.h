@@ -36,7 +36,7 @@ inline std::string js(const nlohmann::json& j, const char* k) {
 std::wstring kda_text(const nlohmann::json& stats);     // "7 / 2 / 9"
 bool shows_kda(const nlohmann::json& stats);
 std::wstring headline(const nlohmann::json& stats);     // the champion in League, the map in CS2
-bool is_kill(const std::string& label);                 // a kill of the player's own, or several
+bool is_kill(const std::string& label, const std::string& kind = {});  // a kill of the player's own, or several, or a goal; kind: from a game pack
 UINT32 marker_color(const Marker& m);
 std::wstring when(const Session& s, bool with_time = true);  // "Today, 21:14"
 std::wstring tenths(int64_t ms);                        // "5:40.2"
