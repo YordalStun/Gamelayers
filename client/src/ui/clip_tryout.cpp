@@ -134,7 +134,7 @@ void LibraryWindow::try_clipping(const std::string& id, const fs::path& clips, b
   // Watch it before it's saved: it stops at the end by itself.
   if (video) {
     press_on(H_CLIP_PREVIEW);
-    let_run(700);
+    let_run(5000, [&] { return player_.playing() && !player_.seeking(); });  // a slow PC needs a moment
     const bool on = clip_.preview && player_.playing();
     float game = 0, disc = 0;
     let_run(500, [&] {

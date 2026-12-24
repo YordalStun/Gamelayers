@@ -85,9 +85,13 @@ std::vector<std::string> Tools::encoders_for(const std::string& codec) const {
 
 std::vector<std::string> Tools::command(const fs::path& in, const fs::path& out, const MediaInfo& src, const EncodeTarget& t,
                                         const std::string& enc) const {
-  std::vector<std::string> a{ffmpeg_.string(), "-hide_banner", "-v", "error", "-nostdin", "-y", "-progress", "pipe:1", "-i", in.string(),
-                             "-map", "0:v:0", "-map", "0:a?", "-map_metadata", "0", "-c:a", "copy"};
+  std::vector<std::string> a{ffmpeg_.string(), "-hide_banner", "-v", "error", "-nostdin", "-y", "-progress", "pipe:1"};
   auto add = [&](std::initializer_list<std::string> x) { a.insert(a.end(), x); };
+#ifdef _WIN32
+  // The one that comes with us draws rubbish with its fast code for resizing pictures; without it it's right, and quicker.
+  if (std::error_code ec; fs::equivalent(ffmpeg_.parent_path(), program_dir(), ec)) add({"-cpuflags", "0"});
+#endif
+  add({"-i", in.string(), "-map", "0:v:0", "-map", "0:a?", "-map_metadata", "0", "-c:a", "copy"});
   int h = src.height;
   std::string vf;
   if (t.height && t.height < src.height) { vf = std::format("scale=-2:{}", t.height); h = t.height; }

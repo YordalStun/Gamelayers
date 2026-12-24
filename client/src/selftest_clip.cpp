@@ -1,6 +1,7 @@
 #include "selftest_clip.h"
 #include <windows.h>
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <format>
 #include <memory>
@@ -138,6 +139,24 @@ std::vector<Seen> look(const fs::path& file) {
   return out;
 }
 
+// A grey picture made another size has to stay grey (the fast code in our FFmpeg made it white).
+int worst_when_resized() {
+  int off = 0;
+  for (auto [w, h, to_w, to_h] : {std::array{240, 134, 320, 180}, {1440, 1080, 1280, 720}, {1280, 720, 1920, 1080}, {640, 360, 64, 36}}) {
+    std::vector<uint8_t> a((size_t)(w * h * 3 / 2), 130), b((size_t)(to_w * to_h * 3 / 2), 0);
+    SwsContext* s = sws_getContext(w, h, AV_PIX_FMT_YUV420P, to_w, to_h, AV_PIX_FMT_YUV420P, SWS_BICUBIC, nullptr, nullptr, nullptr);
+    if (!s) return 255;
+    const uint8_t* from[4] = {a.data(), a.data() + w * h, a.data() + w * h * 5 / 4, nullptr};
+    const int fs[4] = {w, w / 2, w / 2, 0};
+    uint8_t* to[4] = {b.data(), b.data() + to_w * to_h, b.data() + to_w * to_h * 5 / 4, nullptr};
+    const int ts[4] = {to_w, to_w / 2, to_w / 2, 0};
+    sws_scale(s, from, fs, 0, h, to, ts);
+    sws_freeContext(s);
+    for (uint8_t v : b) off = std::max(off, std::abs(v - 130));
+  }
+  return off;
+}
+
 double strength(const float* p, size_t frames, double hz) {
   double re = 0, im = 0;
   for (size_t i = 0; i < frames; ++i) {
@@ -164,6 +183,8 @@ void check_clips(const fs::path& where, bool windows, const std::function<void(b
   std::error_code ec;
   fs::remove_all(where, ec);
   fs::create_directories(where, ec);
+  const int off = worst_when_resized();
+  check(off <= 2, std::format("a picture that's made bigger or smaller stays what it was (at most {} off)", off), true);
   const fs::path mine = where / L"mine.mkv", theirs = where / L"theirs.mkv";
   // Game, Discord, mic, rest of the system (yours: only a short beep).
   if (!write_source(mine, false, {300, 600, 1200, -1800}) || !write_source(theirs, true, {500, 900, 1500, 2100})) return check(false, "clip test recordings", true);

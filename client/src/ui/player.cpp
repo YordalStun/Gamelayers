@@ -288,6 +288,26 @@ bool windows_hears(const fs::path& file, int k, double* rms, double* hz, std::st
   return ok;
 }
 
+// The player does everything later, and says so here (on this thread).
+struct VideoPlayer::Events final : IMFPMediaPlayerCallback {
+  ULONG refs = 1;
+  int arrived = 0;  // how many times it got where it was sent
+  STDMETHODIMP QueryInterface(REFIID id, void** out) override {
+    if (id != __uuidof(IUnknown) && id != __uuidof(IMFPMediaPlayerCallback)) { *out = nullptr; return E_NOINTERFACE; }
+    *out = static_cast<IMFPMediaPlayerCallback*>(this);
+    AddRef();
+    return S_OK;
+  }
+  STDMETHODIMP_(ULONG) AddRef() override { return ++refs; }
+  STDMETHODIMP_(ULONG) Release() override {
+    const ULONG n = --refs;
+    if (!n) delete this;
+    return n;
+  }
+  STDMETHODIMP_(void) OnMediaPlayerEvent(MFP_EVENT_HEADER* e) override {
+    if (e && e->eEventType == MFP_EVENT_TYPE_POSITION_SET) ++arrived;
+  }
+};
 
 bool VideoPlayer::open(HWND parent, const std::filesystem::path& file, int audio) {
   close();
@@ -305,7 +325,8 @@ bool VideoPlayer::open(HWND parent, const std::filesystem::path& file, int audio
   video_ = CreateWindowExW(0, L"LobbyTapesVideo", L"", WS_CHILD | WS_CLIPSIBLINGS, 0, 0, 10, 10, parent, nullptr,
                            GetModuleHandleW(nullptr), nullptr);
   SetWindowLongPtrW(video_, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
-  HRESULT hr = MFPCreateMediaPlayer(nullptr, FALSE, 0, nullptr, video_, &player_);
+  events_ = new Events;
+  HRESULT hr = MFPCreateMediaPlayer(nullptr, FALSE, 0, events_, video_, &player_);
   // Our own media source, so its streams can be matched to the file's tracks.
   IMFMediaSource* src = SUCCEEDED(hr) ? open_media_source(file.wstring()) : nullptr;
   IMFPMediaItem* item = nullptr;
@@ -361,6 +382,8 @@ void VideoPlayer::swap(VideoPlayer& o) {
   std::swap(sent_at_, o.sent_at_);
   std::swap(want_play_, o.want_play_);
   std::swap(want_show_, o.want_show_);
+  std::swap(events_, o.events_);
+  std::swap(asked_, o.asked_);
   std::swap(was_playing_, o.was_playing_);
   std::swap(audio_, o.audio_);
   std::swap(rate_, o.rate_);
@@ -385,6 +408,9 @@ void VideoPlayer::close() {
     player_->Release();
     player_ = nullptr;
   }
+  if (events_) events_->Release();
+  events_ = nullptr;
+  asked_ = 0;
   if (video_) DestroyWindow(video_);
   video_ = nullptr;
   file_.clear();
@@ -428,16 +454,14 @@ void VideoPlayer::seek(int64_t ms) {
   v.vt = VT_I8;
   v.hVal.QuadPart = std::max<int64_t>(0, ms) * 10'000;
   if (FAILED(player_->SetPosition(MFP_POSITIONTYPE_100NS, &v))) pending_seek_ = ms;  // not ready yet
-  else pending_seek_ = -1;
+  else { pending_seek_ = -1; ++asked_; }
   sent_to_ = std::max<int64_t>(0, ms);
   sent_at_ = GetTickCount64();
 }
 
 void VideoPlayer::show(int64_t ms) {
   seek(ms);
-  // Paused, Windows only draws the new picture when it's asked for one.
-  want_show_ = pending_seek_ >= 0;
-  if (player_ && !want_show_ && !want_play_) player_->FrameStep();
+  want_show_ = player_ != nullptr;  // see tick()
 }
 
 bool VideoPlayer::seeking() const {
@@ -476,7 +500,17 @@ int64_t VideoPlayer::duration_ms() const {
 
 void VideoPlayer::tick() {
   if (!player_) return;
-  if (pending_seek_ >= 0) want_show_ && !want_play_ ? show(pending_seek_) : seek(pending_seek_);
+  if (pending_seek_ >= 0) seek(pending_seek_);
+  // Paused, Windows only draws the new picture when it's asked for one. Asked before it's there, it draws the old one.
+  if (want_play_) want_show_ = false;
+  if (want_show_ && pending_seek_ < 0 && (events_->arrived >= asked_ || GetTickCount64() - sent_at_ > 300)) {
+    MFP_MEDIAPLAYER_STATE st = MFP_MEDIAPLAYER_STATE_EMPTY;
+    player_->GetState(&st);
+    if (st == MFP_MEDIAPLAYER_STATE_PAUSED || st == MFP_MEDIAPLAYER_STATE_STOPPED) {
+      player_->FrameStep();
+      want_show_ = false;
+    }
+  }
   if (want_play_) {
     MFP_MEDIAPLAYER_STATE st = MFP_MEDIAPLAYER_STATE_EMPTY;
     player_->GetState(&st);

@@ -1061,6 +1061,9 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
   using namespace gl;
   SetUnhandledExceptionFilter(on_crash);
   std::set_terminate(on_terminate);
+  // Our Windows build of FFmpeg has no assembler files, and what's left of its fast code for resizing pictures
+  // draws white or rubbish. Without it they're right, and even quicker.
+  av_force_cpu_flags(0);
   int argc = 0;
   wchar_t** argv = CommandLineToArgvW(GetCommandLineW(), &argc);
   bool selftest = false, clips_only = false, tray = false, after_setup = false;

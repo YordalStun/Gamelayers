@@ -298,7 +298,7 @@ void LibraryWindow::drag_to(float x, float y) {
 void LibraryWindow::send_scrub() {
   if (scrub_ < 0 || scrub_ == scrub_sent_ || clip_.demo) return;
   const ULONGLONG now = GetTickCount64();
-  if (now - scrub_at_ < 70 || (player_.seeking() && now - scrub_at_ < 350)) return;
+  if (now - scrub_at_ < 70 || ((player_.seeking() || player_.showing()) && now - scrub_at_ < 350)) return;
   int64_t at = scrub_;
   if (!open_at(&at, true)) return;
   player_.show(at);
@@ -346,7 +346,7 @@ void LibraryWindow::clip_tick() {
   if (!clip_.on) return;
   if (clip_.preview) {
     const int64_t t = pos_ms();
-    if (!player_.playing() && !player_.seeking()) clip_.preview = false;
+    if (!player_.wants_play()) clip_.preview = false;
     else if (t >= clip_.edit.out()) {
       player_.pause();
       clip_.preview = false;

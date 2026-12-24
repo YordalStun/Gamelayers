@@ -11,6 +11,7 @@ Plain words, one line each, the biggest first.
 - Full screen. Leave the mouse alone and only the video is left.
 - Drag the timeline: the video follows. And buttons for ten seconds back and forward.
 - Recordings made on an HDR screen are no longer far too bright.
+- Pictures that are made smaller or bigger stay right: friends' copies and preview pictures could get white or broken areas.
 - Your recordings have names now: "45 Rush B meetings", "12 Baron heists". Ten for each of 343 games, another one every day.
 - The full mix no longer sounds torn or hollow. It is your game, Discord and your mic now; music and other sounds of the PC stay on their own track.
 - The space next to a video shows your crew: who was in the match, their score and their kills. Click a kill to see it from their side.

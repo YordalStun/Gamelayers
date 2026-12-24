@@ -43,8 +43,10 @@ class VideoPlayer {
   void pause();
   void toggle();
   bool playing() const;
+  bool wants_play() const { return want_play_; }  // playing, or about to (it takes a moment to start)
   void seek(int64_t ms);       // also works before the file has finished opening
   void show(int64_t ms);       // paused: go there and show that picture (for dragging along the timeline)
+  bool showing() const { return want_show_; }  // that picture isn't on the screen yet
   bool seeking() const;        // on its way to where it was sent; position_ms() already says where that is
   int64_t position_ms() const;
   int64_t duration_ms() const;
@@ -69,7 +71,10 @@ class VideoPlayer {
   int64_t sent_to_ = -1;       // the last seek, until the player got there
   unsigned long long sent_at_ = 0;
   bool want_play_ = false;
-  bool want_show_ = false;     // show the picture as soon as the file is open
+  bool want_show_ = false;     // paused: draw the picture as soon as the player is there
+  struct Events;
+  Events* events_ = nullptr;   // what the player says it has done
+  int asked_ = 0;              // how many times it was sent somewhere
   bool was_playing_ = false;
   bool muted_ = false;
   float rate_ = 1;
