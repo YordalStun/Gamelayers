@@ -15,5 +15,16 @@ Every frame is really rendered at 3840 x 2304. No frame generation, no zoom: the
 - `bench.py`, `bench.sh`: how long a piece of a frame takes with other settings, and how it compares with a very clean picture. The light tree has to stay on: without it the leaves go soft.
 - `hq.sh <frame:samples:x0,x1,y0,y1>`: a quick 4K look at a piece of the hut. `see.py` shows it.
 
+## From the walk that came back to the app's clips (24 December 2026)
+
+The whole walk was rendered on a gaming PC (`../pc`): 2,399 pictures at 3840 x 2304, "finer". It comes back as one video of pure light, without colouring.
+
+- `final.py <clip>`: the walks between the screens (leg2 to leg8, up), coloured and packed. `fastlook.py` is the same colouring as `comp4.py`, three times quicker (0.02 of 255 apart on average).
+- `open4k.py`, `join4k.py`: the logo flying in, waiting and flying past, picture by picture, then packed.
+- `stand4.py`, `stops4k.py`, `join4k.py`: the standing shots. The film stands still for less time than a clip lasts, so a clip can't just repeat it: the leaves come round every 4 seconds, the sunbeams every 8, the fire every 10. `stand4.py` takes the light off a real picture (it knows the formula and, from `depth.sh`, how far away everything is) and puts on the light of the moment it needs.
+- `leaves.sh`: at "folders" and "start with your PC" the film stood still for less than 4 seconds. The few moments of the leaves that were missing (12 and 9 pictures) were rendered here.
+- Clips that stand still have one full picture and no more: each new one shows as a tiny pulse.
+- 19 clips, 203 MB, HEVC in 10 bits, level 5.1. They are not in the repository but in the release `media-2`.
+
 They run from the working folder the other setup scripts use; names of pictures and scenes are the ones from there.
 The start of the film (logo and welcome) is `../start4k`.

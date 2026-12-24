@@ -344,7 +344,7 @@ For a LAN party: the owner switches it on for a day under Crew > Admin > LAN Mod
 - [ ] Drafts first, for approval: every main page, each page change different, splash, in-game badge with the big moments, sounds, and the clip screens.
 - [ ] Then the full-quality render, and a theme pack like Forest and Deep Sea.
 
-### 6.5 First setup (built, with draft videos)
+### 6.5 First setup (built, with the final 4K film)
 The three old welcome pages are gone. The new setup is in the app: `client/src/ui/setup.*`, drawn over a film of one walk through the forest. The film is separate from the app (see `docs/RELEASES.md`), so better pictures can come later without a new app. Without the film, or in low performance mode, the same screens fade into each other.
 
 - [x] **Screen 1: Welcome aboard (approved).** The logo's layers fly in through the forest and lock together, the sun comes up, and two routes appear: **Recommended** and **Custom**. Forest is selected from the start. The leaves swing in the wake of each layer.
@@ -361,7 +361,7 @@ The three old welcome pages are gone. The new setup is in the app: `client/src/u
 - [x] **Custom route:** the same walk without the test. The first stop asks for the video quality, the second what happens to old matches and which look you want. Not seen by the user yet.
 - [ ] The look (Forest or low performance) is left out of the setup until the themes are in the app (6.3): turn on `kThemes` in `client/src/ui/setup.cpp` then.
 - [x] It can be opened again: Settings, About, "First setup".
-- [ ] Swap the draft videos for the final 4K ones. They go out as the first automatic update.
+- [x] Swap the draft videos for the final 4K ones (24 Dec 2026): rendered on the user's PC, 19 clips, 203 MB, release `media-2`.
 - [ ] Try it on a real gaming PC: does the film run smoothly at the screen's own speed, and does the sound follow it?
 - Low performance mode and "animations off" fade between screens instead of walking.
 
