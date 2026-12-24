@@ -3,6 +3,7 @@
 #include <dwmapi.h>
 #include <cmath>
 #include <format>
+#include "gl/log.h"
 #include "gl/themes.h"
 #include "ui/backdrop.h"
 #include "ui/library.h"
@@ -169,14 +170,16 @@ void LibraryWindow::set_out(const themes::Move& m, Page from) {
   paint();  // the new page, on its sheet
   if (back) s = small();
   else b = match ? video_ : banner_;
-  cv_.way = {&m, kHead, back, {}, {}};
+  cv_.way = {m, kHead, 0, back, {}, {}};
   if (m.grows && s.bottom > kHead && s.top < cv_.height() && b.bottom > kHead && s.right > s.left && b.right > b.left) cv_.way.small = s, cv_.way.big = b;
-  if (!backdrop().play(worn().folder / m.file.name, place_of(page_))) arrive();
+  cv_.way.no = backdrop().play(worn().folder / m.file.name, place_of(page_));
+  if (!cv_.way.no) arrive();
 }
 
 void LibraryWindow::arrive() {
   if (!on_the_way_) return;
   on_the_way_ = false;
+  if (backdrop().playing()) log_info("cut the way to {} short at {:.2f}", place_of(page_) < 0 ? "?" : themes::kPlaces[(size_t)place_of(page_)], backdrop().view().at);
   cv_.let_go();
   child_copy_.forget();
   backdrop().cut_short();

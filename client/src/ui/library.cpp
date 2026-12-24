@@ -684,6 +684,7 @@ void LibraryWindow::play_from(int64_t ms) {
 
 void LibraryWindow::place_player() {
   if (!player_.is_open()) return;
+  if (on_the_way_) return player_.place({});  // the page isn't there yet
   if (save_.open) return player_.place({});  // it's a window of its own, and would lie over the save window
   const float s = GetDpiForWindow(hwnd_) / 96.f;
   RECT r{(LONG)std::lround(video_.left * s), (LONG)std::lround(video_.top * s), (LONG)std::lround(video_.right * s),

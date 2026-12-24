@@ -383,16 +383,19 @@ static int shoot_ways(ui::LibraryWindow& lib, const ui::Wear& w, const fs::path&
     if (!settings && (m.from == "settings" || m.to == "settings")) continue;
     lib.always_moves = false;
     to[at(m.from)]();
-    wait(1500);
+    wait(6000, [&] { return !lib.on_the_way(); });
+    wait(700);
     lib.always_moves = true;
-    to[at(m.to)]();
     int i = 0;
-    for (const float part : {0.33f, 0.66f}) {
-      wait(4000, [&] { return ui::backdrop().view().masks && ui::backdrop().view().at >= part; });
+    for (const float part : {0.36f, 0.68f}) {
+      ui::backdrop().stop_at(part);
+      if (!i) to[at(m.to)]();
+      wait(6000, [&] { return !lib.on_the_way() || (ui::backdrop().view().masks && std::fabs(ui::backdrop().view().at - part) < 0.03f); });
       if (!lib.on_the_way()) { log_error("the way from {} to {} was over too soon", m.from, m.to); break; }
       n += shoot(lib.hwnd(), out / widen(std::format("w-{}-{}-{}.png", m.from, m.to, ++i)));
     }
-    wait(5000, [&] { return !lib.on_the_way(); });
+    ui::backdrop().stop_at(-1);
+    wait(6000, [&] { return !lib.on_the_way(); });
     if (lib.on_the_way()) log_error("the way from {} to {} doesn't end", m.from, m.to);
   }
   lib.always_moves = false;

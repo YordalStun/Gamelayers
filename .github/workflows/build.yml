@@ -323,6 +323,14 @@ jobs:
           Start-Sleep -Seconds 8
           if ($app.HasExited) { throw "Lobby Tapes exited after start ($($app.ExitCode))" }
           Start-Process $exe -ArgumentList "--quit" -Wait
+          if (Test-Path "$videos\GameLayers\recordings\2026-12-01_2010_lol") {
+            # Something on this machine held it for longer than the app waits. Nothing is lost then, and the next start has to do it.
+            if (-not (Test-Path "$videos\GameLayers\recordings\2026-12-01_2010_lol\recording.mp4")) { throw "the recording is gone from its old place, and isn't in the new one" }
+            Write-Host "The old recordings folder was in use: starting once more"
+            $app = Start-Process $exe -ArgumentList "--tray" -PassThru
+            Start-Sleep -Seconds 12
+            Start-Process $exe -ArgumentList "--quit" -Wait
+          }
           if ((Get-Content "$local\LobbyTapes\config.json" -Raw | ConvertFrom-Json).storage.cap_gb -ne 77) { throw "the settings didn't come along" }
           if ((Get-Content "$videos\LobbyTapes\recordings\2026-12-01_2010_lol\recording.mp4") -ne "a match") { throw "the recordings didn't come along" }
           if (Test-Path "$local\GameLayers") { throw "the old settings folder is still there" }

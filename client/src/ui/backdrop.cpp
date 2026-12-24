@@ -115,15 +115,15 @@ void Backdrop::show(const std::filesystem::path& folder, UINT32 colour, bool wit
 }
 void Backdrop::begin_bright() { std::lock_guard lk(mu_); bright_ = dirty_ = true; cv_.notify_all(); }
 void Backdrop::go(int place) { std::lock_guard lk(mu_); if (want_place_ != place) want_place_ = place, dirty_ = true, cv_.notify_all(); }
-bool Backdrop::play(const std::filesystem::path& file, int place) {
-  if (!th_.joinable()) return false;
+int Backdrop::play(const std::filesystem::path& file, int place) {
+  if (!th_.joinable()) return 0;
   std::lock_guard lk(mu_);
   want_film_ = file;
   want_place_ = place;
   cut_ = false;
   playing_ = dirty_ = true;
   cv_.notify_all();
-  return true;
+  return ++ways_;
 }
 void Backdrop::cut_short() { std::lock_guard lk(mu_); if (playing_) cut_ = dirty_ = true, cv_.notify_all(); }
 void Backdrop::refresh() { std::lock_guard lk(mu_); again_ = dirty_ = true; cv_.notify_all(); }
@@ -207,7 +207,10 @@ bool Backdrop::on_the_way(double now) {
       began_ = -1;
     }
     next_ = {};
-    playing_ = false;
+    {
+      std::lock_guard lk(mu_);
+      if (want_film_.empty()) playing_ = false;  // or the next one was asked for just now
+    }
     if (there) publish(scene_.now, false, 1);
     return !there;
   };
@@ -227,7 +230,8 @@ bool Backdrop::on_the_way(double now) {
     film_at_ = -1;
   }
   const double fps = film_->fps(), takes = film_->seconds();
-  const int64_t due = (int64_t)((now - film_began_) * fps), n = film_->frames();
+  if (const float at = stop_at_; at >= 0 && now - film_began_ > at * takes) film_began_ = now - at * takes;
+  const int64_t due = (int64_t)((now - film_began_) * fps + 0.001), n = film_->frames();
   if (n > 0 && due >= n) return over(true), true;
   int64_t got = -1;
   const auto f = film_->at(due, &got);
@@ -254,7 +258,7 @@ bool Backdrop::on_the_way(double now) {
   auto soft = tiny(*p);
   {
     std::lock_guard lk(mu_);
-    view_ = {std::move(m), n > 1 ? (float)got / (float)(n - 1) : 1.f, (float)takes, std::move(p), std::move(soft), ++count_, false, lit_, false, 1};
+    view_ = {std::move(m), n > 1 ? (float)got / (float)(n - 1) : 1.f, (float)takes, film_way_, std::move(p), std::move(soft), ++count_, false, lit_, false, 1};
   }
   if (!told_.exchange(true) && hwnd_) PostMessageW(hwnd_, msg_, 0, 0);
   return true;
@@ -265,7 +269,7 @@ void Backdrop::publish(std::shared_ptr<const Picture> p, bool cut, float through
   auto soft = tiny(*p);
   {
     std::lock_guard lk(mu_);
-    view_ = {nullptr, 1, 0, std::move(p), std::move(soft), ++count_, cut, lit_, through < 1 && by_light_, through};
+    view_ = {nullptr, 1, 0, 0, std::move(p), std::move(soft), ++count_, cut, lit_, through < 1 && by_light_, through};
   }
   if (!told_.exchange(true) && hwnd_) PostMessageW(hwnd_, msg_, 0, 0);
 }
@@ -278,6 +282,7 @@ void Backdrop::run() {
     int place;
     bool light, bright, again, move, calm, lit, had;
     double rest;
+    int way;
     {
       std::unique_lock lk(mu_);
       if (film_) {  // in step with the screen: one picture each time it shows one
@@ -293,7 +298,7 @@ void Backdrop::run() {
       else cv_.wait(lk, [&] { return stop_ || dirty_; });
       if (stop_) return;
       rest = std::clamp(std::max(rest_ * 0.8, spent_ * 2), 1 / 31.0, 0.5);
-      folder = want_folder_, colour = want_flat_, place = want_place_, film = std::exchange(want_film_, {});
+      folder = want_folder_, colour = want_flat_, place = want_place_, film = std::exchange(want_film_, {}), way = ways_;
       had = std::exchange(dirty_, false);
       light = light_, bright = std::exchange(bright_, false), again = std::exchange(again_, false), move = move_ && !calm_, calm = calm_, lit = want_lit_;
     }
@@ -301,6 +306,7 @@ void Backdrop::run() {
     if (!film.empty()) {
       if (!film_) timeBeginPeriod(1);
       film_ = std::make_shared<FilmClip>(nullptr, film, false, 4);
+      film_way_ = way;
       film_asked_ = now;
       film_began_ = -1;
       next_ = {};
@@ -310,7 +316,8 @@ void Backdrop::run() {
     if (film_ && (film_->failed() || next_.folder != folder || next_.place != place)) {  // somewhere else all of a sudden
       film_.reset();
       timeEndPeriod(1);
-      playing_ = false;
+      std::lock_guard lk(mu_);
+      if (want_film_.empty()) playing_ = false;
     }
     if (film_) {
       if (on_the_way(now)) { last = now; continue; }
@@ -350,7 +357,7 @@ void Backdrop::run() {
           std::lock_guard lk(mu_);
           v = view_;
         }
-        from_ = began_ >= 0 && v.sharp ? v.sharp : scene_.now;
+        from_ = (began_ >= 0 || v.masks) && v.sharp ? v.sharp : scene_.now;
         from_cut_ = began_ >= 0 && v.cut;
         by_light_ = theme && light;
         takes_ = by_light_ && !calm ? kLight : theme ? kSoft : calm ? 0.01 : kPlace;

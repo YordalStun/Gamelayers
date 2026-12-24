@@ -40,8 +40,9 @@ class Canvas {
   // Going to another page. hold(): what's on the sheet now is the page you leave, and stays; what's drawn from then on is the
   // new one. The theme's video says where each of them shows and what passes in front (Backdrop::play). let_go(): it's there.
   struct Way {
-    const themes::Move* how = nullptr;
+    themes::Move how;                     // a copy: the theme can change in the meantime
     float head = 0;                       // the header: always on top, never moves
+    int no = 0;                           // Backdrop::play's number for it
     bool back = false;                    // the big one flies back to its small place
     D2D1_RECT_F small{}, big{};           // what you clicked, and what it becomes. Empty: nothing flies
   };
@@ -104,6 +105,7 @@ class Canvas {
 
  private:
   void draw_way(const Backdrop::View& v, D2D1_RECT_F window, D2D1_RECT_F cover);
+  Microsoft::WRL::ComPtr<ID2D1Bitmap> melt(ID2D1Bitmap* from, D2D1_RECT_F r);
   ID2D1Bitmap* load(const std::filesystem::path& file);
   ID2D1SolidColorBrush* ink(UINT32 c, float a);  // exactly this colour
   UINT32 of_theme(UINT32 c, Paint what) const { return layered_ ? themed(c, what) : c; }  // the first setup always keeps its own colours
@@ -116,6 +118,7 @@ class Canvas {
   Microsoft::WRL::ComPtr<ID2D1DeviceContext> glass_;       // the same one, for boxes that cover
   Microsoft::WRL::ComPtr<ID2D1BitmapRenderTarget> held_;   // the page you leave
   Microsoft::WRL::ComPtr<ID2D1Bitmap> before_, before_soft_, leaving_, coming_;  // the picture as it was, and the masks
+  Microsoft::WRL::ComPtr<ID2D1Bitmap> small_melt_, big_melt_;  // what flies, very soft: its words melt away before the new ones come
   Microsoft::WRL::ComPtr<ID2D1RenderTarget> lent_;
   D2D1_RECT_F lent_at_{};
   Microsoft::WRL::ComPtr<ID2D1Bitmap> sharp_, soft_;       // the theme's picture on this window's device

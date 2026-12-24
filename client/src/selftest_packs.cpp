@@ -298,7 +298,7 @@ void check_packs(const fs::path& where, const std::function<void(bool, const std
       check(here, "game packs: one of them downloads, and fits its game" + (i && !i->error.empty() ? ": " + i->error : std::string()), false);
       const bool offers = store.offer("RocketLeague.exe", "", "").has_value() && !store.offer("javaw.exe", "Minecraft 1.21", "");
       store.offered("rocket-league");
-      check(offers && !store.offer("RocketLeague.exe", "", ""), "game packs: a pack is offered once, and not if it's here", true);
+      check(offers && !store.offer("RocketLeague.exe", "", ""), "game packs: a pack is offered once, and not if it's here", here);  // without GitHub it isn't here
       store.remove("minecraft");
       check(!store.item("minecraft")->here, "game packs: and it can be removed", true);
     }

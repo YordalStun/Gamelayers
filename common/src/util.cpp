@@ -98,9 +98,9 @@ std::optional<std::string> read_file(const fs::path& path) {
 fs::path take_over_folder(const fs::path& old, const fs::path& now, const fs::path& key) {
   std::error_code ec;
   if (!fs::is_directory(old, ec)) return now;
-  // A virus scan or the search index can hold a file for a moment, and then nothing around it moves. Try for two seconds;
+  // A virus scan or the search index can hold a file for a moment, and then nothing around it moves. Try for five seconds;
   // what still doesn't move stays where it is, and gets another chance the next time the app starts.
-  int tries = 20;
+  int tries = 50;
   auto move = [&](const fs::path& from, const fs::path& to, std::error_code& e) {
     for (;; --tries) {
       fs::rename(from, to, e);

@@ -121,10 +121,12 @@ bool Canvas::painted_picture() {
 
 void Canvas::show_picture() {
   if (!layered_ || !win_ || !sheet_) return;
-  const auto v = backdrop().view();
+  auto v = backdrop().view();
+  if (v.way != way.no) v.masks = nullptr;  // still from another way
   if (held_ && v.masks && !leaving_) {  // the first picture of the way: it comes out of the one that was there
     before_ = std::exchange(sharp_, nullptr);
     before_soft_ = std::exchange(soft_, nullptr);
+    picture_ = 0;
   }
   if (v.sharp && v.id != picture_) {
     auto give = [&](const look::Picture& p, ComPtr<ID2D1Bitmap>& to) {
@@ -174,7 +176,7 @@ void Canvas::show_picture() {
     }
     win_->DrawBitmap(b, r, a, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
   };
-  const bool going = held_ && v.masks && leaving_ && coming_;
+  const bool going = held_ && v.masks && leaving_ && coming_ && sharp_;
   put(going ? before_.Get() : sharp_.Get(), 1);
   put(going ? before_soft_.Get() : soft_.Get(), 0.45f * (1 - v.lit));  // calmer behind words
   auto veil = [&](std::initializer_list<D2D1_GRADIENT_STOP> st, float a) {  // the night colour over it, more towards the bottom
@@ -220,6 +222,8 @@ void Canvas::let_go() {
   before_soft_.Reset();
   leaving_.Reset();
   coming_.Reset();
+  small_melt_.Reset();
+  big_melt_.Reset();
   way = {};
 }
 
@@ -227,9 +231,29 @@ static float between(float x, float a, float b) { const float t = std::clamp((x 
 static D2D1_RECT_F common(D2D1_RECT_F a, D2D1_RECT_F b) { return {std::max(a.left, b.left), std::max(a.top, b.top), std::min(a.right, b.right), std::min(a.bottom, b.bottom)}; }
 static bool some(D2D1_RECT_F r) { return r.right - r.left > 0.5f && r.bottom - r.top > 0.5f; }
 
+// A part of a page, tiny: spread out again it's very soft.
+ComPtr<ID2D1Bitmap> Canvas::melt(ID2D1Bitmap* from, D2D1_RECT_F r) {
+  ComPtr<ID2D1Bitmap> b = from;
+  D2D1_SIZE_F s{r.right - r.left, r.bottom - r.top};
+  for (const float by : {4.f, 3.f, 2.f}) {
+    s = {std::max(4.f, s.width / by), std::max(4.f, s.height / by)};
+    const D2D1_SIZE_U px{(UINT32)std::ceil(s.width), (UINT32)std::ceil(s.height)};
+    ComPtr<ID2D1BitmapRenderTarget> t;
+    if (FAILED(win_->CreateCompatibleRenderTarget(D2D1_SIZE_F{(float)px.width, (float)px.height}, px, &t))) return b;
+    s = {(float)px.width, (float)px.height};
+    t->BeginDraw();
+    t->Clear(D2D1::ColorF(0, 0, 0, 0));
+    t->DrawBitmap(b.Get(), D2D1_RECT_F{0, 0, s.width, s.height}, 1, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, r);
+    ComPtr<ID2D1Bitmap> o;
+    if (FAILED(t->EndDraw()) || FAILED(t->GetBitmap(&o))) return b;
+    b = o;
+    r = {0, 0, s.width, s.height};
+  }
+  return b;
+}
+
 void Canvas::draw_way(const Backdrop::View& v, D2D1_RECT_F window, D2D1_RECT_F cover) {
-  static const themes::Move still;
-  const auto& how = way.how ? *way.how : still;
+  const auto& how = way.how;
   const float W = window.right - window.left, H = window.bottom - window.top;
   win_->DrawBitmap(sharp_.Get(), cover, between(v.at * v.takes, -0.02f, 0.12f), D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
   ComPtr<ID2D1Bitmap> old, now;
@@ -272,15 +296,26 @@ void Canvas::draw_way(const Backdrop::View& v, D2D1_RECT_F window, D2D1_RECT_F c
     const D2D1_RECT_F &s = way.small, &g = way.big, r{mix(s.left, g.left), mix(s.top, g.top), mix(s.right, g.right), mix(s.bottom, g.bottom)};
     auto one = [&](ID2D1Bitmap* sheet, D2D1_RECT_F from, bool bottom, float a) {  // that part of the page, filling r and never stretched
       ComPtr<ID2D1BitmapBrush> b;
-      if (a <= 0 || FAILED(win_->CreateBitmapBrush(sheet, D2D1::BitmapBrushProperties(D2D1_EXTEND_MODE_CLAMP, D2D1_EXTEND_MODE_CLAMP, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR), D2D1::BrushProperties(a), &b))) return;
+      if (a <= 0 || !sheet || FAILED(win_->CreateBitmapBrush(sheet, D2D1::BitmapBrushProperties(D2D1_EXTEND_MODE_CLAMP, D2D1_EXTEND_MODE_CLAMP, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR), D2D1::BrushProperties(a), &b))) return;
       const float z = std::max((r.right - r.left) / (from.right - from.left), (r.bottom - r.top) / (from.bottom - from.top));
       const float y = bottom ? r.bottom - from.bottom * z : r.top - from.top * z;
       b->SetTransform(D2D1::Matrix3x2F(z, 0, 0, z, r.left - from.left * z, y));
       win_->FillRoundedRectangle({r, 16, 16}, b.Get());
     };
+    ID2D1Bitmap *a = (way.back ? now : old).Get(), *b = (way.back ? old : now).Get();
+    if (!small_melt_) small_melt_ = melt(a, s);
+    if (!big_melt_) big_melt_ = melt(b, g);
+    auto whole = [](ID2D1Bitmap* m) { const auto z = m ? m->GetSize() : D2D1_SIZE_F{1, 1}; return D2D1_RECT_F{0, 0, z.width, z.height}; };
     win_->PushAxisAlignedClip(below, D2D1_ANTIALIAS_MODE_ALIASED);
-    one((way.back ? now : old).Get(), s, true, 1 - between(k, 0.54f, 0.70f));
-    one((way.back ? old : now).Get(), g, false, between(k, 0.42f, 0.60f));
+    // Its words melt, the soft one becomes the other, and the new words come out of that. The lowest one stays, so nothing shines through.
+    if (k < 0.58f) {
+      one(a, s, true, 1);
+      one(small_melt_.Get(), whole(small_melt_.Get()), true, between(k, 0.24f, 0.46f));
+      one(big_melt_.Get(), whole(big_melt_.Get()), false, between(k, 0.42f, 0.58f));
+    } else {
+      one(b, g, false, 1);
+      one(big_melt_.Get(), whole(big_melt_.Get()), false, 1 - between(k, 0.58f, 0.80f));
+    }
     win_->PopAxisAlignedClip();
   }
 
