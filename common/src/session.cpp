@@ -1,4 +1,5 @@
 #include "gl/session.h"
+#include <mutex>
 #include <algorithm>
 #include <format>
 
@@ -51,7 +52,7 @@ void Session::add_marker(Marker m) {
 
 std::vector<Track> default_tracks() {
   return {{0, "Full mix", "mix"}, {1, "Mic", "mic"}, {2, "Discord", "discord"},
-          {3, "Game", "game"}, {4, "Rest of system", "system"}};
+          {3, "Game", "game"}, {4, "Rest of system", "system"}, {5, "Everything but your mic", "speakers"}};
 }
 
 namespace {
@@ -84,10 +85,11 @@ std::vector<int> full_mix_tracks(const Session& s, const std::vector<double>& le
   };
   const int mic = at("mic"), discord = at("discord"), game = at("game");
   if (at("mix") != 0 || mic < 0) return {};
+  const int speakers = std::max(0, at("speakers"));  // recordings from before had them as the first track
   constexpr double kSilent = -60;
   const bool known = levels_db.size() == s.tracks.size();
-  const bool no_game = game < 0 || (known && levels_db[(size_t)game] < kSilent && levels_db[0] >= kSilent);
-  if (no_game) return {0, mic};
+  const bool no_game = game < 0 || (known && levels_db[(size_t)game] < kSilent && levels_db[(size_t)speakers] >= kSilent);
+  if (no_game) return {speakers, mic};
   std::vector<int> out{mic};
   if (discord >= 0) out.push_back(discord);
   out.push_back(game);
@@ -160,6 +162,15 @@ std::optional<Session> load_session(const fs::path& file) {
   auto text = read_file(file);
   if (!text) return std::nullopt;
   try { return session_from_json(json::parse(*text)); } catch (...) { return std::nullopt; }
+}
+
+bool edit_session(const fs::path& file, const std::function<void(Session&)>& change) {
+  static std::mutex mu;
+  std::lock_guard lk(mu);
+  auto s = load_session(file);
+  if (!s) return false;
+  change(*s);
+  return save_session(file, *s);
 }
 
 bool needs_recovery(const Session& s) { return s.state == SessionState::Recording; }

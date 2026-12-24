@@ -166,6 +166,10 @@ class App {
   Found current_;
   HANDLE game_proc_ = nullptr;
   std::atomic<int> finishing_{0};
+  std::atomic<int> picturing_{0};  // recordings that can be watched, while their pictures are made
+  std::string note_match_;         // the match the last notification is about: a click opens it
+  std::string just_played_;        // the last match, until it has been looked at
+  int64_t just_played_at_ = 0;
   std::atomic<bool> benching_{false}, bench_cancel_{false};  // the PC test from Settings
   bool paused_ = false;
   DWORD ignore_pid_ = 0;  // a game the user stopped by hand: don't restart until it exits
@@ -338,7 +342,7 @@ int App::run(HINSTANCE inst, bool start_in_tray, bool after_setup) {
   sync_.stop();
   hub_.stop();
   archive_.stop();
-  while (finishing_ > 0) Sleep(100);  // let MP4 conversion finish
+  while (finishing_ > 0 || picturing_ > 0) Sleep(100);
   while (benching_) Sleep(20);        // the PC test stops at once and removes its file
   Shell_NotifyIconW(NIM_DELETE, &nid_);
   return 0;
@@ -387,6 +391,13 @@ LRESULT App::handle(UINT m, WPARAM wp, LPARAM lp) {
       return 0;
     case WM_TRAY:
       if (LOWORD(lp) == WM_LBUTTONDBLCLK || LOWORD(lp) == NIN_SELECT) open_library();
+      if (LOWORD(lp) == NIN_BALLOONUSERCLICK) {
+        if (!note_match_.empty()) {
+          just_played_ = note_match_;
+          just_played_at_ = steady_ms();
+        }
+        open_library();
+      }
       if (LOWORD(lp) == WM_RBUTTONUP || LOWORD(lp) == WM_CONTEXTMENU) tray_menu();
       return 0;
     case WM_MARKER: on_marker(reinterpret_cast<Marker*>(lp)); return 0;
@@ -403,7 +414,9 @@ LRESULT App::handle(UINT m, WPARAM wp, LPARAM lp) {
         int hl = (int)s->highlights.size();
         notify(L"Saved " + widen(s->game_name),
                widen(format_duration(s->duration_ms())) + L" \u00b7 " + std::to_wstring(s->markers.size()) + L" markers \u00b7 " +
-                   std::to_wstring(hl) + L" highlights");
+                   std::to_wstring(hl) + L" highlights\nReady to watch: click here");
+        note_match_ = just_played_ = s->id;
+        just_played_at_ = steady_ms();
       }
       library_.refresh();
       tray_update();
@@ -522,6 +535,7 @@ void App::tray_menu() {
 }
 
 void App::notify(const std::wstring& title, const std::wstring& text) {
+  note_match_.clear();
   NOTIFYICONDATAW n = nid_;
   n.uFlags = NIF_INFO;
   n.dwInfoFlags = NIIF_USER | NIIF_LARGE_ICON | NIIF_NOSOUND;
@@ -652,11 +666,20 @@ void App::stop_recording(const char* why) {
   if (game_proc_) CloseHandle(game_proc_);
   game_proc_ = nullptr;
   ++finishing_;
-  // Stopping converts to MP4, which takes a while on long sessions: do it off the UI thread.
+  // Stopping writes the end of the file: off the UI thread.
   background([this, r = std::shared_ptr<Recorder>(std::move(rec_))] {
     Session* s = guarded("finishing the recording", [&] { return new Session(r->stop()); }, (Session*)nullptr);
+    if (s) ++picturing_;  // first: there's no moment in between where the app looks idle
     --finishing_;
-    PostMessageW(hwnd_, WM_FINISHED, 0, reinterpret_cast<LPARAM>(s));
+    const Session copy = s ? *s : Session{};
+    PostMessageW(hwnd_, WM_FINISHED, 0, reinterpret_cast<LPARAM>(s));  // it can be watched from here on
+    if (!s) return;
+    guarded("pictures of the recording", [&] {
+      for (auto& f : copy.files) ui::audio_streams_by_sound(r->folder() / widen(f.name));  // so that play starts at once
+      make_pictures(r->folder(), copy);
+    });
+    --picturing_;
+    PostMessageW(hwnd_, WM_ARCHIVE_MOVED, 0, 0);  // show them
   });
   tray_update();
   update_status();
@@ -740,7 +763,7 @@ void App::update_status() {
   update_updates();
 }
 
-bool App::can_restart() const { return !(rec_ && rec_->recording()) && finishing_ == 0 && !benching_; }
+bool App::can_restart() const { return !(rec_ && rec_->recording()) && finishing_ == 0 && picturing_ == 0 && !benching_; }
 
 bool App::nobody_uses_it() {
   if (!can_restart() || watch_ || IsWindowVisible(library_.hwnd()) || setup_.open()) return false;
@@ -782,7 +805,12 @@ void App::open_setup() {
 
 void App::open_library() {
   if (setup_.open()) setup_.show(cfg_);
-  else library_.show();
+  else {
+    // Straight after a game that's what you want to see.
+    if (!just_played_.empty() && steady_ms() - just_played_at_ < 15 * 60'000) library_.open_match(just_played_);
+    just_played_.clear();
+    library_.show();
+  }
 }
 
 void App::open_settings(int page) {

@@ -2,6 +2,9 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <cstring>
+#include <fstream>
+#include <span>
 #include "gl/limiter.h"
 #include "gl/log.h"
 
@@ -16,28 +19,53 @@ bool Muxer::open(const fs::path& path, const std::vector<MuxStream>& streams, st
   close();
   std::lock_guard lk(mu_);
   const std::string name = u8(path);
-  int r = avformat_alloc_output_context2(&fmt_, nullptr, "matroska", name.c_str());
-  if (r < 0 || !fmt_) { if (err) *err = "mkv: " + av_err(r); return false; }
+  mp4_ = path.extension() == ".mp4";
+  int r = avformat_alloc_output_context2(&fmt_, nullptr, mp4_ ? "mp4" : "matroska", name.c_str());
+  if (r < 0 || !fmt_) { if (err) *err = "recording: " + av_err(r); return false; }
+  bool audio_seen = false;
   for (const auto& s : streams) {
     AVStream* st = avformat_new_stream(fmt_, nullptr);
     avcodec_parameters_from_context(st->codecpar, s.codec);
     st->time_base = s.codec->time_base;
     if (s.codec->codec_type == AVMEDIA_TYPE_VIDEO) st->avg_frame_rate = s.codec->framerate;
+    if (mp4_) {
+      st->codecpar->codec_tag = 0;
+      av_dict_set(&st->metadata, "handler_name", s.title.c_str(), 0);
+      // Only the video and the first sound track (the full mix) are "default": players start there.
+      const bool audio = s.codec->codec_type == AVMEDIA_TYPE_AUDIO;
+      st->disposition = audio && audio_seen ? 0 : AV_DISPOSITION_DEFAULT;
+      audio_seen |= audio;
+    }
     av_dict_set(&st->metadata, "title", s.title.c_str(), 0);
     av_dict_set(&st->metadata, "language", s.language.c_str(), 0);
   }
   av_dict_set(&fmt_->metadata, "encoder", "Lobby Tapes", 0);
-  r = avio_open(&fmt_->pb, name.c_str(), AVIO_FLAG_WRITE);
-  if (r < 0) { if (err) *err = "open " + name + ": " + av_err(r); avformat_free_context(fmt_); fmt_ = nullptr; return false; }
+  std::string why;
+  if (mp4_) {
+    r = file_.open(path, &why) ? 0 : AVERROR(EIO);
+    fmt_->pb = file_.io();
+    fmt_->flags |= AVFMT_FLAG_CUSTOM_IO;
+  } else {
+    r = avio_open(&fmt_->pb, name.c_str(), AVIO_FLAG_WRITE);
+    if (r < 0) why = av_err(r);
+  }
+  if (r < 0) { if (err) *err = "open " + name + ": " + why; avformat_free_context(fmt_); fmt_ = nullptr; return false; }
   AVDictionary* opts = nullptr;
-  av_dict_set(&opts, "cluster_time_limit", "2000", 0);
-  av_dict_set(&opts, "cluster_size_limit", "4194304", 0);
+  if (mp4_) {
+    av_dict_set(&opts, "movflags", "+hybrid_fragmented", 0);
+    av_dict_set(&opts, "frag_duration", "1000000", 0);
+    av_dict_set(&opts, "use_editlist", "1", 0);  // keep a track that starts later where it is
+  } else {
+    av_dict_set(&opts, "cluster_time_limit", "2000", 0);
+    av_dict_set(&opts, "cluster_size_limit", "4194304", 0);
+  }
   fmt_->max_interleave_delta = 2'000'000;  // never hold more than 2 s waiting for a slow track
   r = avformat_write_header(fmt_, &opts);
   av_dict_free(&opts);
   if (r < 0) {
-    if (err) *err = "mkv header: " + av_err(r);
-    avio_closep(&fmt_->pb);
+    if (err) *err = "recording header: " + av_err(r);
+    if (mp4_) file_.close();
+    else avio_closep(&fmt_->pb);
     avformat_free_context(fmt_);
     fmt_ = nullptr;
     return false;
@@ -45,6 +73,8 @@ bool Muxer::open(const fs::path& path, const std::vector<MuxStream>& streams, st
   avio_flush(fmt_->pb);
   last_flush_ = steady_ms();
   failed_ = false;
+  refused_ = 0;
+  last_dts_.assign(streams.size(), INT64_MIN);
   return true;
 }
 
@@ -58,10 +88,22 @@ void Muxer::write(int stream, const AVPacket* in, AVRational tb, int64_t offset)
   if ((p->dts != AV_NOPTS_VALUE ? p->dts : p->pts) < 0) { av_packet_free(&p); return; }
   p->stream_index = stream;
   av_packet_rescale_ts(p, tb, fmt_->streams[stream]->time_base);
+  // Times must go up. A repeated one (an encoder's hiccup) is moved on a tick rather than refused.
+  if (p->dts == AV_NOPTS_VALUE) p->dts = p->pts;
+  int64_t& last = last_dts_[(size_t)stream];
+  if (p->dts != AV_NOPTS_VALUE) {
+    if (p->dts <= last) p->dts = last + 1;
+    if (p->pts == AV_NOPTS_VALUE || p->pts < p->dts) p->pts = p->dts;
+    last = p->dts;
+  }
   int r = av_interleaved_write_frame(fmt_, p);
   av_packet_free(&p);
+  if (r == AVERROR(EINVAL) || r == AVERROR_INVALIDDATA) {  // this packet is no good; the file is fine
+    if (!refused_++) log_warn("the recording refused a packet of track {}: {}", stream, av_err(r));
+    return;
+  }
   if (r < 0) {
-    log_error("mkv write failed: {} (disk full?)", av_err(r));
+    log_error("writing the recording failed: {} (disk full?)", av_err(r));
     failed_ = true;
     return;
   }
@@ -76,14 +118,36 @@ int64_t Muxer::bytes() const {
   return fmt_ && fmt_->pb ? avio_tell(fmt_->pb) : 0;
 }
 
-void Muxer::close() {
+bool Muxer::close() {
   std::lock_guard lk(mu_);
-  if (!fmt_) return;
+  if (!fmt_) return true;
   av_interleaved_write_frame(fmt_, nullptr);
-  av_write_trailer(fmt_);
-  avio_closep(&fmt_->pb);
+  if (mp4_) file_.hold_front();
+  const int r = av_write_trailer(fmt_);
+  bool ok = r >= 0 && !failed_;
+  if (mp4_) ok = file_.finish(ok);
+  else avio_closep(&fmt_->pb);
   avformat_free_context(fmt_);
   fmt_ = nullptr;
+  if (!ok) log_warn("the recording file wasn't finished{}", r < 0 ? ": " + av_err(r) : "");
+  return ok;
+}
+
+bool in_pieces(const fs::path& mp4) {
+  // An unfinished one has its boxes in a row: moov, mdat, moof, mdat, moof... A finished one has no moof up front.
+  std::ifstream f(mp4, std::ios::binary);
+  uint64_t at = 0;
+  for (int i = 0; i < 12 && f; ++i) {
+    unsigned char h[16];
+    f.seekg((std::streamoff)at);
+    if (!f.read(reinterpret_cast<char*>(h), 16)) break;
+    uint64_t size = (uint64_t)h[0] << 24 | (uint64_t)h[1] << 16 | (uint64_t)h[2] << 8 | h[3];
+    if (std::memcmp(h + 4, "moof", 4) == 0) return true;
+    if (size == 1) for (size = 0; unsigned char c : std::span(h + 8, 8)) size = size << 8 | c;
+    if (size < 8) break;
+    at += size;
+  }
+  return false;
 }
 
 
@@ -477,7 +541,7 @@ std::vector<double> audio_levels_db(const fs::path& file, int64_t max_ms) {
   std::vector<int64_t> count;
   for (unsigned i = 0; i < in->nb_streams; ++i) {
     auto* cp = in->streams[i]->codecpar;
-    if (cp->codec_type != AVMEDIA_TYPE_AUDIO) continue;
+    if (cp->codec_type != AVMEDIA_TYPE_AUDIO) { in->streams[i]->discard = AVDISCARD_ALL; continue; }  // don't read the video off the drive
     const AVCodec* c = avcodec_find_decoder(cp->codec_id);
     AVCodecContext* ctx = c ? avcodec_alloc_context3(c) : nullptr;
     if (ctx && (avcodec_parameters_to_context(ctx, cp) < 0 || avcodec_open2(ctx, c, nullptr) < 0)) avcodec_free_context(&ctx);
@@ -536,7 +600,7 @@ std::vector<std::vector<float>> audio_envelopes(const fs::path& file, int64_t ma
   std::vector<int64_t> cnt;
   for (unsigned i = 0; i < in->nb_streams; ++i) {
     auto* cp = in->streams[i]->codecpar;
-    if (cp->codec_type != AVMEDIA_TYPE_AUDIO) continue;
+    if (cp->codec_type != AVMEDIA_TYPE_AUDIO) { in->streams[i]->discard = AVDISCARD_ALL; continue; }  // don't read the video off the drive
     const AVCodec* c = avcodec_find_decoder(cp->codec_id);
     AVCodecContext* ctx = c ? avcodec_alloc_context3(c) : nullptr;
     if (ctx && (avcodec_parameters_to_context(ctx, cp) < 0 || avcodec_open2(ctx, c, nullptr) < 0)) avcodec_free_context(&ctx);

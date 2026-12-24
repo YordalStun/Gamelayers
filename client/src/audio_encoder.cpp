@@ -1,5 +1,6 @@
 #include "audio_encoder.h"
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include "gl/log.h"
 
@@ -27,6 +28,7 @@ bool AudioTrackEncoder::open(int kbps, Sink sink) {
   av_frame_get_buffer(frame_, 0);
   pkt_ = av_packet_alloc();
   written_ = encoded_ = 0;
+  power_ = 0;
   fifo_.clear();
   return true;
 }
@@ -43,7 +45,15 @@ void AudioTrackEncoder::push(const float* d, int64_t frames) {
   fifo_.resize(old + (size_t)frames * kAudioChannels, 0.0f);
   if (d) std::memcpy(fifo_.data() + old, d, (size_t)frames * kAudioChannels * sizeof(float));
   written_ += frames;
+  if (d) for (int64_t i = 0; i < frames * kAudioChannels; ++i) power_ += (double)d[i] * d[i];
+  if (tap_) tap_(d, frames);
   encode_ready(false);
+}
+
+double AudioTrackEncoder::level_db() {
+  std::lock_guard lk(mu_);
+  const double rms = written_ ? std::sqrt(power_ / (double)(written_ * kAudioChannels)) : 0;
+  return rms > 1e-6 ? 20 * std::log10(rms) : -120.0;
 }
 
 void AudioTrackEncoder::write(const float* d, int64_t frames, int64_t pos) {

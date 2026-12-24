@@ -53,7 +53,8 @@ Double-click `LobbyTapes.exe`.
 - [ ] Get a kill: a "Kill" pill with a slightly higher chime (deaths and assists are saved without a pill)
 - [ ] The Library header shows `Recording … · h264_nvenc · 1920x1080 · League events on`
 2. Finish or leave the match and close the game.
-- [ ] A "Saved League of Legends · length · markers · highlights" notification shows within a minute
+- [ ] A "Saved League of Legends · length · markers · highlights" notification shows within a few seconds, also after a long match
+- [ ] Click that notification: the Library opens on that match, and it plays
 - [ ] The Library lists the session with a marker list on the right; double-click it to play
 - [ ] Folder `Videos\LobbyTapes\recordings\<date>_lol` has `recording.mp4` and `session.json`, and no `.mkv`
 
@@ -61,6 +62,7 @@ Check in the MP4:
 
 - [ ] Video is smooth at 60 fps and audio is in sync, at the start and at the end
 - [ ] It has 6 audio tracks. In VLC: Audio → Audio Track. The tracks are Full mix, Mic, Discord, Game, Rest of system, Everything but your mic
+- [ ] If Windows never gave the game its own sound, the log says "making the full mix from the speakers" and saving takes longer
 - [ ] The Full mix has the game, Discord and your voice, each once: nothing hollow or echoing. Music played during the match isn't in it
 - [ ] The Game track has only game sound; the Discord track has only Discord (if Discord was in a call)
 

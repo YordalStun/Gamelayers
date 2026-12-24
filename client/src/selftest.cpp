@@ -371,6 +371,7 @@ void check_full_mix(const fs::path& where, Report& rep) {
   s.state = SessionState::Recording;
   s.files.push_back({"recording.mkv", 0, 0, 320, 180});
   s.tracks = default_tracks();
+  s.tracks.pop_back();  // as recorded before: an .mkv whose first track is the speakers
   save_session(sdir / L"session.json", s);
   recover_sessions(where);
   const auto back = load_session(sdir / L"session.json");
@@ -387,6 +388,106 @@ void check_full_mix(const fs::path& where, Report& rep) {
   bool kept = back.has_value();
   for (int t = 1; t < 5; ++t) kept &= tone_in(mp4, t, tones[(size_t)t]) > 0.1;
   rep.check(kept && tone_in(mp4, 5, 2400) > 0.1, "every sound also keeps its own track, unchanged");
+  fs::remove_all(where, ec);
+}
+
+// Records like the Recorder does: straight into an .mp4, the full mix made on the way, tones on
+// tracks 1 to 5. Halfway the file is copied as a crash would leave it. How long closing took, -1 = failed.
+int64_t record_live(const fs::path& mp4, const fs::path& crashed, const std::vector<float>& tones, int seconds) {
+  GpuDevice gpu;
+  VideoEncoder venc;
+  bool video = false;
+  if (gpu.create()) {
+    VideoSettings vs;
+    vs.width = 640;
+    vs.height = 360;
+    vs.fps = 30;
+    vs.kbps = 4000;
+    vs.encoder = "auto";
+    std::string err;
+    video = venc.open(&gpu, vs, &err);
+  }
+  Muxer mux;
+  std::vector<std::unique_ptr<AudioTrackEncoder>> enc;
+  std::vector<MuxStream> streams;
+  if (video) streams.push_back({venc.ctx(), "Video"});
+  const int base = video ? 1 : 0;
+  const auto tracks = default_tracks();
+  for (size_t t = 0; t < tracks.size(); ++t) {
+    enc.push_back(std::make_unique<AudioTrackEncoder>());
+    const int si = base + (int)t;
+    if (!enc.back()->open(160, [&mux, si](AVPacket* p) { mux.write(si, p, {1, kAudioRate}); })) return -1;
+    streams.push_back({enc.back()->ctx(), tracks[t].name});
+  }
+  LiveMix mix(3, [&](const float* d, int64_t n, int64_t pos) { enc[0]->write(d, n, pos); });
+  for (int k = 0; k < 3; ++k) enc[(size_t)k + 1]->set_tap([&mix, k](const float* d, int64_t n) { mix.add(k, d, n); });
+  std::string err;
+  if (!mux.open(mp4, streams, &err)) return -1;
+  std::vector<float> chunk(480 * 2);
+  for (int i = 0; i < seconds * 100; ++i) {
+    for (size_t t = 1; t < tracks.size(); ++t) {
+      for (int k = 0; k < 480; ++k) chunk[k * 2] = chunk[k * 2 + 1] = 0.2f * std::sin(6.2831853f * tones[t] * (float)((i * 480 + k) % kAudioRate) / kAudioRate);
+      enc[t]->write(chunk.data(), 480, (int64_t)i * 480);
+    }
+    if (video && i % 3 == 0) venc.encode(i / 3, [&](AVPacket* p) { mux.write(0, p, venc.ctx()->time_base); });
+    if (i == seconds * 50) {
+      std::error_code ec;
+      fs::copy_file(mp4, crashed, fs::copy_options::overwrite_existing, ec);
+    }
+  }
+  const int64_t t0 = steady_ms();
+  mix.finish();
+  if (video) venc.flush([&](AVPacket* p) { mux.write(0, p, venc.ctx()->time_base); });
+  for (auto& e : enc) e->flush();
+  return mux.close() ? steady_ms() - t0 : -1;
+}
+
+void check_ready_at_once(const fs::path& where, Report& rep) {
+  std::error_code ec;
+  fs::remove_all(where, ec);
+  const fs::path good = where / L"good.mp4", sdir = where / L"recordings" / L"2026-01-03_1200_lol";
+  fs::create_directories(sdir, ec);
+  const std::vector<float> tones = {0, 300, 600, 1200, 1800, 2400};
+  constexpr int kSeconds = 12;
+  const int64_t took = record_live(good, sdir / L"recording.mp4", tones, kSeconds);
+  auto mi = took >= 0 ? probe(good) : std::nullopt;
+  rep.check(mi && mi->audio_streams == 6 && !in_pieces(good) && std::llabs(mi->duration_ms - kSeconds * 1000) < 200,
+            std::format("a recording is an ordinary MP4 as soon as it stops ({} ms, {} ms long)", took, mi ? mi->duration_ms : -1));
+  auto mix_right = [&](const fs::path& f, std::string* got) {
+    bool ok = true;
+    for (int t = 1; t <= 5; ++t) {
+      const double v = tone_in(f, 0, tones[(size_t)t]), own = tone_in(f, t, tones[(size_t)t]);
+      ok &= own > 0.18 && (t <= 3 ? v > own * 0.93 && v < own * 1.05 : v < 0.005);
+      *got += std::format(" {}Hz {:.3f}/{:.3f}", (int)tones[(size_t)t], v, own);
+    }
+    return ok;
+  };
+  std::string got;
+  rep.check(mix_right(good, &got), "the full mix is made while recording:" + got);
+  if (ui::media_foundation_ready() && mi && mi->width) {
+    double rms = 0, hz = 0;
+    std::string order;
+    const bool heard = ui::windows_hears(good, 2, &rms, &hz, &order);
+    rep.check(heard && std::abs(hz - 600) < 60, std::format("Windows plays it: Discord's track is {} Hz", (int)hz));
+  }
+
+  // What a crash leaves behind.
+  Session s;
+  s.id = "2026-01-03_1200_lol";
+  s.game_id = "lol";
+  s.state = SessionState::Recording;
+  s.files.push_back({"recording.mp4", 0, 0, 640, 360});
+  s.tracks = default_tracks();
+  s.extra["mix_has_mic"] = s.extra["mix_no_rest"] = true;
+  save_session(sdir / L"session.json", s);
+  const bool pieces = in_pieces(sdir / L"recording.mp4");
+  recover_sessions(where / L"recordings");
+  const auto back = load_session(sdir / L"session.json");
+  mi = probe(sdir / L"recording.mp4");
+  got.clear();
+  rep.check(pieces && back && back->state == SessionState::Recovered && mi && mi->audio_streams == 6 && !in_pieces(sdir / L"recording.mp4") &&
+                mi->duration_ms > kSeconds * 500 - 2100 && mix_right(sdir / L"recording.mp4", &got),
+            std::format("a recording cut off by a crash is repaired ({} of {} ms kept)", mi ? mi->duration_ms : -1, kSeconds * 500));
   fs::remove_all(where, ec);
 }
 
@@ -600,6 +701,7 @@ int run_selftest() {
   }
 
   check_full_mix(fs::temp_directory_path() / L"LobbyTapesFullMix", rep);
+  check_ready_at_once(fs::temp_directory_path() / L"LobbyTapesReady", rep);
 
   rep.check(parse_hotkey("Ctrl+Alt+M").has_value() && !parse_hotkey("Ctrl+Banana").has_value(), "hotkey parsing");
   HICON ic = ui::make_tray_icon(ui::TrayState::Recording, 32);

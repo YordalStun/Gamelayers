@@ -5,6 +5,7 @@ Plain words, one line each, the biggest first.
 
 ## Next
 
+- Recordings are ready to watch the moment a game ends, however long it was. Click the "Saved" message to go straight to the match.
 - Recordings made on an HDR screen are no longer far too bright.
 - The full mix no longer sounds torn or hollow. It is your game, Discord and your mic now; music and other sounds of the PC stay on their own track.
 - The space next to a video shows your crew: who was in the match, their score and their kills. Click a kill to see it from their side.

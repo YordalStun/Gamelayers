@@ -1,4 +1,5 @@
 #pragma once
+#include <functional>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -40,7 +41,7 @@ struct MediaFile {
 
 struct Track {
   int index = 0;
-  std::string name;        // "Full mix", "Mic", "Discord", "Game", "Rest of system"
+  std::string name;        // "Full mix", "Mic", "Discord", "Game", "Rest of system", "Everything but your mic"
   std::string source;      // "mix" | "mic" | "discord" | "game" | "system" | "speakers"
 };
 
@@ -70,7 +71,7 @@ struct Session {
   void add_marker(Marker m);  // keeps markers sorted by time, ignores duplicate ids
 };
 
-std::vector<Track> default_tracks();
+std::vector<Track> default_tracks();  // of a new recording
 
 // Windows records each app on its own clock, so the same sound from two tracks played
 // together is a few ms apart and sounds hollow. "Rest of system" is all but the game,
@@ -85,6 +86,8 @@ nlohmann::json session_to_json(const Session& s);
 Session session_from_json(const nlohmann::json& j);
 bool save_session(const fs::path& file, const Session& s, std::string* err = nullptr);
 std::optional<Session> load_session(const fs::path& file);
+// Changes a part of the file as it is now, one change at a time: others may have added to it.
+bool edit_session(const fs::path& file, const std::function<void(Session&)>& change);
 
 // A session left in Recording state on disk was interrupted (crash, power cut).
 bool needs_recovery(const Session& s);

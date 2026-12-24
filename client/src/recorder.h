@@ -10,6 +10,7 @@
 #include "capture_wgc.h"
 #include "d3d.h"
 #include "gl/config.h"
+#include "gl/live_mix.h"
 #include "gl/session.h"
 #include "muxer.h"
 #include "video_encoder.h"
@@ -22,14 +23,15 @@ struct RecordTarget {
   DWORD pid = 0;
 };
 
-// Records one game session: one MKV (a new part only if the game changes
-// resolution), five audio tracks, markers in session.json. stop() converts
-// to MP4 and verifies before the MKV is removed.
+// Records one game session: one MP4 (a new part only if the game changes resolution), five
+// audio tracks and the full mix of them, markers in session.json. The MP4 can be watched as
+// soon as stop() returns.
 class Recorder {
  public:
   ~Recorder();
   bool start(const RecordTarget& t, const Config& cfg, std::string* err = nullptr);
-  // Stops and finishes the files. Slow (remux); call off the UI thread.
+  // Stops and finishes the files. Moments, but seconds in rare cases: call off the UI thread.
+  // The Library's pictures come after it: make_pictures.
   Session stop();
   bool recording() const { return running_; }
 
@@ -60,6 +62,7 @@ class Recorder {
   GpuDevice gpu_;
   WindowCapture capture_;
   std::vector<std::unique_ptr<AudioTrackEncoder>> audio_;
+  std::unique_ptr<LiveMix> mix_;  // feeds audio_[0], the full mix
   std::vector<std::unique_ptr<AudioCapture>> sources_;
 
   mutable std::mutex part_mu_;  // guards part_ (audio sinks write into it)
@@ -79,7 +82,10 @@ class Recorder {
   std::atomic<int64_t> dup_frames_{0};
 };
 
-// Finish sessions a crash left behind: remux whatever the MKV holds.
+// The pictures the Library shows of a match, taken from its finished video.
+void make_pictures(const fs::path& session_dir, Session s);
+
+// Finish sessions a crash left behind: repair whatever the recording holds.
 void recover_sessions(const fs::path& recordings_dir);
 
 }  // namespace gl

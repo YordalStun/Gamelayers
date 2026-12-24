@@ -5,6 +5,7 @@
 #include <vector>
 #include "ffmpeg.h"
 #include "gl/util.h"
+#include "recording_file.h"
 
 namespace gl {
 
@@ -14,23 +15,29 @@ struct MuxStream {
   std::string language = "und";
 };
 
-// Thread-safe MKV writer. Clusters close every 2 s and the file is flushed,
-// so a crash loses at most a couple of seconds.
+// Thread-safe writer of a recording. An .mp4 is written in pieces of a second and is an
+// ordinary MP4 the moment it's closed (see RecordingFile). An .mkv closes a cluster every 2 s.
+// Either way a crash loses at most a couple of seconds.
 class Muxer {
  public:
   ~Muxer() { close(); }
   bool open(const fs::path& path, const std::vector<MuxStream>& streams, std::string* err = nullptr);
   // pts/dts in `tb`; `offset` (in tb) is subtracted first, packets before it are dropped.
   void write(int stream, const AVPacket* pkt, AVRational tb, int64_t offset = 0);
-  void close();
+  // False if the file couldn't be finished: an .mp4 is then still in pieces (see in_pieces).
+  bool close();
   bool is_open() const { return fmt_ != nullptr; }
   int64_t bytes() const;
 
  private:
   mutable std::mutex mu_;
   AVFormatContext* fmt_ = nullptr;
+  RecordingFile file_;  // an .mp4's
+  bool mp4_ = false;
   int64_t last_flush_ = 0;
   bool failed_ = false;
+  int refused_ = 0;
+  std::vector<int64_t> last_dts_;
 };
 
 struct MediaInfo {
@@ -41,6 +48,8 @@ struct MediaInfo {
   std::string video_codec;
 };
 std::optional<MediaInfo> probe(const fs::path& path);
+// An .mp4 whose recording never got finished (a crash, a full drive). remux_to_mp4 onto itself repairs it.
+bool in_pieces(const fs::path& mp4);
 
 // MKV -> MP4 without re-encoding, then check the MP4 opens with the same
 // streams and length. The MKV is only deleted by the caller after this passes.

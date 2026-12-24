@@ -539,11 +539,7 @@ SyncWorker::Step SyncWorker::send_games(ServerApi& api, const MatchFolders& fold
 
 // Changes our part of a match's file and nothing else: it may have changed on disk since (a clip, a mark).
 bool SyncWorker::edit_extra(const fs::path& file, const char* key, const json& value) {
-  std::lock_guard lk(session_mu_);
-  auto now = load_session(file);
-  if (!now) return false;
-  now->extra[key] = value;
-  return save_session(file, *now);
+  return edit_session(file, [&](Session& now) { now.extra[key] = value; });
 }
 
 bool SyncWorker::made_in_lan_mode(const Session& s) const {

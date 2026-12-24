@@ -550,12 +550,10 @@ void LibraryWindow::click(float x, float y) {
     case H_CLIP_MODE: stop_multicam(); start_clip_mode(); break;
     case H_KEEP:
       if (auto* e = match()) {
-        auto s = load_session(fs::path(e->folder) / L"session.json");
-        if (s) {
-          s->kept = !s->kept;
-          save_session(fs::path(e->folder) / L"session.json", *s);
-          toast(s->kept ? L"Kept: this match is never removed or compressed automatically"
-                        : L"No longer kept: the storage cap and compression can include it");
+        bool kept = false;
+        if (edit_session(fs::path(e->folder) / L"session.json", [&](Session& s) { kept = s.kept = !s.kept; })) {
+          toast(kept ? L"Kept: this match is never removed or compressed automatically"
+                     : L"No longer kept: the storage cap and compression can include it");
           refresh();
         }
       }
@@ -682,14 +680,14 @@ void LibraryWindow::ensure_export_defaults() {
     background([=] {
       guarded("track levels", [&] {
         auto lv = audio_levels_db(file);
-        auto s = load_session(folder / L"session.json");
-        if (lv.empty() || !s) return;
-        s->extra["track_levels"] = lv;
-        std::string line;
-        for (size_t i = 0; i < lv.size(); ++i)
-          line += std::format("{}{} {:.0f} dB", i ? ", " : "", i < s->tracks.size() ? s->tracks[i].name : "?", lv[i]);
-        log_info("track levels of {}: {}", s->id, line);
-        save_session(folder / L"session.json", *s);
+        if (lv.empty()) return;
+        edit_session(folder / L"session.json", [&](Session& s) {
+          s.extra["track_levels"] = lv;
+          std::string line;
+          for (size_t i = 0; i < lv.size(); ++i)
+            line += std::format("{}{} {:.0f} dB", i ? ", " : "", i < s.tracks.size() ? s.tracks[i].name : "?", lv[i]);
+          log_info("track levels of {}: {}", s.id, line);
+        });
         PostMessageW(hw, WM_LEVELS_DONE, 0, 0);
       });
     });
@@ -807,15 +805,14 @@ void LibraryWindow::export_clip(int64_t start_ms, int64_t end_ms, const std::str
       std::error_code ec;
       fs::create_directories(folder / L"clips", ec);
       if (!cut_with_audio(src, folder / widen(name), start_ms - off, end_ms - off, plan, &err)) return false;
-      auto s = load_session(folder / L"session.json");
-      if (!s) return false;
-      if (!s->extra.contains("clips") || !s->extra["clips"].is_array()) s->extra["clips"] = nlohmann::json::array();
-      auto& list = s->extra["clips"];
-      for (size_t i = 0; i < list.size(); ++i)
-        if (js(list[i], "file") == name) { list.erase(i); break; }
-      list.push_back({{"file", name}, {"start_ms", start_ms}, {"end_ms", end_ms}, {"label", label.empty() ? "Clip" : label}, {"audio", audio_note}});
-      if (highlight >= 0 && highlight < (int)s->highlights.size()) s->highlights[highlight].file = name;
-      return save_session(folder / L"session.json", *s);
+      return edit_session(folder / L"session.json", [&](Session& s) {
+        if (!s.extra.contains("clips") || !s.extra["clips"].is_array()) s.extra["clips"] = nlohmann::json::array();
+        auto& list = s.extra["clips"];
+        for (size_t i = 0; i < list.size(); ++i)
+          if (js(list[i], "file") == name) { list.erase(i); break; }
+        list.push_back({{"file", name}, {"start_ms", start_ms}, {"end_ms", end_ms}, {"label", label.empty() ? "Clip" : label}, {"audio", audio_note}});
+        if (highlight >= 0 && highlight < (int)s.highlights.size()) s.highlights[highlight].file = name;
+      });
     }, false);
     auto* msg = new std::wstring(ok ? L"Clip saved: " + widen(name.substr(6))
                                     : L"Couldn't save the clip" + (err.empty() ? L"" : L": " + widen(err)));

@@ -31,16 +31,16 @@ Related docs: `DESIGN.md` (architecture and decisions), `GAME_PACKS.md` (game pa
 ### 1.2 Recording pipeline
 - Capture the game window with WGC. Works for windowed, borderless and fullscreen.
 - Hardware-encode with NVENC. Live codec: **H.264** by default. **HEVC (H.265)** and **AV1** (RTX 40-series and newer only) under Advanced.
-- Save each session as **one MKV file**, written in small chunks (about every 2 s) so a crash loses only the last few seconds.
-- When the game closes, convert (remux) the MKV to MP4 with no quality loss and all five audio tracks. The MKV is deleted only after the MP4 is checked.
+- Save each session as **one MP4 file**, written in pieces of about a second so a crash loses only the last few seconds.
+- When the game closes, the file is finished on the spot: ready to watch in about a second, nothing converted or copied. The full mix is made while recording; pictures follow in the background.
 - A new file is started only if the game changes resolution mid-session.
-- **Acceptance:** a 1-hour session survives an app crash with at most the last 5 seconds lost, and the recovered MKV is converted to MP4 on the next start.
+- **Acceptance:** a 1-hour session is ready to watch within 2 seconds, and survives an app crash with at most the last 5 seconds lost; the next start repairs it.
 
 ### 1.3 Audio layers (five tracks per file)
 
 | Track | Layer | Source |
 |---|---|---|
-| 0 | Full mix | Game, Discord and mic (made from tracks 1 to 3 when the recording ends) |
+| 0 | Full mix | Game, Discord and mic (tracks 1 to 3, added up while recording) |
 | 1 | Mic | Default capture device |
 | 2 | Discord | Discord desktop app audio only (per-process loopback) |
 | 3 | Game | Game process audio only |
@@ -408,7 +408,7 @@ The three old welcome pages are gone. The new setup is in the app: `client/src/u
 
 ## 9. Also decided
 
-- **Recording file:** one MKV per session (crash-safe), converted to MP4 when the game closes. No 60 s segment files.
+- **Recording file:** one MP4 per session (crash-safe), ready to watch when the game closes. No 60 s segment files.
 - **Server OS:** probably Windows, but kept open. The server must build and run on both Windows and Linux.
 - **Server budget:** under $10/month (the 2 vCPU, 2 GB RAM, 100 GB VPS in `DESIGN.md` 8.1).
 - **Group size:** one group of 5 on 100 GB. Weekly upload cap 9 GB per friend (about 6 hours of play), plus a 10 GB reserve for full-quality requests.

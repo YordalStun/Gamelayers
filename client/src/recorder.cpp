@@ -19,25 +19,29 @@ std::string part_name(int index, const char* ext) {
   return index == 1 ? std::string("recording.") + ext : "recording_part" + std::to_string(index) + "." + ext;
 }
 
-// What the speakers track is called once the full mix is a track of its own.
-std::string speakers_name(const std::vector<int>& from) { return from.front() == 0 ? "Without your mic" : "Everything but your mic"; }
+// What the speakers track is called beside a full mix made of `from`.
+std::string speakers_name(const Session& s, const std::vector<int>& from) {
+  return from.front() == 0 || s.tracks[(size_t)from.front()].source == "speakers" ? "Without your mic" : "Everything but your mic";
+}
 
-// The first track is recorded from the speakers: no mic, but music, browser and every other
-// sound of the PC. Once the MP4 exists, the real full mix is made from the game, Discord and
-// mic tracks (see full_mix_tracks). Tracks become Full mix, Mic, Discord, Game, Rest of
-// system, and last what the speakers played.
-bool make_full_mix(const fs::path& mp4, const Session& s, const std::vector<int>& from) {
+// Puts a full mix made of these tracks into a finished MP4. New recordings mix while they record,
+// so it's only for one whose game track stayed silent (then the speakers and the mic), and for an
+// .mkv from before, whose first track is the speakers: that one moves to the end.
+bool make_full_mix(const fs::path& mp4, Session& s, const std::vector<int>& from) {
   auto before = probe(mp4);
   if (from.empty() || !before || before->audio_streams != (int)s.tracks.size()) return false;
+  const bool old = !s.extra.value("mix_has_mic", false);
   AudioPlan plan;
   plan.mix = from;
   plan.mix_title = "Full mix";
   for (int i = 1; i < (int)s.tracks.size(); ++i) {
     plan.copy.push_back(i);
-    plan.copy_titles.push_back(s.tracks[i].name);
+    plan.copy_titles.push_back(s.tracks[i].source == "speakers" ? speakers_name(s, from) : s.tracks[i].name);
   }
-  plan.copy.push_back(0);
-  plan.copy_titles.push_back(speakers_name(from));
+  if (old) {
+    plan.copy.push_back(0);
+    plan.copy_titles.push_back(speakers_name(s, from));
+  }
   const fs::path tmp = fs::path(mp4.wstring() + L".mix.mp4");
   std::string err;
   const int64_t t0 = steady_ms();
@@ -47,7 +51,7 @@ bool make_full_mix(const fs::path& mp4, const Session& s, const std::vector<int>
   }
   auto after = probe(tmp);
   std::error_code ec;
-  if (!after || after->audio_streams != before->audio_streams + 1 || std::llabs(after->duration_ms - before->duration_ms) > 2000) {
+  if (!after || after->audio_streams != before->audio_streams + (old ? 1 : 0) || std::llabs(after->duration_ms - before->duration_ms) > 2000) {
     log_warn("the full mix didn't verify (kept as it was)");
     fs::remove(tmp, ec);
     return false;
@@ -62,30 +66,52 @@ bool make_full_mix(const fs::path& mp4, const Session& s, const std::vector<int>
 }
 
 void tracks_after_full_mix(Session& s, const std::vector<int>& from) {
-  auto old = s.tracks;
-  s.tracks.clear();
-  s.tracks.push_back({0, "Full mix", "mix"});
-  for (int i = 1; i < (int)old.size(); ++i) s.tracks.push_back({i, old[i].name, old[i].source});
-  s.tracks.push_back({(int)old.size(), speakers_name(from), "speakers"});
+  const std::string speakers = speakers_name(s, from);
+  const bool whole = speakers == "Without your mic";  // the full mix has the rest of the system in it too
+  if (!s.extra.value("mix_has_mic", false)) s.tracks.push_back({(int)s.tracks.size(), speakers, "speakers"});
+  for (auto& t : s.tracks) if (t.source == "speakers") t.name = speakers;
   s.extra["mix_has_mic"] = true;
-  if (from.front() != 0) s.extra["mix_no_rest"] = true;
+  if (whole) s.extra.erase("mix_no_rest");
+  else s.extra["mix_no_rest"] = true;
 }
 
-// Finish one session folder: MKV parts -> verified MP4, highlights, state.
-void finalize_files(const fs::path& dir, Session& s, const Config* cfg) {
+void remember_levels(Session& s, const std::vector<double>& lv) {
+  std::string line;
+  for (size_t i = 0; i < lv.size(); ++i)
+    line += std::format("{}{} {:.0f} dB", i ? ", " : "", i < s.tracks.size() ? s.tracks[i].name : "track " + std::to_string(i + 1), lv[i]);
+  if (lv.empty()) return;
+  s.extra["track_levels"] = lv;
+  log_info("track levels: {}", line);
+}
+
+// Finish one session folder: working files, highlights. The files of a recording that ended
+// normally are finished already, so this takes moments; one that was cut off is repaired first,
+// and an .mkv (how it was before) becomes an .mp4. `levels`: how loud each track was, if known.
+void finalize_files(const fs::path& dir, Session& s, const Config* cfg, std::vector<double> levels = {}) {
   int mixed = 0, made = 0;
   std::vector<int> mix_from;
   for (auto& f : s.files) {
     fs::path p = dir / f.name;
+    std::error_code ec;
+    std::string err;
+    if (p.extension() == ".mp4") {
+      if (in_pieces(p)) {
+        log_warn("{} wasn't finished: repairing it", f.name);
+        if (!remux_to_mp4(p, p, &err)) log_error("repairing {} failed: {} (kept as it is)", f.name, err);
+      }
+      if (auto mi = probe(p)) {
+        f.duration_ms = mi->duration_ms;
+        if (mi->width) { f.width = mi->width; f.height = mi->height; }
+      }
+      continue;
+    }
     if (p.extension() != ".mkv") continue;
     fs::path mp4 = p;
     mp4.replace_extension(".mp4");
-    std::error_code ec;
     if (!fs::exists(p, ec)) {
       if (fs::exists(mp4, ec)) f.name = narrow(mp4.filename().wstring());
       continue;
     }
-    std::string err;
     if (remux_to_mp4(p, mp4, &err)) {
       if (auto mi = probe(mp4)) {
         f.duration_ms = mi->duration_ms;
@@ -104,20 +130,23 @@ void finalize_files(const fs::path& dir, Session& s, const Config* cfg) {
     }
   }
   if (made > 0 && mixed == made) tracks_after_full_mix(s, mix_from);
-  // How loud each track is: shows silent tracks in the Library and in the log.
-  if (!s.files.empty()) {
-    auto lv = audio_levels_db(dir / widen(s.files.front().name));
-    std::string line;
-    for (size_t i = 0; i < lv.size(); ++i)
-      line += std::format("{}{} {:.0f} dB", i ? ", " : "", i < s.tracks.size() ? s.tracks[i].name : "track " + std::to_string(i + 1), lv[i]);
-    if (!lv.empty()) {
-      s.extra["track_levels"] = lv;
-      log_info("track levels: {}", line);
+  // The game's own track stayed silent, but there was sound: the live full mix misses the game.
+  auto measure = [&] { if (!s.files.empty()) levels = audio_levels_db(dir / widen(s.files.front().name)); };
+  if (levels.empty()) measure();
+  if (!levels.empty() && s.extra.value("mix_no_rest", false)) {
+    const auto from = full_mix_tracks(s, levels);
+    if (!from.empty() && s.tracks[(size_t)from.front()].source == "speakers") {
+      log_warn("no sound from the game itself: making the full mix from the speakers");
+      int done = 0;
+      for (auto& f : s.files) done += make_full_mix(dir / f.name, s, from);
+      if (done == (int)s.files.size()) tracks_after_full_mix(s, from);
+      measure();
     }
   }
+  // How loud each track is: shows silent tracks in the Library and in the log.
+  remember_levels(s, levels);
   const int pre = cfg ? cfg->highlight_pre_s : 30, post = cfg ? cfg->highlight_post_s : 10;
   s.highlights = build_highlights(s.markers, s.duration_ms(), pre * 1000LL, post * 1000LL);
-  make_thumbnails(dir, s);  // the Library's pictures; harmless if it can't
 }
 
 }  // namespace
@@ -163,6 +192,8 @@ bool Recorder::start(const RecordTarget& t, const Config& cfg, std::string* err)
     session_.state = SessionState::Recording;
     session_.app_build = version_full();
     session_.tracks = default_tracks();
+    session_.extra["mix_has_mic"] = true;  // mixed while recording, of the game, Discord and the mic
+    session_.extra["mix_no_rest"] = true;
     session_.extra["gpu"] = gpu_.adapter_name;
   }
 
@@ -178,6 +209,11 @@ bool Recorder::start(const RecordTarget& t, const Config& cfg, std::string* err)
     });
     audio_.push_back(std::move(enc));
   }
+  mix_ = std::make_unique<LiveMix>(3, [out = audio_[0].get()](const float* d, int64_t n, int64_t pos) { out->write(d, n, pos); });
+  int inputs = 0;
+  for (size_t i = 0; i < tracks.size(); ++i)
+    if (const auto& s = tracks[i].source; s == "mic" || s == "discord" || s == "game")
+      audio_[i]->set_tap([m = mix_.get(), k = inputs++](const float* d, int64_t n) { m->add(k, d, n); });
   int rw = 0, rh = 0;
   recording_size(capture_.width(), capture_.height(), capture_.can_scale() ? cfg.max_height : 0, &rw, &rh);
   if (rw != (capture_.width() & ~1) || rh != (capture_.height() & ~1))
@@ -195,10 +231,11 @@ bool Recorder::start(const RecordTarget& t, const Config& cfg, std::string* err)
     return DWORD{0};
   };
   for (size_t i = 0; i < tracks.size(); ++i) {
-    auto src = std::make_unique<AudioCapture>();
     const auto& s = tracks[i].source;
+    if (s == "mix") continue;  // made of the others
+    auto src = std::make_unique<AudioCapture>();
     AudioTrackEncoder* enc = audio_[i].get();
-    if (s == "mix") src->start(s, AudioKind::SystemMix, enc, t0_);
+    if (s == "speakers") src->start(s, AudioKind::SystemMix, enc, t0_);
     else if (s == "mic") {
       src->set_mono(cfg.mic_mono);
       src->start(s, AudioKind::Mic, enc, t0_, {}, mic);
@@ -236,7 +273,7 @@ bool Recorder::open_part(int w, int h, std::string* err) {
   const int64_t since = part->start_100ns - t0_;
   part->first_frame = index == 1 ? 0 : since * vs.fps / 10'000'000;
   part->audio_offset = index == 1 ? 0 : since * kAudioRate / 10'000'000;
-  part->file.name = part_name(index, "mkv");
+  part->file.name = part_name(index, "mp4");
   part->file.start_ms = since / 10'000;
   part->file.width = part->video->width();
   part->file.height = part->video->height();
@@ -372,7 +409,13 @@ Session Recorder::stop() {
   stop_ = true;
   if (video_thread_.joinable()) video_thread_.join();
   for (auto& s : sources_) s->stop();
-  for (auto& a : audio_) a->flush();
+  const int64_t t0 = steady_ms();
+  mix_->finish();
+  std::vector<double> levels;
+  for (auto& a : audio_) {
+    a->flush();
+    levels.push_back(a->level_db());
+  }
   close_part();
   capture_.stop();
   sources_.clear();
@@ -387,14 +430,23 @@ Session Recorder::stop() {
     s = session_;
   }
   audio_.clear();
-  finalize_files(dir_, s, &cfg_);
+  mix_.reset();
+  finalize_files(dir_, s, &cfg_, levels);
   s.state = SessionState::Complete;
   {
     std::lock_guard lk(session_mu_);
     session_ = s;
     save_session_locked();
   }
+  log_info("ready to watch {} ms after the recording stopped", steady_ms() - t0);
   return s;
+}
+
+void make_pictures(const fs::path& dir, Session s) {
+  if (!make_thumbnails(dir, s)) return;
+  edit_session(dir / L"session.json", [&](Session& now) {
+    for (auto* key : {"thumb", "thumbs"}) if (s.extra.contains(key)) now.extra[key] = s.extra[key];
+  });
 }
 
 void recover_sessions(const fs::path& root) {
@@ -406,6 +458,7 @@ void recover_sessions(const fs::path& root) {
     if (!s || !needs_recovery(*s)) continue;
     log_warn("recovering interrupted session {}", s->id);
     finalize_files(e.path(), *s, nullptr);
+    make_thumbnails(e.path(), *s);  // the Library's pictures; harmless if it can't
     s->state = SessionState::Recovered;
     if (s->ended_utc.empty()) s->ended_utc = utc_iso(unix_ms());
     save_session(file, *s);

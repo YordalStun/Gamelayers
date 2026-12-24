@@ -9,7 +9,7 @@ This document turns the features in `TODO.md` into a technical design. It is wri
 - **Lightweight:** under 30 MB installed, idle CPU under 1%, idle RAM under 80 MB, fast startup (under 1 s to tray).
 - **Native:** C++20, Win32 / WinUI, no bundled browser or heavy runtime.
 - **Non-blocking capture:** the recorder must never stall the game. All encoding and disk writes happen off the render path.
-- **Crash-safe:** each session is one MKV file written in small chunks, so a crash loses only the last few seconds.
+- **Crash-safe:** each session is one MP4 written in pieces of a second, so a crash loses only the last few seconds.
 
 ---
 
@@ -36,7 +36,7 @@ The app is one process with separate subsystems, each on its own thread(s), talk
                     v          |         v
               +-----+----------v--+  +---+-----------+
               | Session writer     |  | Sidecar index |
-              | (MKV, then MP4)    |  | (markers JSON)|
+              | (one MP4)          |  | (markers JSON)|
               +---------+----------+  +---+-----------+
                         |                 |
               +---------v-----------------v---+
@@ -57,7 +57,7 @@ The app is one process with separate subsystems, each on its own thread(s), talk
 | **Capture** | Captures the game window using WGC; falls back to DXGI duplication for window-less cases. Passes frames to the encoder. | 1 capture thread |
 | **Encoder** | Hardware encode (NVENC, AMF, QuickSync) via Media Foundation; software x264 fallback. | 1 encode thread |
 | **Audio** | Five WASAPI streams: mic (capture), Discord and game (per-process loopback), system (loopback minus those two), and the full mix. | 1 audio thread per stream |
-| **Session writer** | Writes encoded video and audio tracks into one MKV per session, flushing a cluster about every 2 s. Remuxes to MP4 when the session ends. | 1 I/O thread |
+| **Session writer** | Writes encoded video and audio tracks into one MP4 per session, in pieces of about 1 s. Closing it writes the index, and it is an ordinary MP4. | 1 I/O thread |
 | **Marker engine** | Receives markers from game packs (API, template matching), and manual input. Writes them to the sidecar index with a source tag. | 1 marker thread; template matching runs on a worker pool |
 | **Game pack loader** | Loads per-game packs (data files plus recognition rules). Packs can be updated without a full app update. See 4.4. | Runs on the controller thread at startup and on update |
 | **Highlight keeper** | After a session, cuts clips around markers (default -30 s to +10 s) and records them as highlight entries. | Runs on the controller thread, after stop |
@@ -74,14 +74,14 @@ The app is one process with separate subsystems, each on its own thread(s), talk
 2. Controller moves to **Recording** and opens a new session folder.
 3. Capture attaches to the game window. Window-to-process matching uses the process ID.
 4. Encoder and audio streams start. Frames and samples are queued.
-5. Session writer writes one **MKV** file (`recording.mkv`). It closes a Matroska cluster and flushes it to disk about every **2 s**, so the file is playable up to the last flush if the app or PC crashes.
-6. Game exits: capture stops, streams flush, the MKV is closed.
-7. The MKV is remuxed (stream copy, no re-encode) to `recording.mp4`. The MP4 is checked with the audio integrity rule (section 3.3) and for matching duration. Only then is the MKV deleted. If the remux or check fails, the MKV is kept and the session still plays from it.
-8. The session is marked complete. Highlight keeper runs and the session is ready for timeline review.
+5. Session writer writes one **MP4** (`recording.mp4`) in pieces of about **1 s** that each stand on their own, so the file is playable up to the last piece if the app or PC crashes. The full mix is added up from the mic, Discord and game tracks while recording, and so is how loud each track is.
+6. Game exits: capture stops, streams flush, and an index of the whole file is written to its end. Only once the index is on the drive are a few bytes at the front changed, which makes it an ordinary MP4. If there is no room for the index, the file stays in pieces and can still be repaired.
+7. The session is marked complete and can be watched. This takes about a second, however long the match was: nothing is converted or copied.
+8. The Library's pictures are made afterwards, in the background. Clicking the "Saved" notification opens the match.
 
-**Crash recovery:** on start, any session with an MKV and no `complete` flag is marked *recovered*, and steps 7 and 8 run on it.
+**Crash recovery:** on start, any session without the `complete` flag is marked *recovered*. A recording still in pieces is copied into an ordinary MP4 (no re-encode), which replaces it only after it is checked. An `.mkv` from before build 175 is converted the same way.
 
-**Why MKV first:** a normal MP4 is only playable once its index is written at the end, so a crash would lose the whole session. MKV stays playable while it is written. Media Foundation has no MKV writer, so a Matroska muxer is needed (libavformat, or a small in-house writer). Decision recorded in section 11.
+**Why not MKV first:** that is how it was at first. Turning the MKV into an MP4 and adding the full mix meant writing the whole recording about four times after the game, just when people want to watch it.
 
 ### 3.2 Capture and encoding (decided)
 
@@ -89,7 +89,7 @@ The app is one process with separate subsystems, each on its own thread(s), talk
 - API: **Windows Graphics Capture (WGC)**. The capture item is created from the game's window handle (`CreateForWindow`), not from a monitor (`CreateForMonitor`). Only that window's pixels are captured.
 - Works for windowed, borderless and fullscreen games. Windows 11 can hide the capture border (`IsBorderRequired = false`); we use that on the Windows 11 test PC.
 - Not used: DXGI Desktop Duplication, because it captures whole monitors.
-- If the game window is closed or moved to another monitor, the session continues on the new window. If the window disappears, recording pauses (the MKV stays open) and resumes when it returns.
+- If the game window is closed or moved to another monitor, the session continues on the new window. If the window disappears, recording pauses (the file stays open) and resumes when it returns.
 - Anti-cheat or protected games that block WGC: the session records audio, shows a clear notice, and the failure is logged (see section 9).
 
 **Hardware encoding: NVIDIA NVENC (first target).**
@@ -122,7 +122,7 @@ The app is one process with separate subsystems, each on its own thread(s), talk
 **Capture details**
 
 - The game window is captured with WGC (see above).
-- If the game window changes size, the encoder reinitialises at the new resolution and the session continues in a new part file (`recording_part2.mkv`, and so on). This is the only case where a session has more than one file. The default is "match the game's resolution".
+- If the game window changes size, the encoder reinitialises at the new resolution and the session continues in a new part file (`recording_part2.mp4`, and so on). This is the only case where a session has more than one file. The default is "match the game's resolution".
 - Frame pacing: the capture callback writes into a fixed ring buffer of 4 frames. If the encoder falls behind, the oldest frame is dropped and the drop count is logged. This prevents stalls in the game.
 
 ### 3.3 Audio layers
@@ -131,7 +131,7 @@ Each session file contains these tracks, in this order:
 
 | Track | Source | How captured |
 |---|---|---|
-| 0 | Full mix | Tracks 1 to 3 added together when the recording ends. While recording, and if the game's own track stays silent: loopback of the default render device |
+| 0 | Full mix | Tracks 1 to 3 added together while recording. If the game's own track stays silent it is made again from the speakers and the mic when the recording ends |
 | 1 | Mic | Default capture device |
 | 2 | Discord | Per-process loopback (Discord PID tree) |
 | 3 | Game | Per-process loopback (game PID tree) |
@@ -384,7 +384,7 @@ Peer-to-peer video was dropped: friends are often mid-game, and sending a 20 GB 
 %USERPROFILE%\Videos\LobbyTapes\
   recordings\
     2026-12-20_2114_lol\
-      recording.mp4        # recording.mkv while recording, or if the remux failed
+      recording.mp4        # written while recording
       session.json
   archive\
     2026-12-20_2114_lol.<codec>.mkv
@@ -393,7 +393,7 @@ Peer-to-peer video was dropped: friends are often mid-game, and sending a 20 GB 
   config.json
 ```
 
-- Recordings are written as MKV and kept as MP4, with all five audio tracks. Archive files use MKV for more codec options (e.g. VVC).
+- Recordings are MP4 from the start, with all audio tracks. Archive files use MKV for more codec options (e.g. VVC).
 - `config.json` stores user settings (per-game list, hotkeys, paths, caps, schedule).
 
 ---
@@ -509,7 +509,7 @@ This replaces the earlier plan with an admin key file, approval on the server an
 - **Marker detection:** template matching for icons, plus game APIs where available. No OCR in v1.
 - **Game support:** game packs, updated separately from the app.
 - **Test GPU:** NVIDIA (NVENC) first.
-- **Recording file:** one MKV per session, flushed about every 2 s, remuxed to MP4 at session end (section 3.1). No 60 s segments.
+- **Recording file:** one MP4 per session, written in pieces of about 1 s and finished on the spot when the game closes (section 3.1). No 60 s segments.
 - **Server platform:** probably Windows, kept open; the server builds for Windows and Linux.
 - **Server budget:** under $10/month. Sized for **one group of 5** on 100 GB: 9 GB weekly upload cap per friend, 10 GB full-quality reserve (section 8.1).
 - **Admin:** inside the app, for the owner's account (sections 8.2 and 8.3). No authenticator app.

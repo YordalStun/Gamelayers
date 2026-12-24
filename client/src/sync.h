@@ -76,7 +76,6 @@ class SyncWorker {
   std::atomic<int> lan_waiting_{0};
   std::atomic<int64_t> lan_waiting_bytes_{0};
   std::atomic<bool> no_played_{false};   // an older server that doesn't know about it
-  std::mutex session_mu_;                // changing a session.json, one at a time
   std::string state_ = "idle", game_id_, game_name_, match_key_;
   std::string current_;                // the transfer being worked on
   std::atomic<bool> in_game_{false};

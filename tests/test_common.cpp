@@ -11,6 +11,7 @@
 #include "gl/highlights.h"
 #include "gl/json_safe.h"
 #include "gl/limiter.h"
+#include "gl/live_mix.h"
 #include "gl/schedule.h"
 #include "gl/session.h"
 #include "gl/storage_policy.h"
@@ -159,7 +160,7 @@ TEST("session: save, load, recovery state") {
   CHECK(save_session(dir / "session.json", s));
   auto back = load_session(dir / "session.json");
   CHECK(back.has_value());
-  CHECK_EQ(back->tracks.size(), size_t{5});
+  CHECK_EQ(back->tracks.size(), size_t{6});
   CHECK_EQ(back->tracks[2].source, std::string("discord"));
   CHECK_EQ(back->markers[0].time_ms, int64_t{1234});
   CHECK(back->markers[0].source == MarkerSource::Manual);
@@ -172,7 +173,11 @@ TEST("session: save, load, recovery state") {
 
 TEST("full mix: game, Discord and mic, never the rest of the system") {
   Session s;
-  s.tracks = default_tracks();  // mix, mic, discord, game, system
+  s.tracks = default_tracks();  // mix, mic, discord, game, system, speakers
+  CHECK((full_mix_tracks(s, {-20, -30, -30, -20, -30, -20}) == std::vector<int>{1, 2, 3}));
+  CHECK((full_mix_tracks(s, {-20, -30, -30, -120, -30, -20}) == std::vector<int>{5, 1}));       // the game's own track didn't work
+  CHECK((full_mix_tracks(s, {-40, -30, -30, -120, -120, -120}) == std::vector<int>{1, 2, 3}));  // nothing played at all
+  s.tracks.pop_back();  // before: the speakers were the first track
   CHECK((full_mix_tracks(s, {-20, -30, -30, -20, -30}) == std::vector<int>{1, 2, 3}));
   CHECK((full_mix_tracks(s, {}) == std::vector<int>{1, 2, 3}));
   CHECK((full_mix_tracks(s, {-120, -30, -30, -120, -120}) == std::vector<int>{1, 2, 3}));  // nothing played at all
@@ -186,7 +191,6 @@ TEST("full mix: game, Discord and mic, never the rest of the system") {
 TEST("tracks that share a sound are never played together") {
   Session s;
   s.tracks = default_tracks();
-  s.tracks.push_back({5, "Everything but your mic", "speakers"});
   enum { Mix, Mic, Discord, Game, Rest, Speakers };
   s.extra["mix_has_mic"] = true;
   CHECK(track_contains(s, Mix, Rest));  // recordings from before
@@ -203,6 +207,42 @@ TEST("tracks that share a sound are never played together") {
   CHECK(!tracks_overlap(s, Mic, Discord));
   CHECK(!tracks_overlap(s, Game, Discord));
   CHECK(!tracks_overlap(s, Mix, Mix));
+}
+
+TEST("live mix: tracks line up, whichever comes first") {
+  std::vector<float> out;
+  LiveMix mix(3, [&](const float* d, int64_t n, int64_t pos) {
+    CHECK_EQ(pos * 2, (int64_t)out.size());
+    out.insert(out.end(), d, d + n * 2);
+  });
+  auto part = [](int64_t from, int64_t n, float step) {
+    std::vector<float> v;
+    for (int64_t i = 0; i < n; ++i) { v.push_back((float)((from + i) % 100) * step); v.push_back(0.001f); }
+    return v;
+  };
+  mix.add(0, part(0, 1000, 0.001f).data(), 1000);
+  CHECK(out.empty());  // waits for the others
+  mix.add(1, part(0, 300, 0.002f).data(), 300);
+  mix.add(2, nullptr, 5000);  // silence
+  CHECK_EQ(out.size(), size_t{600});
+  mix.add(1, part(300, 700, 0.002f).data(), 700);
+  CHECK_EQ(out.size(), size_t{2000});
+  mix.finish();
+  CHECK_EQ(out.size(), size_t{10000});
+  for (int64_t i = 0; i < 1000; ++i) CHECK(std::fabs(out[(size_t)i * 2] - (float)(i % 100) * 0.003f) < 1e-5f);
+  CHECK(std::fabs(out[1] - 0.002f) < 1e-6f);
+  CHECK_EQ(out[2000 * 2], 0.f);
+}
+
+TEST("live mix: a track that stops doesn't hold the others up for good") {
+  int64_t given = 0;
+  LiveMix mix(2, [&](const float*, int64_t n, int64_t) { given += n; });
+  std::vector<float> second(96000, 0.1f);
+  for (int i = 0; i < 10; ++i) mix.add(0, second.data(), 48000);
+  CHECK_EQ(given, int64_t{48000 * 5});  // five seconds behind
+  mix.add(1, second.data(), 48000);     // too late to be heard, and nothing breaks
+  mix.finish();
+  CHECK_EQ(given, int64_t{48000 * 10});
 }
 
 TEST("limiter: quiet sound is untouched, loud sound stays under full scale") {
