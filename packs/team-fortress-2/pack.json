@@ -1,0 +1,60 @@
+{
+  "schema": 2,
+  "id": "team-fortress-2",
+  "name": "Team Fortress 2",
+  "version": 1,
+  "min_build": 0,
+  "tells": "Every kill and death",
+  "runs": ["tf_win64.exe", "tf.exe", {"exe": "hl2.exe", "title": "Team Fortress 2"}],
+  "ask": [{"name": "me", "text": "Your name in Team Fortress 2 (usually your Steam name)"}],
+  "guide": {
+    "steps": [
+      {
+        "text": "In Steam, right-click Team Fortress 2 in your library and choose Properties.",
+        "draw": {
+          "title": "Your Steam library",
+          "rows": [["Team Fortress 2", "Right-click", 1], ["Play", ""], ["Manage", ""], ["Properties…", "Click this", 1]]
+        }
+      },
+      {
+        "text": "On the General tab, put this in Launch Options. If there is something in it already, add a space and then this.",
+        "copy": "-condebug -conclearlog",
+        "draw": {
+          "title": "Team Fortress 2",
+          "tabs": ["General", "Compatibility", "Updates", "Installed Files"],
+          "tab": 0,
+          "rows": [["Launch Options", "-condebug -conclearlog", 1]]
+        }
+      },
+      {"text": "Close the window and start the game again. That was all."}
+    ]
+  },
+  "from": {"log": {"kind": "log", "files": ["{game}/*/console.log"]}},
+  "vars": {"me": null, "kills": 0, "deaths": 0},
+  "rules": [
+    {
+      "on": "log",
+      "has": " killed ",
+      "line": "^%me% killed (.+) with ([\\w ]+)\\.( \\(crit\\))?\\s*$",
+      "set": {"kills": "kills + 1"},
+      "mark": {
+        "label": "{if($3 == '', 'Killed ', 'Crit on ')}{$1}",
+        "high": true,
+        "kind": "kill",
+        "detail": {"with": "$2"},
+        "streak": {"ms": 8000, "3": "Triple kill", "5": "Five in a row"}
+      }
+    },
+    {
+      "on": "log",
+      "has": " killed ",
+      "line": "^(.+) killed %me% with ([\\w ]+)\\.( \\(crit\\))?\\s*$",
+      "set": {"deaths": "deaths + 1"},
+      "mark": {"label": "Killed by {$1}", "high": false, "kind": "death", "detail": {"with": "$2"}}
+    },
+    {"on": "log", "line": "^%me% (suicided|died)\\.\\s*$", "set": {"deaths": "deaths + 1"}, "mark": {"label": "Died", "high": false, "kind": "death"}},
+    {"on": "log", "has": " killed ", "line": "^(.+ killed .+) with [\\w ]+\\.", "sync": "{$1}"},
+    {"on": "log", "has": "Map: ", "line": "^Map: (\\S+)", "mark": {"label": "Playing {$1}", "high": false, "kind": "area"}}
+  ],
+  "stats": {"kills": "kills", "deaths": "deaths"}
+}

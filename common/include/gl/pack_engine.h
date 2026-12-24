@@ -65,7 +65,9 @@ struct Setup {             // something to switch on, in a file of the game. See
   nlohmann::json what;
 };
 
-struct GuideStep { std::string text; std::string shot; nlohmann::json draw; };
+// One step of "how to switch it on". `draw` is a small picture of the menu, drawn by the app:
+// {"title": "Settings", "tabs": ["Audio", "Telemetry"], "tab": 1, "rows": [["UDP Telemetry", "On", 1]]}; 1: ringed.
+struct GuideStep { std::string text, copy, shot; nlohmann::json draw; };
 
 struct Program { std::string exe, title; };  // the title only when the exe says nothing (javaw.exe)
 

@@ -1,0 +1,74 @@
+{
+  "schema": 2,
+  "id": "forza-horizon-6",
+  "name": "Forza Horizon 6",
+  "version": 1,
+  "min_build": 0,
+  "tells": "Races, places won, best laps, crashes and speed records",
+  "runs": ["ForzaHorizon6.exe", "forza_horizon_6.exe"],
+  "guide": {
+    "link": "https://support.forza.net/hc/en-us/articles/51744149102611-Forza-Horizon-6-Data-Out-Documentation",
+    "steps": [
+      {
+        "text": "In the game open Settings, then HUD and Gameplay, and go all the way down.",
+        "draw": {"title": "Settings", "rows": [["Video", ""], ["Controls", ""], ["HUD and Gameplay", "Open this", 1], ["Audio", ""]]}
+      },
+      {
+        "text": "Switch Data Out on and fill in these two lines.",
+        "draw": {"title": "HUD and Gameplay", "rows": [["Data Out", "On", 1], ["Data Out IP Address", "127.0.0.1", 1], ["Data Out IP Port", "5400", 1]]}
+      },
+      {"text": "Go back and drive. That was all."}
+    ]
+  },
+  "from": {"udp": {"kind": "udp", "port": 5400}},
+  "vars": {"racing": 0, "races": 0, "top": 0},
+  "reads": [
+    {
+      "as": "c",
+      "of": "udp",
+      "least": 315,
+      "when": "on == 1",
+      "take": {
+        "on": ["i32", 0],
+        "speed": ["f32", 256],
+        "dist": ["f32", 292],
+        "best": ["f32", 296],
+        "last": ["f32", 300],
+        "race": ["f32", 308],
+        "lap": ["u16", 312],
+        "pos": ["u8", 314]
+      }
+    }
+  ],
+  "rules": [
+    {
+      "on": "c",
+      "when": "became(c.pos > 0)",
+      "set": {"racing": "1"},
+      "mark": {"label": "Race started", "high": false, "kind": "start"},
+      "sync": "race"
+    },
+    {
+      "on": "c",
+      "when": "racing and c.pos > 0 and fell(c.pos) and c.race > 5",
+      "gap_ms": 3000,
+      "mark": {"label": "Up to P{c.pos}", "high": "c.pos == 1", "kind": "place"}
+    },
+    {"on": "c", "when": "c.pos > 0 and changed(c.best) and c.best > 0", "mark": {"label": "Best lap {lap(c.best)}", "high": false, "kind": "lap"}},
+    {
+      "on": "c",
+      "when": "racing and became(c.pos == 0)",
+      "set": {"racing": "0", "races": "races + 1"},
+      "mark": {"label": "{if(was(c.pos) == 1, 'Won the race', 'Finished P' + was(c.pos))}", "high": "was(c.pos) <= 3", "kind": "end"}
+    },
+    {
+      "on": "c",
+      "when": "high(c.speed, 400) - c.speed > 15",
+      "gap_ms": 8000,
+      "mark": {"label": "Crash at {round(high(c.speed, 400) * 3.6)} km/h", "high": true, "kind": "crash", "back_ms": 300}
+    },
+    {"on": "c", "when": "became(c.speed * 3.6 >= 400)", "gap_ms": 60000, "mark": {"label": "Over 400 km/h", "high": true, "kind": "speed"}},
+    {"on": "c", "when": "c.speed * 3.6 > top", "set": {"top": "round(c.speed * 3.6)"}}
+  ],
+  "stats": {"races": "races", "top_speed_kmh": "top"}
+}

@@ -368,7 +368,17 @@ static bool read_all(const json& j, Pack2& p, Reader& r) {
   if (const auto g = j.find("guide"); g != j.end()) {
     p.guide_link = r.text(*g, "link");
     if (!p.guide_link.empty() && p.guide_link.rfind("https://", 0) != 0) return r.bad("the guide's link has to start with https://");
-    for (auto& s : g->value("steps", json::array())) p.guide.push_back({r.text(s, "text"), r.text(s, "shot", 40), s.value("draw", json())});
+    for (auto& s : g->value("steps", json::array())) {
+      GuideStep step{r.text(s, "text"), r.text(s, "copy", 200), r.text(s, "shot", 40), s.value("draw", json())};
+      if (step.text.empty()) return r.bad("a step of the guide has no text");
+      if (!step.draw.is_null()) {
+        bool good = step.draw.is_object() && step.draw.value("title", json()).is_string() && step.draw.value("rows", json()).is_array();
+        if (good) for (auto& row : step.draw["rows"]) good = good && row.is_array() && row.size() >= 2 && row.size() <= 3 && row[0].is_string() && row[1].is_string();
+        if (good) for (auto& t : step.draw.value("tabs", json::array())) good = good && t.is_string();
+        if (!good) return r.bad("the picture of a step is wrong");
+      }
+      p.guide.push_back(std::move(step));
+    }
   }
 
   // Every name in a rule has to be something that's read or remembered.

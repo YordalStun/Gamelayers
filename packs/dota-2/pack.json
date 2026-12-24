@@ -1,0 +1,89 @@
+{
+  "schema": 2,
+  "id": "dota-2",
+  "name": "Dota 2",
+  "version": 1,
+  "min_build": 0,
+  "tells": "Kills, multikills, deaths, assists, win or loss",
+  "runs": ["dota2.exe"],
+  "setup": [
+    {
+      "kind": "file",
+      "file": "{game2}/dota/cfg/gamestate_integration/gamestate_integration_lobbytapes.cfg",
+      "text": "\"Lobby Tapes\"\n{\n  \"uri\" \"http://127.0.0.1:29172/\"\n  \"timeout\" \"1.1\"\n  \"buffer\" \"0.0\"\n  \"throttle\" \"0.1\"\n  \"heartbeat\" \"10.0\"\n  \"auth\"\n  {\n    \"token\" \"{token}\"\n  }\n  \"data\"\n  {\n    \"provider\" \"1\"\n    \"map\" \"1\"\n    \"player\" \"1\"\n    \"hero\" \"1\"\n  }\n}\n"
+    }
+  ],
+  "guide": {
+    "steps": [
+      {
+        "text": "In Steam, right-click Dota 2 in your library and choose Properties.",
+        "draw": {"title": "Your Steam library", "rows": [["Dota 2", "Right-click", 1], ["Play", ""], ["Manage", ""], ["Properties…", "Click this", 1]]}
+      },
+      {
+        "text": "On the General tab, put this in Launch Options. If there is something in it already, add a space and then this.",
+        "copy": "-gamestateintegration",
+        "draw": {
+          "title": "Dota 2",
+          "tabs": ["General", "Compatibility", "Updates", "Installed Files"],
+          "tab": 0,
+          "rows": [["Launch Options", "-gamestateintegration", 1]]
+        }
+      },
+      {"text": "Close the window and start the game again. That was all."}
+    ]
+  },
+  "from": {"state": {"kind": "http_in", "port": 29172}},
+  "vars": {"kills": 0, "deaths": 0, "assists": 0, "lh": 0, "hero": null, "won": null},
+  "fresh": ["kills", "deaths", "assists", "lh", "won", "hero"],
+  "reads": [
+    {
+      "as": "g",
+      "of": "state",
+      "take": {
+        "id": "/map/matchid",
+        "time": "/map/game_time",
+        "clock": "/map/clock_time",
+        "state": "/map/game_state",
+        "win": "/map/win_team",
+        "paused": "/map/paused",
+        "team": "/player/team_name",
+        "kills": "/player/kills",
+        "deaths": "/player/deaths",
+        "assists": "/player/assists",
+        "lh": "/player/last_hits",
+        "hero": "/hero/name",
+        "level": "/hero/level"
+      }
+    }
+  ],
+  "rules": [
+    {
+      "on": "g",
+      "when": "rose(g.kills)",
+      "mark": {
+        "label": "Kill",
+        "high": true,
+        "kind": "kill",
+        "back_ms": 300,
+        "streak": {"ms": 18000, "2": "Double kill", "3": "Triple kill", "4": "Ultra kill", "5": "Rampage"}
+      }
+    },
+    {"on": "g", "when": "rose(g.deaths)", "mark": {"label": "Died", "high": false, "kind": "death", "back_ms": 300}},
+    {"on": "g", "when": "rose(g.assists)", "mark": {"label": "Assist", "high": false, "kind": "assist", "back_ms": 300}},
+    {"on": "g", "when": "became(g.state == 'DOTA_GAMERULES_STATE_GAME_IN_PROGRESS')", "mark": {"label": "The horn", "high": false, "kind": "start"}},
+    {
+      "on": "g",
+      "when": "changed(g.win) and g.win != 'none' and g.win != ''",
+      "set": {"won": "g.win == g.team"},
+      "mark": {"label": "{if(g.win == g.team, 'Won the match', 'Lost the match')}", "high": "g.win == g.team", "kind": "end"}
+    },
+    {"on": "g", "when": "known(g.kills)", "set": {"kills": "g.kills", "deaths": "g.deaths", "assists": "g.assists", "lh": "g.lh"}},
+    {"on": "g", "when": "known(g.hero) and g.hero != ''", "set": {"hero": "g.hero"}}
+  ],
+  "match": {
+    "playing": "g.state == 'DOTA_GAMERULES_STATE_PRE_GAME' or g.state == 'DOTA_GAMERULES_STATE_GAME_IN_PROGRESS' or g.state == 'DOTA_GAMERULES_STATE_STRATEGY_TIME' or g.state == 'DOTA_GAMERULES_STATE_POST_GAME'",
+    "id": "{g.id}"
+  },
+  "clock": {"on": "g", "when": "g.state == 'DOTA_GAMERULES_STATE_GAME_IN_PROGRESS' and not g.paused", "ms": "g.time * 1000", "key": "{g.id}", "unique": true},
+  "stats": {"kills": "kills", "deaths": "deaths", "assists": "assists", "last_hits": "lh", "hero": "hero", "won": "won"}
+}
