@@ -115,7 +115,9 @@ bool FriendServer::change_settings(const json& j, std::string* err, const std::s
   {
     std::lock_guard lk(impl_->set_mu);
     n = impl_->set;
+    const RunSettings was = n;
     if (!n.apply(j, err)) return false;
+    n.lan_since_ms = n.lan_mode && !was.lan_mode ? now_ms() : was.lan_since_ms;  // the server's to say
     impl_->set = n;
   }
   impl_->db->set_setting("config", n.to_json().dump());
@@ -127,10 +129,24 @@ bool FriendServer::change_settings(const json& j, std::string* err, const std::s
       if (const auto one = setting_label(k, n); !one.empty()) what += (what.empty() ? "" : ", ") + one;
     if (!what.empty()) audit(who, what);
   }
+  apply_lan_mode();
   if (impl_->encoder) impl_->encoder->wake();
   impl_->maint_cv.notify_all();
   changed();
   return true;
+}
+
+void FriendServer::apply_lan_mode() {
+  if (!running_ || port_ <= 0) return;
+  std::lock_guard lk(impl_->lan_mu);
+  const bool want = settings().lan_mode;
+  if (want == impl_->lan.running()) return;
+  if (want) impl_->lan.start(impl_->ca_tag, port_);
+  else impl_->lan.stop();
+}
+
+bool FriendServer::on_lan(const httplib::Request& req, const json& body) {
+  return yes(body, "lan") && from_nearby(req) && settings().lan_mode;
 }
 
 std::string FriendServer::address() {
@@ -352,6 +368,9 @@ bool FriendServer::remove_user(const std::string& username, std::string* err, co
     if (!s.step()) { if (err) *err = "no such user"; return false; }
     const int64_t uid = s.i64(0);
     if (s.i64(1)) { if (err) *err = "the owner can't be removed"; return false; }
+    // What was stored in LAN Mode stays until the owner deletes it: it goes on under the owner, with this person's name on it.
+    d.run("UPDATE uploads SET from_name=CASE WHEN from_name='' THEN (SELECT display_name FROM users WHERE id=?) ELSE from_name END, "
+          "user_id=(SELECT id FROM users WHERE is_admin=1 ORDER BY id LIMIT 1) WHERE user_id=? AND lan=1 AND status='ready' AND EXISTS(SELECT 1 FROM users WHERE is_admin=1)", {uid, uid});
     Stmt f(d.raw(), "SELECT id FROM uploads WHERE user_id=? AND status<>'deleted'");
     f.bind(1, uid);
     while (f.step()) files.push_back(f.str(0));
@@ -403,14 +422,16 @@ json FriendServer::status() {
   std::lock_guard lk(d.mutex());
   auto count = [&](const char* sql) { Stmt s(d.raw(), sql); s.step(); return s.i64(0); };
   const auto set = settings();
-  int64_t multicam = stored_bytes("kind='multicam'");
-  int64_t full = stored_bytes("kind<>'multicam'");
+  int64_t multicam = stored_bytes("lan=0 AND kind='multicam'");
+  int64_t full = stored_bytes("lan=0 AND kind<>'multicam'");
   return {{"build", build_to_json(this_build())},
           {"users", count("SELECT COUNT(*) FROM users")},
           {"groups", count("SELECT COUNT(*) FROM groups")},
           {"media", {{"cap_bytes", set.media_cap}, {"used_bytes", multicam + full},
                      {"multicam_bytes", multicam}, {"multicam_share_bytes", set.multicam_share()},
-                     {"full_bytes", full}, {"full_reserve_bytes", set.full_reserve}}},
+                     {"full_bytes", full}, {"full_reserve_bytes", set.full_reserve},
+                     {"lan_bytes", stored_bytes("lan=1")}, {"lan_files", count("SELECT COUNT(*) FROM uploads WHERE lan=1 AND status='ready'")}}},
+          {"lan_mode", set.lan_mode},
           {"retention_days", set.retention_days},
           {"address", address()},
           {"has_owner", has_owner()}};
@@ -434,7 +455,7 @@ json FriendServer::list_users() {
     const bool fresh = now - s.i64(10) < opt_.presence_fresh_ms;
     out.push_back({{"username", s.str(1)}, {"name", s.str(5)}, {"role", s.str(2)}, {"group", s.str(3)}, {"group_id", s.i64(12)},
                    {"is_admin", s.i64(6) != 0}, {"temp_password", s.i64(7) != 0},
-                   {"weekly_cap_bytes", s.i64(4)}, {"used_bytes", stored_bytes("kind='multicam' AND user_id=?", {std::to_string(s.i64(0))})},
+                   {"weekly_cap_bytes", s.i64(4)}, {"used_bytes", stored_bytes("lan=0 AND kind='multicam' AND user_id=?", {std::to_string(s.i64(0))})},
                    {"state", fresh ? s.str(8) : "offline"}, {"game", fresh ? s.str(9) : ""},
                    {"last_seen_utc", s.i64(10) ? utc_iso(s.i64(10)) : ""}, {"client_build", s.i64(11)}, {"joined_utc", utc_iso(s.i64(13))}, {"devices", devs}});
   }
@@ -464,12 +485,13 @@ void FriendServer::maintenance() {
   {
     std::lock_guard lk(d.mutex());
     // Retention: 7 days for all shared media, unless the owner chose otherwise.
-    Stmt old(d.raw(), "SELECT id FROM uploads WHERE status<>'deleted' AND created_ms<?");
+    // What came in through LAN Mode stays until the owner deletes it by hand.
+    Stmt old(d.raw(), "SELECT id FROM uploads WHERE lan=0 AND status<>'deleted' AND created_ms<?");
     old.bind(1, now - static_cast<int64_t>(set.retention_days) * 86400000LL);
     while (old.step()) doomed.push_back({old.str(0), "retention"});
-    // Uploads that stalled for a day.
-    Stmt stale(d.raw(), "SELECT id FROM uploads WHERE status='uploading' AND created_ms<?");
-    stale.bind(1, now - 86400000LL);
+    // Uploads that stalled for a day; in LAN Mode for two weeks, because those are big and a PC may be off for a while.
+    Stmt stale(d.raw(), "SELECT id FROM uploads WHERE status='uploading' AND ((lan=0 AND created_ms<?) OR created_ms<?)");
+    stale.bind(1, now - 86400000LL).bind(2, now - 14 * 86400000LL);
     while (stale.step()) doomed.push_back({stale.str(0), "upload never finished"});
   }
   for (auto& [id, why] : doomed) delete_upload(id, why);
@@ -486,8 +508,9 @@ void FriendServer::maintenance() {
       delete_upload(id, "over cap");
     }
   };
-  trim("kind<>'multicam'", set.full_reserve);
-  trim("", set.media_cap);
+  trim("lan=0 AND kind<>'multicam'", set.full_reserve);
+  trim("lan=0", set.media_cap);
+  d.run("DELETE FROM played WHERE created_ms<?", {now - 400 * 86400000LL});
   d.run("DELETE FROM uploads WHERE status='deleted' AND created_ms<? AND id NOT IN (SELECT upload_id FROM requests WHERE upload_id IS NOT NULL)", {now - 30 * 86400000LL});
 }
 
@@ -559,7 +582,7 @@ void FriendServer::start_encoder() {
     auto& d = *impl_->db;
     std::lock_guard lk(d.mutex());
     Stmt s(d.raw(), "SELECT up.id,u.display_name,up.game_name,up.game_id,up.bytes_received,up.duration_ms FROM uploads up JOIN users u ON u.id=up.user_id "
-                    "WHERE up.status='ready' AND up.kind='multicam' AND up.encode_state='' ORDER BY up.created_ms");
+                    "WHERE up.status='ready' AND up.lan=0 AND up.kind='multicam' AND up.encode_state='' ORDER BY up.created_ms");
     while (s.step()) {
       const std::string game = s.str(2).empty() ? s.str(3) : s.str(2);
       out.push_back({s.str(0), s.str(1) + (game.empty() ? "" : " \u00b7 " + game), media_path(s.str(0)), s.i64(4), static_cast<double>(s.i64(5)) / 1000});
@@ -667,12 +690,14 @@ bool FriendServer::start(std::string* err) {
   });
   impl_->encoder->start();
   impl_->http->wait_until_ready();
+  apply_lan_mode();
   log_info("Lobby Tapes server {} listening on {}:{}", version_full(), opt_.bind, port_);
   return true;
 }
 
 void FriendServer::stop() {
   if (!running_.exchange(false)) return;
+  { std::lock_guard lk(impl_->lan_mu); impl_->lan.stop(); }
   if (impl_->encoder) impl_->encoder->stop();
   if (impl_->http) impl_->http->stop();
   { std::lock_guard lk(impl_->maint_mu); }

@@ -5,6 +5,7 @@
 #include <httplib/httplib.h>
 #include "crypto.h"
 #include "gl/invite.h"
+#include "gl/lan.h"
 #include "gl/version.h"
 #include "db.h"
 #include "encoder.h"
@@ -128,6 +129,36 @@ std::string send(Client& c, const json& meta, const std::string& data) {
   std::string id = body(up).value("id", "");
   CHECK(c.put("/api/uploads/" + id + "?offset=0", data)->status == 200);
   return id;
+}
+
+// Asks this PC whether the server is here, the way the app asks a network. 0 = nobody answered.
+int ask_lan(int port, const std::string& tag, int wait_ms) {
+  const LanQuestion q{tag, random_hex(4)};
+  const auto s = ::socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+  sockaddr_in to{};
+  to.sin_family = AF_INET;
+  to.sin_port = htons(static_cast<unsigned short>(port));
+  to.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  int got = 0;
+  for (int t = 0; t < wait_ms && !got; t += 100) {  // its ear may not be open yet
+    const auto text = lan_question(q.tag, q.nonce);
+    ::sendto(s, text.data(), static_cast<int>(text.size()), 0, reinterpret_cast<sockaddr*>(&to), sizeof to);
+    fd_set set;
+    FD_ZERO(&set);
+    FD_SET(s, &set);
+    timeval tv{0, 100'000};
+    if (::select(static_cast<int>(s) + 1, &set, nullptr, nullptr, &tv) <= 0) continue;
+    char buf[256];
+    const auto n = ::recvfrom(s, buf, sizeof buf, 0, nullptr, nullptr);
+    if (n > 0) got = read_lan_answer(std::string_view(buf, static_cast<size_t>(n)), q).value_or(0);
+    else std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  }
+#ifdef _WIN32
+  closesocket(s);
+#else
+  ::close(s);
+#endif
+  return got;
 }
 }  // namespace
 
@@ -724,4 +755,149 @@ TEST("server: shared games get smaller, the sound stays exactly the same") {
   CHECK_EQ(tools.audio_checksums(out), tools.audio_checksums(big));
   CHECK(tools.audio_checksums(big).size() > 128);
   CHECK(k.sam->get("/api/uploads/" + clip + "/media")->body == data);  // clips are never touched
+}
+
+TEST("server: LAN Mode is found on the network, and only while it's on") {
+  Crew c;
+  const std::string tag = parse_invite(c.invite)->tag;
+  const int port = c.e.srv->port();
+  auto beat = [&] { return body(c.alex->post("/api/presence", {{"state", "idle"}, {"client_build", this_build().build}, {"lan", true}, {"lan_waiting", 3}, {"lan_waiting_bytes", 5000}})); };
+  CHECK_EQ(ask_lan(port, tag, 300), 0);
+  auto off = beat();
+  CHECK(!off["lan_mode"].get<bool>() && !off["lan"].get<bool>());
+
+  CHECK_EQ(c.alex->post("/admin/settings", {{"lan_mode", true}})->status, 403);  // the owner's switch
+  const int64_t before = unix_ms();
+  CHECK_EQ(c.sam->post("/admin/settings", {{"lan_mode", true}, {"lan_since_ms", 5}})->status, 200);
+  CHECK_EQ(ask_lan(port, tag, 5000), port);
+  CHECK_EQ(ask_lan(port, "AAAAAAAAAAAAAAAAAAAA", 300), 0);  // another crew's app gets no answer
+  auto on = beat();
+  CHECK(on["lan_mode"].get<bool>() && on["lan"].get<bool>());
+  CHECK(on["lan_since_ms"].get<int64_t>() >= before && on["now_ms"].get<int64_t>() >= before);
+  // Something else changed: it doesn't start again.
+  CHECK_EQ(c.sam->post("/admin/settings", {{"retention_days", 9}, {"lan_mode", true}})->status, 200);
+  CHECK_EQ(beat()["lan_since_ms"].get<int64_t>(), on["lan_since_ms"].get<int64_t>());
+
+  CHECK_EQ(c.alex->get("/admin/lan")->status, 403);
+  auto page = body(c.sam->get("/admin/lan"));
+  CHECK(page["on"].get<bool>());
+  CHECK_EQ(page["problem"].get<std::string>(), std::string());
+  CHECK(page["disk_total"].get<int64_t>() > 0);
+  for (auto& p : page["people"]) {
+    CHECK_EQ(p["found"].get<bool>(), p["username"] == "alex");
+    if (p["username"] == "alex") { CHECK_EQ(p["waiting"].get<int>(), 3); CHECK_EQ(p["waiting_bytes"].get<int>(), 5000); }
+  }
+
+  CHECK_EQ(c.sam->post("/admin/settings", {{"lan_mode", false}})->status, 200);
+  CHECK_EQ(ask_lan(port, tag, 300), 0);
+  CHECK(!beat()["lan"].get<bool>());
+}
+
+TEST("server: what LAN Mode stores has no limits and stays until the owner deletes it") {
+  // Ten bytes for everything, five of them for clips, two a week for each person.
+  Crew c([](Options& o) { o.lan_keep_free = 0; o.media_cap_bytes = 10; o.full_reserve_bytes = 5; o.default_weekly_cap = 2; });
+  std::string err;
+  const std::string big(3000, 'x');
+  json game = {{"kind", "game"}, {"session_id", "s1"}, {"game_id", "lol"}, {"game_name", "League"}, {"match_key", "m1"}, {"start_utc", "2026-12-30T20:00:00Z"}, {"duration_ms", 1800000}, {"lan", true}};
+  auto start = [&](Client& who, json m, size_t bytes) { m["bytes"] = bytes; return who.post("/api/uploads", m); };
+  // Off: an original recording isn't taken, whatever the app says.
+  auto no = start(*c.alex, game, big.size());
+  CHECK_EQ(no->status, 409);
+  CHECK_EQ(body(no)["why"].get<std::string>(), std::string("lan_off"));
+
+  CHECK(c.e.srv->change_settings({{"lan_mode", true}}, &err));
+  json quiet = game;
+  quiet["lan"] = false;  // an app that isn't on this network says so
+  CHECK_EQ(start(*c.alex, quiet, big.size())->status, 409);
+  const std::string id = send(*c.alex, game, big);
+  json copy = game;
+  copy["kind"] = "multicam";
+  const std::string small = send(*c.alex, copy, big);
+  copy["lan"] = false;
+  CHECK_EQ(start(*c.alex, copy, big.size())->status, 413);
+  // Sent again after the app lost track of it: the same one, already done.
+  auto again = start(*c.alex, game, big.size());
+  CHECK_EQ(again->status, 200);
+  CHECK_EQ(body(again)["id"].get<std::string>(), id);
+  CHECK_EQ(body(again)["status"].get<std::string>(), std::string("ready"));
+  // One that broke off carries on where it was.
+  json second = game;
+  second["session_id"] = "s2";
+  const std::string half = body(start(*c.alex, second, 10))["id"];
+  CHECK_EQ(c.alex->put("/api/uploads/" + half + "?offset=0", "0123")->status, 200);
+  auto more = body(start(*c.alex, second, 10));
+  CHECK_EQ(more["id"].get<std::string>(), half);
+  CHECK_EQ(more["offset"].get<int>(), 4);
+
+  // Not in the counts that have limits.
+  auto media = c.e.srv->status()["media"];
+  CHECK_EQ(media["used_bytes"].get<int64_t>(), int64_t{0});
+  CHECK_EQ(media["lan_bytes"].get<int64_t>(), int64_t{6004});
+  CHECK_EQ(media["lan_files"].get<int>(), 2);
+  CHECK_EQ(body(c.alex->get("/api/me"))["used_bytes"].get<int64_t>(), int64_t{0});
+
+  // A month later, with hardly any space set aside: an ordinary video goes, these stay.
+  json plain = {{"kind", "clip"}, {"session_id", "s3"}, {"title", "ace"}};
+  const std::string clip = send(*c.sam, plain, "clip");
+  {
+    db::Db d((c.e.dir / "gamelayers.db").string());
+    d.run("UPDATE uploads SET created_ms=created_ms-?", {int64_t{30} * 86400000});
+  }
+  c.e.srv->maintenance();
+  auto list = body(c.sam->get("/api/multicam"))["videos"];
+  CHECK_EQ(list.size(), size_t{2});
+  for (auto& v : list) {
+    CHECK(v["lan"].get<bool>());
+    CHECK_EQ(v["until_utc"].get<std::string>(), std::string());
+    CHECK(v["id"] == id || v["id"] == small);
+  }
+
+  // Only the owner deletes them, several at once.
+  auto mine = c.alex->c->Delete("/api/uploads/" + id, c.alex->h());
+  CHECK_EQ(mine->status, 403);
+  CHECK_EQ(body(mine)["why"].get<std::string>(), std::string("lan_kept"));
+  // Someone who leaves the crew leaves these behind, with their name on them.
+  CHECK(c.e.srv->remove_user("alex", &err));
+  list = body(c.sam->get("/api/multicam"))["videos"];
+  CHECK_EQ(list.size(), size_t{2});
+  CHECK_EQ(list[0]["owner"].get<std::string>(), std::string());
+  CHECK_EQ(list[0]["owner_name"].get<std::string>().substr(0, 5), std::string("Alexa"));
+  auto files = body(c.sam->get("/admin/storage"))["files"];
+  CHECK(files[0]["lan"].get<bool>() && files[0]["who"].get<std::string>().substr(0, 5) == "Alexa");
+  auto gone = body(c.sam->post("/admin/storage/delete", {{"ids", {id, small, "ffff"}}}));
+  CHECK_EQ(gone["deleted"].get<int>(), 2);
+  CHECK_EQ(gone["freed_bytes"].get<int>(), 6000);
+  CHECK(!fs::exists(c.e.dir / "media" / (id + ".bin")));
+  CHECK_EQ(body(c.sam->get("/api/multicam"))["videos"].size(), size_t{0});
+}
+
+TEST("server: LAN Mode stops at a full disk, not before") {
+  Crew c([](Options& o) { o.lan_keep_free = int64_t{1} << 60; });
+  std::string err;
+  CHECK(c.e.srv->change_settings({{"lan_mode", true}}, &err));
+  auto up = c.alex->post("/api/uploads", {{"kind", "game"}, {"session_id", "s1"}, {"bytes", 100}, {"lan", true}});
+  CHECK_EQ(up->status, 201);
+  auto r = c.alex->put("/api/uploads/" + body(up)["id"].get<std::string>() + "?offset=0", std::string(100, 'x'));
+  CHECK_EQ(r->status, 507);
+  CHECK_EQ(body(r)["why"].get<std::string>(), std::string("full"));
+}
+
+TEST("server: who played a match, with score and moments") {
+  Crew c;
+  json mine = {{"session_id", "s1"}, {"game_id", "lol"}, {"game_name", "League"}, {"match_key", "m1"}, {"start_ms", 1000000}, {"duration_ms", 1800000},
+               {"score", {{"kills", 12}, {"deaths", 3}, {"assists", 7}}}, {"moments", {{{"t", 61000}, {"type", "kill"}, {"label", "Kill"}}}}};
+  CHECK_EQ(c.alex->post("/api/played", mine)->status, 200);
+  mine["score"]["kills"] = 13;  // sent again: replaces it
+  CHECK_EQ(c.alex->post("/api/played", mine)->status, 200);
+  CHECK_EQ(c.alex->post("/api/played", {{"game_id", "lol"}})->status, 400);
+  mine["moments"] = json::array();
+  for (int i = 0; i < 5000; ++i) mine["moments"].push_back({{"t", i}, {"type", "kill"}, {"label", "a label of some length"}});
+  CHECK_EQ(c.alex->post("/api/played", mine)->status, 413);
+  auto got = body(c.sam->get("/api/played?from=0&to=2000000"))["played"];
+  CHECK_EQ(got.size(), size_t{1});
+  CHECK_EQ(got[0]["owner"].get<std::string>(), std::string("alex"));
+  CHECK_EQ(got[0]["score"]["kills"].get<int>(), 13);
+  CHECK_EQ(got[0]["moments"][0]["t"].get<int>(), 61000);
+  CHECK_EQ(body(c.sam->get("/api/played?from=1000001&to=2000000"))["played"].size(), size_t{0});
+  CHECK_EQ(c.sam->get("/api/played?from=x")->status, 400);
 }

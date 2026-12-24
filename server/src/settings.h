@@ -29,6 +29,10 @@ struct RunSettings {
   int encode_start = 60, encode_end = 420;  // minutes after midnight, on the owner's clock
   bool encode_wait_games = true;            // hold off while anyone in the crew is in a game
   EncodeTarget target;
+  // LAN Mode: PCs on this network send their original recordings as soon as a match ends. What they
+  // send then has no limits, isn't made smaller and stays until the owner deletes it.
+  bool lan_mode = false;
+  int64_t lan_since_ms = 0;  // when it was last switched on
   int utc_offset_min = 0;  // the owner's clock; their app keeps it up to date
 
   int64_t multicam_share() const { return media_cap - full_reserve; }

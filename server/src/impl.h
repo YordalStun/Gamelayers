@@ -10,6 +10,9 @@
 #include <set>
 #include "db.h"
 #include "encoder.h"
+#include "gl/invite.h"
+#include "gl/lan.h"
+#include "lan.h"
 #include "server.h"
 #include "throttle.h"
 #include "transfers.h"
@@ -45,6 +48,8 @@ struct FriendServer::Impl {
   std::mutex busy_mu;
   std::set<std::string> busy;  // uploads being written right now
   std::unique_ptr<Encoder> encoder;
+  std::mutex lan_mu;  // switching it on and off, one at a time
+  LanDoor lan;
 };
 
 inline int64_t now_ms() { return unix_ms(); }
@@ -78,6 +83,8 @@ inline bool yes(const json& j, const char* k, bool def = false) {
   auto it = j.find(k);
   return it != j.end() && it->is_boolean() ? it->get<bool>() : def;
 }
+// Where a request comes from is on this network (or this PC).
+inline bool from_nearby(const httplib::Request& req) { return is_private_host(plain_ip(req.remote_addr)); }
 inline std::string size_text(int64_t b) { return format_bytes(static_cast<uint64_t>(std::max<int64_t>(0, b))); }
 
 }  // namespace gl::server

@@ -44,6 +44,7 @@ json RunSettings::to_json() const {
           {"encode_wait_games", encode_wait_games},
           {"encode_codec", target.codec}, {"encode_height", target.height}, {"encode_fps", target.fps},
           {"encode_quality", target.quality}, {"encode_kbps", target.kbps},
+          {"lan_mode", lan_mode}, {"lan_since_ms", lan_since_ms},
           {"utc_offset_min", utc_offset_min}};
 }
 
@@ -60,6 +61,7 @@ std::string setting_label(const std::string& k, const RunSettings& s) {
   if (k == "max_members") return std::format("changed the places in the crew to {}", s.max_members);
   if (k == "in_mbps") return "changed the speed limit for sending to " + speed(s.in_mbps);
   if (k == "out_mbps") return "changed the speed limit for downloading to " + speed(s.out_mbps);
+  if (k == "lan_mode") return "switched LAN Mode " + on(s.lan_mode);
   if (k == "encode_on") return "switched making games smaller " + on(s.encode_on);
   if (k == "encode_start") return "changed the start of the quiet hours to " + hhmm(s.encode_start);
   if (k == "encode_end") return "changed the end of the quiet hours to " + hhmm(s.encode_end);
@@ -110,6 +112,8 @@ bool RunSettings::apply(const json& j, std::string* err) {
   num("encode_fps", 0, 240, "frames per second", [&](double v) { n.target.fps = static_cast<int>(v); });
   num("encode_kbps", 0, 100000, "video bitrate (kbps)", [&](double v) { n.target.kbps = static_cast<int>(v); });
   num("utc_offset_min", -14 * 60, 14 * 60, "clock offset", [&](double v) { n.utc_offset_min = static_cast<int>(v); });
+  flag("lan_mode", n.lan_mode);
+  num("lan_since_ms", 0, 9e15, "time", [&](double v) { n.lan_since_ms = static_cast<int64_t>(v); });
   flag("encode_on", n.encode_on);
   flag("encode_wait_games", n.encode_wait_games);
   time("encode_start", n.encode_start);

@@ -8,6 +8,7 @@ add_library(gl_common STATIC
   src/storage_policy.cpp
   src/schedule.cpp
   src/invite.cpp
+  src/lan.cpp
   src/league.cpp
   src/cs2.cpp
   src/packs.cpp

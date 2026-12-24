@@ -1,5 +1,6 @@
 #include "testing.h"
 #include "gl/invite.h"
+#include "gl/lan.h"
 
 using namespace gl;
 
@@ -55,4 +56,29 @@ TEST("invite: names") {
   CHECK_EQ(tidy_code("k7qf 9tmb x4"), std::string("K7QF-9TMB-X4"));
   CHECK(tidy_code("K7QF-9TMB-X").empty());
   CHECK(tidy_code("K7QF-9TMB-O0").empty());
+}
+
+TEST("LAN Mode: the question and the answer") {
+  const LanQuestion q{"ABCDEFGHJKLMNPQRSTUV", "f00d1234"};
+  const auto packet = lan_question(q.tag, q.nonce);
+  const auto got = read_lan_question(packet);
+  CHECK(got.has_value());
+  CHECK_EQ(got->tag, q.tag);
+  CHECK_EQ(got->nonce, q.nonce);
+  const auto answer = lan_answer(q, 8443);
+  CHECK(answer.size() <= packet.size() + 5);  // no use for making someone else's network busy
+  CHECK_EQ(read_lan_answer(answer, q).value_or(0), 8443);
+  // Another crew's, an old one, and nonsense.
+  CHECK(!read_lan_answer(answer, {q.tag, "f00d1235"}));
+  CHECK(!read_lan_answer(answer, {"ABCDEFGHJKLMNPQRSTUW", q.nonce}));
+  CHECK(!read_lan_answer(lan_answer(q, 0), q));
+  CHECK(!read_lan_answer(lan_answer(q, 70000), q));
+  CHECK(!read_lan_answer(packet, q));
+  for (const char* bad : {"", " ", "LobbyTapes?", "LobbyTapes? 1 A", "LobbyTapes? 2 A B", "LobbyTapes? 1 A B C", "LobbyTapes? 1  B", "LobbyTapes? 1 A! B", "GET / HTTP/1.1"})
+    CHECK(!read_lan_question(bad));
+  CHECK(!read_lan_question(std::string(500, 'A')));
+  CHECK_EQ(plain_ip("::ffff:192.168.1.5"), std::string("192.168.1.5"));
+  CHECK_EQ(plain_ip("::FFFF:10.0.0.7"), std::string("10.0.0.7"));
+  CHECK_EQ(plain_ip("fd00::12"), std::string("fd00::12"));
+  CHECK_EQ(plain_ip("8.8.8.8"), std::string("8.8.8.8"));
 }

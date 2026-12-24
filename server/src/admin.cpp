@@ -18,7 +18,7 @@ void FriendServer::admin_routes() {
   auto encoding = [this, &d] {
     json e = impl_->encoder->status();
     std::lock_guard lk(d.mutex());
-    Stmt w(d.raw(), "SELECT COUNT(*),COALESCE(SUM(bytes_received),0) FROM uploads WHERE status='ready' AND kind='multicam' AND encode_state=''");
+    Stmt w(d.raw(), "SELECT COUNT(*),COALESCE(SUM(bytes_received),0) FROM uploads WHERE status='ready' AND lan=0 AND kind='multicam' AND encode_state=''");
     w.step();
     e["waiting"] = w.i64(0);
     e["waiting_bytes"] = w.i64(1);
@@ -65,6 +65,10 @@ void FriendServer::admin_routes() {
     if (auto a = parse_address(address()); a && is_private_host(a->host))
       alert("gold", "Friends outside your home can't reach " + address() + ". Set the public address under Speed & address.");
     if (set.encode_on && !impl_->encoder->tools().ready()) alert("gold", "Making videos smaller is on, but ffmpeg isn't on the server.");
+    if (set.lan_mode) {
+      if (auto p = impl_->lan.problem(); !p.empty()) alert("gold", p + ".");
+      if (m.disk_total && m.disk_free < 50 * GB) alert(m.disk_free < 10 * GB ? "red" : "gold", "LAN Mode is on and the disk has " + size_text(m.disk_free) + " left. One hour of one person's game is about 11 GB.");
+    }
     std::string other;
     Stmt b(d.raw(), "SELECT u.display_name FROM presence p JOIN users u ON u.id=p.user_id WHERE p.updated_ms>? AND p.client_build<>? AND p.client_build>0");
     b.bind(1, now_ms() - 86400000LL).bind(2, static_cast<int64_t>(this_build().build));
@@ -164,13 +168,13 @@ void FriendServer::admin_routes() {
   http.Get("/admin/storage", [this, &d](const httplib::Request& req, httplib::Response& res) {
     if (!auth(req, res, true)) return;
     std::lock_guard lk(d.mutex());
-    Stmt s(d.raw(), "SELECT up.id,u.display_name,up.kind,up.game_name,up.game_id,up.title,up.bytes_received,up.bytes_expected,up.status,up.created_ms,up.encode_state,up.encode_note,up.orig_bytes "
-                    "FROM uploads up JOIN users u ON u.id=up.user_id WHERE up.status<>'deleted' ORDER BY up.created_ms DESC LIMIT 500");
+    Stmt s(d.raw(), "SELECT up.id,u.display_name,up.kind,up.game_name,up.game_id,up.title,up.bytes_received,up.bytes_expected,up.status,up.created_ms,up.encode_state,up.encode_note,up.orig_bytes,"
+                    "up.lan,up.from_name,up.start_utc,up.duration_ms FROM uploads up JOIN users u ON u.id=up.user_id WHERE up.status<>'deleted' ORDER BY up.created_ms DESC LIMIT 2000");
     json files = json::array();
     const int64_t keep = settings().retention_days * 86400000LL;
     while (s.step())
-      files.push_back({{"id", s.str(0)}, {"who", s.str(1)}, {"kind", s.str(2)}, {"game", s.str(3)}, {"game_id", s.str(4)}, {"title", s.str(5)},
-                       {"bytes", s.i64(6)}, {"bytes_expected", s.i64(7)}, {"status", s.str(8)}, {"shared_utc", utc_iso(s.i64(9))}, {"until_utc", utc_iso(s.i64(9) + keep)},
+      files.push_back({{"id", s.str(0)}, {"who", s.str(14).empty() ? s.str(1) : s.str(14)}, {"lan", s.i64(13) != 0}, {"start_utc", s.str(15)}, {"duration_ms", s.i64(16)}, {"kind", s.str(2)}, {"game", s.str(3)}, {"game_id", s.str(4)}, {"title", s.str(5)},
+                       {"bytes", s.i64(6)}, {"bytes_expected", s.i64(7)}, {"status", s.str(8)}, {"shared_utc", utc_iso(s.i64(9))}, {"until_utc", s.i64(13) ? "" : utc_iso(s.i64(9) + keep)},
                        {"encode_state", s.str(10)}, {"encode_note", s.str(11)}, {"orig_bytes", s.i64(12)}});
     json j = status()["media"];
     j["files"] = files;
@@ -190,6 +194,61 @@ void FriendServer::admin_routes() {
     delete_upload(id, "deleted by " + c->username);
     audit(c->username, "deleted a shared video");
     reply(res, 200, {{"ok", true}});
+  });
+
+  // Several at once: the owner ticks them in the list. Says how many are gone.
+  http.Post("/admin/storage/delete", [this, &d](const httplib::Request& req, httplib::Response& res) {
+    auto c = auth(req, res, true);
+    if (!c) return;
+    auto b = body_json(req);
+    if (!b || !b->contains("ids") || !(*b)["ids"].is_array() || (*b)["ids"].size() > 2000) return error(res, 400, "bad request");
+    int n = 0;
+    int64_t freed = 0;
+    for (auto& v : (*b)["ids"]) {
+      if (!v.is_string()) continue;
+      const auto id = v.get<std::string>();
+      {
+        std::lock_guard lk(d.mutex());
+        Stmt s(d.raw(), "SELECT bytes_received FROM uploads WHERE id=? AND status<>'deleted'");
+        s.bind(1, id);
+        if (!s.step()) continue;
+        freed += s.i64(0);
+      }
+      delete_upload(id, "deleted by " + c->username);
+      ++n;
+    }
+    if (n) audit(c->username, std::format("deleted {} shared video{} ({})", n, n == 1 ? "" : "s", size_text(freed)));
+    reply(res, 200, {{"ok", true}, {"deleted", n}, {"freed_bytes", freed}});
+  });
+
+  // ---- LAN Mode: who's been found on this network and what's still to come
+  http.Get("/admin/lan", [this, &d](const httplib::Request& req, httplib::Response& res) {
+    if (!auth(req, res, true)) return;
+    const auto set = settings();
+    const auto m = machine_info(opt_.data_dir);
+    json j = {{"on", set.lan_mode}, {"since_utc", set.lan_mode ? utc_iso(set.lan_since_ms) : ""}, {"port", port_}, {"problem", impl_->lan.problem()},
+              {"disk_free", m.disk_free}, {"disk_total", m.disk_total}, {"keep_free", opt_.lan_keep_free}, {"folder", opt_.data_dir.string()},
+              {"server_time_utc", utc_iso(now_ms())}, {"transfers", impl_->transfers.list()}};
+    std::lock_guard lk(d.mutex());
+    const int64_t now = now_ms();
+    json people = json::array();
+    Stmt s(d.raw(), "SELECT u.username,u.display_name,COALESCE(p.state,'offline'),COALESCE(p.game_name,''),COALESCE(p.updated_ms,0),COALESCE(p.client_build,0),COALESCE(p.lan,0),"
+                    "COALESCE(p.lan_waiting,0),COALESCE(p.lan_waiting_bytes,0),"
+                    "(SELECT COUNT(*) FROM uploads x WHERE x.user_id=u.id AND x.lan=1 AND x.kind='game' AND x.status='ready' AND x.from_name=''),"
+                    "(SELECT COALESCE(SUM(bytes_received),0) FROM uploads x WHERE x.user_id=u.id AND x.lan=1 AND x.status<>'deleted' AND x.from_name='') "
+                    "FROM users u LEFT JOIN presence p ON p.user_id=u.id ORDER BY u.display_name COLLATE NOCASE");
+    while (s.step()) {
+      const bool fresh = now - s.i64(4) < opt_.presence_fresh_ms && s.str(2) != "offline";
+      people.push_back({{"username", s.str(0)}, {"name", s.str(1)}, {"state", fresh ? s.str(2) : "offline"}, {"game", fresh ? s.str(3) : ""},
+                        {"last_seen_utc", s.i64(4) ? utc_iso(s.i64(4)) : ""}, {"client_build", s.i64(5)}, {"found", fresh && s.i64(6) != 0},
+                        {"waiting", s.i64(7)}, {"waiting_bytes", s.i64(8)}, {"games", s.i64(9)}, {"bytes", s.i64(10)}});
+    }
+    j["people"] = people;
+    Stmt t(d.raw(), "SELECT COALESCE(SUM(CASE WHEN status='ready' AND kind='game' THEN 1 ELSE 0 END),0),COALESCE(SUM(bytes_received),0) FROM uploads WHERE lan=1 AND status<>'deleted'");
+    t.step();
+    j["games"] = t.i64(0);
+    j["bytes"] = t.i64(1);
+    reply(res, 200, j);
   });
 
   // ---- Settings (storage sizes, speed, address, quiet hours)

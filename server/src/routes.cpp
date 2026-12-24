@@ -114,7 +114,7 @@ void FriendServer::routes() {
     s.bind(1, c->user_id);
     s.step();
     int64_t cap = s.i64(0);
-    int64_t used = stored_bytes("kind='multicam' AND user_id=?", {std::to_string(c->user_id)});
+    int64_t used = stored_bytes("lan=0 AND kind='multicam' AND user_id=?", {std::to_string(c->user_id)});
     json pcs = json::array();
     Stmt dv(d.raw(), "SELECT fingerprint,created_ms,expires_ms FROM devices WHERE user_id=? AND revoked=0 ORDER BY created_ms");
     dv.bind(1, c->user_id);
@@ -186,24 +186,28 @@ void FriendServer::routes() {
       const auto off = static_cast<int>(whole(*b, "utc_offset_min"));
       if (off != settings().utc_offset_min) change_settings({{"utc_offset_min", off}}, nullptr, "");
     }
+    const bool lan = on_lan(req, *b);
+    const auto set = settings();
     std::lock_guard lk(d.mutex());
     const int64_t now = now_ms();
     const std::string game = text(*b, "game_id", 80);
-    Stmt was(d.raw(), "SELECT state,COALESCE(game_id,''),updated_ms FROM presence WHERE user_id=?");
+    Stmt was(d.raw(), "SELECT state,COALESCE(game_id,''),updated_ms,lan FROM presence WHERE user_id=?");
     was.bind(1, c->user_id);
     const bool known = was.step();
     const bool fresh = known && now - was.i64(2) < opt_.presence_fresh_ms;
-    const bool same = fresh && was.str(0) == state && was.str(1) == game;
-    d.run("INSERT INTO presence(user_id,game_id,game_name,match_key,state,client_build,updated_ms,since_ms) VALUES(?,?,?,?,?,?,?,?) "
+    const bool same = fresh && was.str(0) == state && was.str(1) == game, moved = known && (was.i64(3) != 0) != lan;
+    d.run("INSERT INTO presence(user_id,game_id,game_name,match_key,state,client_build,updated_ms,since_ms,lan,lan_waiting,lan_waiting_bytes) VALUES(?,?,?,?,?,?,?,?,?,?,?) "
           "ON CONFLICT(user_id) DO UPDATE SET game_id=excluded.game_id, game_name=excluded.game_name, match_key=excluded.match_key, "
           "since_ms=CASE WHEN ? THEN since_ms ELSE excluded.since_ms END, state=excluded.state, "
-          "client_build=excluded.client_build, updated_ms=excluded.updated_ms",
-          {c->user_id, game, text(*b, "game_name", 80), text(*b, "match_key", 200), state, whole(*b, "client_build"), now, now, static_cast<int64_t>(same)});
-    if (!same) changed();
+          "client_build=excluded.client_build, updated_ms=excluded.updated_ms, lan=excluded.lan, lan_waiting=excluded.lan_waiting, lan_waiting_bytes=excluded.lan_waiting_bytes",
+          {c->user_id, game, text(*b, "game_name", 80), text(*b, "match_key", 200), state, whole(*b, "client_build"), now, now,
+           static_cast<int64_t>(lan), std::max<int64_t>(0, whole(*b, "lan_waiting")), std::max<int64_t>(0, whole(*b, "lan_waiting_bytes")), static_cast<int64_t>(same)});
+    if (!same || moved) changed();
     Stmt w(d.raw(), "SELECT COUNT(*) FROM requests WHERE owner_id=? AND owner_ok=0 AND status IN ('pending','uploading','awaiting_owner')");
     w.bind(1, c->user_id);
     w.step();
-    reply(res, 200, {{"ok", true}, {"server_build", this_build().build}, {"waiting", w.i64(0)}, {"rev", impl_->rev.load()}});
+    reply(res, 200, {{"ok", true}, {"server_build", this_build().build}, {"waiting", w.i64(0)}, {"rev", impl_->rev.load()},
+                     {"lan_mode", set.lan_mode}, {"lan_since_ms", set.lan_mode ? set.lan_since_ms : 0}, {"now_ms", now}, {"lan", lan}});
   });
 
   http.Get("/api/group", [this, &d](const httplib::Request& req, httplib::Response& res) {
@@ -217,7 +221,7 @@ void FriendServer::routes() {
     json members = json::array();
     std::map<std::string, json> matches;  // match_key -> usernames
     Stmt s(d.raw(), "SELECT u.username,u.role,COALESCE(p.state,'offline'),COALESCE(p.game_id,''),COALESCE(p.match_key,''),COALESCE(p.updated_ms,0),COALESCE(p.client_build,0),"
-                    "u.display_name,COALESCE(p.game_name,''),COALESCE(p.since_ms,0) "
+                    "u.display_name,COALESCE(p.game_name,''),COALESCE(p.since_ms,0),COALESCE(p.lan,0) "
                     "FROM users u LEFT JOIN presence p ON p.user_id=u.id WHERE u.group_id=? ORDER BY u.display_name COLLATE NOCASE");
     s.bind(1, c->group_id);
     int64_t now = now_ms();
@@ -227,7 +231,7 @@ void FriendServer::routes() {
       const bool here = state != "offline";
       members.push_back({{"username", s.str(0)}, {"name", s.str(7)}, {"role", s.str(1)}, {"state", state}, {"game_id", here ? s.str(3) : ""}, {"game", here ? s.str(8) : ""},
                          {"since_utc", here ? iso_or_empty(s.i64(9)) : ""}, {"last_seen_utc", iso_or_empty(s.i64(5))},
-                         {"client_build", s.i64(6)}, {"build_matches", s.i64(6) == this_build().build}});
+                         {"client_build", s.i64(6)}, {"build_matches", s.i64(6) == this_build().build}, {"lan", here && s.i64(10) != 0}});
       if (state == "in_game" && !s.str(4).empty()) {
         auto& m = matches[s.str(4)];
         if (m.is_null()) m = {{"match_key", s.str(4)}, {"game_id", s.str(3)}, {"game", s.str(8)}, {"members", json::array()}};
@@ -249,28 +253,37 @@ void FriendServer::routes() {
     std::string kind = text(*b, "kind");
     if (kind.empty()) kind = "multicam";
     const int64_t bytes = whole(*b, "bytes");
-    if ((kind != "multicam" && kind != "full" && kind != "clip") || bytes <= 0) return error(res, 400, "kind must be multicam, full or clip, with a size");
+    // "game" is the original recording as it is. Only LAN Mode takes those.
+    if ((kind != "multicam" && kind != "full" && kind != "clip" && kind != "game") || bytes <= 0) return error(res, 400, "kind must be multicam, full, clip or game, with a size");
+    const bool lan = on_lan(req, *b);
+    if (kind == "game" && !lan) return error(res, 409, "original recordings are only taken in LAN Mode, from PCs on the server's own network", "lan_off");
     const std::string session_id = text(*b, "session_id", 200);
     if (session_id.empty()) return error(res, 400, "session_id is required");
     const auto set = settings();
     const int64_t request_id = whole(*b, "request_id");
     std::lock_guard lk(d.mutex());
-    if (kind == "multicam") {
+    if (lan && !request_id) {
+      // The same file again (the app lost track of it): carry on with what's here.
+      Stmt u(d.raw(), "SELECT id,bytes_received,status FROM uploads WHERE user_id=? AND session_id=? AND kind=? AND range_start_ms=? AND bytes_expected=? AND lan=1 AND status IN ('uploading','ready')");
+      u.bind(1, c->user_id).bind(2, session_id).bind(3, kind).bind(4, whole(*b, "range_start_ms")).bind(5, bytes);
+      if (u.step()) return reply(res, 200, {{"id", u.str(0)}, {"offset", u.i64(1)}, {"status", u.str(2)}, {"chunk_bytes", opt_.max_chunk_bytes}, {"lan", true}});
+    }
+    if (kind == "multicam" && !lan) {
       Stmt cap(d.raw(), "SELECT weekly_cap_bytes FROM users WHERE id=?");
       cap.bind(1, c->user_id);
       cap.step();
       int64_t limit = cap.i64(0);
       if (bytes > limit) return error(res, 413, "this copy is bigger than your whole weekly share", "too_big");
       const bool auto_free = yes(*b, "free_oldest", true);
-      while (stored_bytes("kind='multicam' AND user_id=?", {std::to_string(c->user_id)}) + bytes > limit) {
+      while (stored_bytes("lan=0 AND kind='multicam' AND user_id=?", {std::to_string(c->user_id)}) + bytes > limit) {
         if (!auto_free) return reply(res, 409, {{"error", "your weekly share is used up"}, {"cap_bytes", limit}});
-        Stmt o(d.raw(), "SELECT id FROM uploads WHERE user_id=? AND kind='multicam' AND status<>'deleted' ORDER BY created_ms LIMIT 1");
+        Stmt o(d.raw(), "SELECT id FROM uploads WHERE user_id=? AND lan=0 AND kind='multicam' AND status<>'deleted' ORDER BY created_ms LIMIT 1");
         o.bind(1, c->user_id);
         if (!o.step()) break;
         delete_upload(o.str(0), "weekly cap: oldest removed");
       }
-    } else {
-      if (bytes > set.full_reserve) return error(res, 413, "this clip is bigger than all the space the server keeps for clips", "too_big");
+    } else if (kind == "full" || kind == "clip") {
+      if (!lan && bytes > set.full_reserve) return error(res, 413, "this clip is bigger than all the space the server keeps for clips", "too_big");
       if (kind == "full" || request_id) {
         Stmt r(d.raw(), "SELECT owner_id,status,COALESCE(upload_id,'') FROM requests WHERE id=?");
         r.bind(1, request_id);
@@ -288,16 +301,16 @@ void FriendServer::routes() {
     std::string id = crypto::random_token(12);
     json tracks = b->contains("tracks") && (*b)["tracks"].is_array() ? (*b)["tracks"] : json::array();
     d.run("INSERT INTO uploads(id,user_id,group_id,session_id,game_id,game_name,match_key,kind,title,request_id,start_utc,duration_ms,"
-          "range_start_ms,range_end_ms,tracks,bytes_expected,created_ms) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+          "range_start_ms,range_end_ms,tracks,bytes_expected,created_ms,lan) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
           {id, c->user_id, c->group_id, session_id, text(*b, "game_id", 80), text(*b, "game_name", 80), text(*b, "match_key", 200), kind, text(*b, "title", 120), request_id,
            text(*b, "start_utc", 40), whole(*b, "duration_ms"), whole(*b, "range_start_ms"), whole(*b, "range_end_ms"),
-           tracks.dump(-1, ' ', false, json::error_handler_t::replace), bytes, now_ms()});
+           tracks.dump(-1, ' ', false, json::error_handler_t::replace), bytes, now_ms(), static_cast<int64_t>(lan)});
     if (request_id && kind != "multicam") {
       d.run("UPDATE requests SET status='uploading', upload_id=?, updated_ms=? WHERE id=?", {id, now_ms(), request_id});
       changed();
     }
     std::ofstream(media_path(id), std::ios::binary | std::ios::trunc);
-    reply(res, 201, {{"id", id}, {"offset", 0}, {"chunk_bytes", opt_.max_chunk_bytes}});
+    reply(res, 201, {{"id", id}, {"offset", 0}, {"status", "uploading"}, {"chunk_bytes", opt_.max_chunk_bytes}, {"lan", lan}});
   });
 
   http.Get(R"(/api/uploads/([0-9a-f]+))", [this, &d](const httplib::Request& req, httplib::Response& res) {
@@ -317,9 +330,10 @@ void FriendServer::routes() {
     const std::string id = req.matches[1];
     {
       std::lock_guard lk(d.mutex());
-      Stmt s(d.raw(), "SELECT 1 FROM uploads WHERE id=? AND user_id=? AND status<>'deleted'");
+      Stmt s(d.raw(), "SELECT lan,status FROM uploads WHERE id=? AND user_id=? AND status<>'deleted'");
       s.bind(1, id).bind(2, c->user_id);
       if (!s.step()) return error(res, 404, "no such upload");
+      if (s.i64(0) && s.str(1) == "ready" && !c->admin) return error(res, 403, "this video was stored in LAN Mode: only the server's owner can delete it", "lan_kept");
     }
     delete_upload(id, "taken back by " + c->username);
     reply(res, 200, {{"ok", true}});
@@ -339,13 +353,14 @@ void FriendServer::routes() {
       ~Busy() { if (mine) { std::lock_guard lk(im.busy_mu); im.busy.erase(id); } }
     } busy(*impl_, id);
     int64_t got = 0, want = 0, request_id = 0;
+    bool lan = false;
     std::string kind, what;
     {
       std::unique_lock lk(d.mutex());
-      Stmt s(d.raw(), "SELECT bytes_received,bytes_expected,status,kind,COALESCE(request_id,0),game_name,title FROM uploads WHERE id=? AND user_id=? AND status<>'deleted'");
+      Stmt s(d.raw(), "SELECT bytes_received,bytes_expected,status,kind,COALESCE(request_id,0),game_name,title,lan FROM uploads WHERE id=? AND user_id=? AND status<>'deleted'");
       s.bind(1, id).bind(2, c->user_id);
       if (!s.step()) { lk.unlock(); drain(reader); return error(res, 404, "no such upload"); }
-      got = s.i64(0); want = s.i64(1); kind = s.str(3); request_id = s.i64(4);
+      got = s.i64(0); want = s.i64(1); kind = s.str(3); request_id = s.i64(4); lan = s.i64(7) != 0;
       what = s.str(6).empty() ? s.str(5) : s.str(6);
       const std::string status = s.str(2);
       // Resumable: the client sends the offset it thinks it is at; a mismatch tells it where to resume.
@@ -360,12 +375,16 @@ void FriendServer::routes() {
     const auto len = static_cast<int64_t>(req.get_header_value_u64("Content-Length"));
     if (len <= 0 || got + len > want) { drain(reader); return error(res, 400, "chunk is empty or runs past the declared size"); }
     const int64_t cap = settings().media_cap;
-    std::error_code ec;
-    const auto space = fs::space(opt_.data_dir, ec);
-    if (stored_bytes("") + len > cap || (!ec && static_cast<int64_t>(space.available) < len + 200 * 1024 * 1024)) {
+    // LAN Mode has no limit but the disk itself; it leaves a little more room for Windows.
+    auto no_room = [&] {
+      std::error_code ec;
+      const auto space = fs::space(opt_.data_dir, ec);
+      if (!ec && static_cast<int64_t>(space.available) < len + (lan ? opt_.lan_keep_free : 200 * 1024 * 1024)) return true;
+      return !lan && stored_bytes("lan=0") + len > cap;
+    };
+    if (no_room()) {
       maintenance();
-      const auto again = fs::space(opt_.data_dir, ec);
-      if (stored_bytes("") + len > cap || (!ec && static_cast<int64_t>(again.available) < len + 200 * 1024 * 1024)) {
+      if (no_room()) {
         drain(reader);
         return error(res, 507, "the server is out of space", "full");
       }
@@ -377,9 +396,9 @@ void FriendServer::routes() {
     impl_->transfers.note(Transfers::In, id, c->name, what, 0, got, want);
     const bool whole_part = reader([&](const char* p, size_t n) {
       while (n) {
-        const size_t part = std::min(n, impl_->in.block(256 * 1024));
+        const size_t part = lan ? std::min<size_t>(n, 256 * 1024) : std::min(n, impl_->in.block(256 * 1024));
         if (got + static_cast<int64_t>(part) > end || !running_) return false;
-        impl_->in.take(part, running_);
+        if (!lan) impl_->in.take(part, running_);
         f.write(p, static_cast<std::streamsize>(part));
         if (!f) return false;
         got += static_cast<int64_t>(part);
@@ -442,11 +461,12 @@ void FriendServer::routes() {
     }
     if (!*file) return error(res, 404, "that video is no longer on the server", "gone");
     impl_->transfers.note(Transfers::Out, id, c->name, what, 0, 0, size);
+    const bool lan = from_nearby(req) && settings().lan_mode;  // no speed limit inside the house
     res.set_content_provider(
         static_cast<size_t>(size), "video/mp4",
-        [this, file, id, who = c->name, what, size, buf = std::make_shared<std::string>()](size_t offset, size_t length, httplib::DataSink& sink) {
-          const size_t n = std::min(length, impl_->out.block(256 * 1024));
-          impl_->out.take(n, running_);
+        [this, file, id, who = c->name, what, size, lan, buf = std::make_shared<std::string>()](size_t offset, size_t length, httplib::DataSink& sink) {
+          const size_t n = lan ? std::min<size_t>(length, 256 * 1024) : std::min(length, impl_->out.block(256 * 1024));
+          if (!lan) impl_->out.take(n, running_);
           if (!running_) return false;
           buf->resize(n);
           file->clear();
@@ -467,20 +487,64 @@ void FriendServer::routes() {
     std::string key = req.get_param_value("match_key");
     std::lock_guard lk(d.mutex());
     Stmt s(d.raw(), "SELECT up.id,u.username,up.session_id,up.game_id,up.match_key,up.start_utc,up.duration_ms,up.tracks,up.bytes_received,up.kind,up.range_start_ms,up.range_end_ms,"
-                    "u.display_name,up.game_name,up.title,up.created_ms,up.encode_state,COALESCE(up.request_id,0) "
-                    "FROM uploads up JOIN users u ON u.id=up.user_id WHERE up.group_id=? AND up.status='ready' AND (?='' OR up.match_key=?) ORDER BY up.created_ms DESC LIMIT 300");
+                    "u.display_name,up.game_name,up.title,up.created_ms,up.encode_state,COALESCE(up.request_id,0),up.lan,up.from_name "
+                    "FROM uploads up JOIN users u ON u.id=up.user_id WHERE up.group_id=? AND up.status='ready' AND (?='' OR up.match_key=?) ORDER BY up.created_ms DESC LIMIT 1000");
     s.bind(1, c->group_id).bind(2, key).bind(3, key);
     json out = json::array();
     const int64_t keep = settings().retention_days * 86400000LL;
     while (s.step()) {
       json tracks = json::parse(s.str(7), nullptr, false);
       if (tracks.is_discarded()) tracks = json::array();
-      out.push_back({{"id", s.str(0)}, {"owner", s.str(1)}, {"owner_name", s.str(12)}, {"session_id", s.str(2)}, {"game_id", s.str(3)}, {"game", s.str(13)}, {"match_key", s.str(4)},
+      const bool lan = s.i64(18) != 0, left = !s.str(19).empty();  // left: by someone who's no longer in the crew
+      out.push_back({{"id", s.str(0)}, {"owner", left ? "" : s.str(1)}, {"owner_name", left ? s.str(19) : s.str(12)}, {"lan", lan}, {"session_id", s.str(2)}, {"game_id", s.str(3)}, {"game", s.str(13)}, {"match_key", s.str(4)},
                      {"start_utc", s.str(5)}, {"duration_ms", s.i64(6)}, {"tracks", tracks}, {"bytes", s.i64(8)},
                      {"kind", s.str(9)}, {"title", s.str(14)}, {"range_start_ms", s.i64(10)}, {"range_end_ms", s.i64(11)}, {"request_id", s.i64(17)},
-                     {"shared_utc", utc_iso(s.i64(15))}, {"until_utc", utc_iso(s.i64(15) + keep)}, {"smaller", s.str(16) == "done"}});
+                     {"shared_utc", utc_iso(s.i64(15))}, {"until_utc", lan ? "" : utc_iso(s.i64(15) + keep)}, {"smaller", s.str(16) == "done"}});
     }
     reply(res, 200, {{"videos", out}, {"rev", impl_->rev.load()}});
+  });
+
+  // ---- who played which match, with their score and moments: the crew panel next to a video and
+  // the marks on its timeline. Sent after every shared game, also when its video isn't (yet).
+  http.Post("/api/played", [this, &d](const httplib::Request& req, httplib::Response& res) {
+    auto c = auth(req, res, false);
+    if (!c) return;
+    auto b = body_json(req);
+    const std::string session = b ? text(*b, "session_id", 200) : "";
+    if (session.empty() || !c->group_id) return error(res, 400, "bad request or not in a crew");
+    auto part = [&](const char* k, bool list) {
+      auto it = b->find(k);
+      if (it == b->end() || !(list ? it->is_array() : it->is_object())) return std::string(list ? "[]" : "{}");
+      return it->dump(-1, ' ', false, json::error_handler_t::replace);
+    };
+    const std::string score = part("score", false), moments = part("moments", true);
+    if (score.size() > 4096 || moments.size() > 128 * 1024) return error(res, 413, "too many moments", "too_big");
+    d.run("INSERT INTO played(user_id,group_id,session_id,game_id,game_name,match_key,start_ms,duration_ms,score,moments,created_ms) VALUES(?,?,?,?,?,?,?,?,?,?,?) "
+          "ON CONFLICT(user_id,session_id) DO UPDATE SET group_id=excluded.group_id,game_id=excluded.game_id,game_name=excluded.game_name,match_key=excluded.match_key,"
+          "start_ms=excluded.start_ms,duration_ms=excluded.duration_ms,score=excluded.score,moments=excluded.moments",
+          {c->user_id, c->group_id, session, text(*b, "game_id", 80), text(*b, "game_name", 80), text(*b, "match_key", 200), whole(*b, "start_ms"), whole(*b, "duration_ms"), score, moments, now_ms()});
+    changed();
+    reply(res, 200, {{"ok", true}});
+  });
+  // Everyone's matches that started between `from` and `to` (Unix time in ms).
+  http.Get("/api/played", [this, &d](const httplib::Request& req, httplib::Response& res) {
+    auto c = auth(req, res, false);
+    if (!c) return;
+    int64_t from = 0, to = 0;
+    try { from = std::stoll(req.get_param_value("from")); to = std::stoll(req.get_param_value("to")); } catch (...) { return error(res, 400, "from and to are needed"); }
+    std::lock_guard lk(d.mutex());
+    Stmt s(d.raw(), "SELECT u.username,u.display_name,p.session_id,p.game_id,p.game_name,p.match_key,p.start_ms,p.duration_ms,p.score,p.moments "
+                    "FROM played p JOIN users u ON u.id=p.user_id WHERE p.group_id=? AND p.start_ms>=? AND p.start_ms<=? ORDER BY p.start_ms LIMIT 200");
+    s.bind(1, c->group_id).bind(2, from).bind(3, to);
+    json out = json::array();
+    auto read = [](const std::string& t, json none) {
+      auto j = json::parse(t, nullptr, false);
+      return j.is_discarded() ? none : j;
+    };
+    while (s.step())
+      out.push_back({{"owner", s.str(0)}, {"owner_name", s.str(1)}, {"session_id", s.str(2)}, {"game_id", s.str(3)}, {"game", s.str(4)}, {"match_key", s.str(5)},
+                     {"start_ms", s.i64(6)}, {"duration_ms", s.i64(7)}, {"score", read(s.str(8), json::object())}, {"moments", read(s.str(9), json::array())}});
+    reply(res, 200, {{"played", out}});
   });
 
   // ---- asking a friend for a clip. Two kinds: a stretch of a game they shared,

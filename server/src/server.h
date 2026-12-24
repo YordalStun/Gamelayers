@@ -31,6 +31,7 @@ struct Options {
   int max_members = 5;
   int retention_days = 7;
   int64_t max_chunk_bytes = 16LL * 1024 * 1024;
+  int64_t lan_keep_free = 2 * GB;          // LAN Mode fills the disk up to here
   int session_hours = 24;
   int presence_fresh_ms = 90'000;          // the app reports every 30 s
 };
@@ -112,6 +113,9 @@ class FriendServer {
   bool name_taken(int64_t group_id, const std::string& name, int64_t except_user);
   void changed();  // something the crew can see changed: their apps refresh
   void start_encoder();
+  void apply_lan_mode();  // listens for the crew's PCs while LAN Mode is on
+  // This request comes from an app that found the server on its own network while LAN Mode is on.
+  bool on_lan(const httplib::Request& req, const nlohmann::json& body);
   void count_traffic();
 
   Options opt_;

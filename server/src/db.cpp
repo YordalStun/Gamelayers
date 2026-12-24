@@ -140,6 +140,26 @@ UPDATE settings SET value='2' WHERE key='schema';
 COMMIT;
 )SQL");
   }
+  if (db.get_setting("schema") == "2") {
+    // 3: LAN Mode (videos without limits, PCs found on the network), and who played which match,
+    // with their score and moments, also for someone whose video isn't here.
+    db.exec(R"SQL(
+BEGIN;
+ALTER TABLE uploads ADD COLUMN lan INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE uploads ADD COLUMN from_name TEXT NOT NULL DEFAULT '';
+ALTER TABLE presence ADD COLUMN lan INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE presence ADD COLUMN lan_waiting INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE presence ADD COLUMN lan_waiting_bytes INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE played (
+  id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, group_id INTEGER,
+  session_id TEXT NOT NULL, game_id TEXT NOT NULL DEFAULT '', game_name TEXT NOT NULL DEFAULT '', match_key TEXT NOT NULL DEFAULT '',
+  start_ms INTEGER NOT NULL DEFAULT 0, duration_ms INTEGER NOT NULL DEFAULT 0, score TEXT NOT NULL DEFAULT '{}',
+  moments TEXT NOT NULL DEFAULT '[]', created_ms INTEGER NOT NULL, UNIQUE(user_id, session_id));
+CREATE INDEX played_group ON played(group_id, start_ms);
+UPDATE settings SET value='3' WHERE key='schema';
+COMMIT;
+)SQL");
+  }
 }
 
 }  // namespace gl::db
