@@ -57,7 +57,13 @@ bool WindowCapture::start(HWND hwnd, GpuDevice* gpu, bool cursor) {
   ComPtr<abi::IDirect3D11CaptureFramePoolStatics2> ps;
   hr = factory(kPool, ps.GetAddressOf());
   if (FAILED(hr)) { log_error("capture: no frame pool factory 0x{:08X}", (unsigned)hr); return false; }
-  hr = ps->CreateFreeThreaded(rt_device_.Get(), abi::B8G8R8A8UIntNormalized, 2, {pool_w_, pool_h_}, pool_.GetAddressOf());
+  hdr_.start(hwnd);
+  if (hdr_.white() > 0) {
+    std::lock_guard lk(gpu->lock);
+    scaler_.prepare(gpu);
+  }
+  pool_format_ = format();
+  hr = ps->CreateFreeThreaded(rt_device_.Get(), pool_format_, 2, {pool_w_, pool_h_}, pool_.GetAddressOf());
   if (FAILED(hr)) { log_error("capture: CreateFreeThreaded 0x{:08X}", (unsigned)hr); return false; }
   hr = pool_->CreateCaptureSession(item_.Get(), session_.GetAddressOf());
   if (FAILED(hr)) { log_error("capture: CreateCaptureSession 0x{:08X}", (unsigned)hr); return false; }
@@ -77,6 +83,7 @@ bool WindowCapture::start(HWND hwnd, GpuDevice* gpu, bool cursor) {
 }
 
 void WindowCapture::stop() {
+  hdr_.stop();
   ComPtr<abi::IClosable> c;
   if (session_ && SUCCEEDED(session_.As(&c))) c->Close();
   c.Reset();
@@ -112,26 +119,32 @@ bool WindowCapture::grab(ID3D11Texture2D* dst, int dst_w, int dst_h) {
   ComPtr<ID3D11Texture2D> tex;
   if (!surf || FAILED(surf.As(&access)) || FAILED(access->GetInterface(IID_PPV_ARGS(&tex)))) return false;
 
+  bool put = true;
   {
     std::lock_guard lk(gpu_->lock);
     D3D11_TEXTURE2D_DESC sd{};
     tex->GetDesc(&sd);
-    const bool same = dst_w == width_ && dst_h == height_;
-    if (same || !scaler_.draw(gpu_, tex.Get(), width_, height_, dst, dst_w, dst_h)) {
+    // A picture from before HDR was switched still has the old kind of pixels.
+    const bool hdr = sd.Format == DXGI_FORMAT_R16G16B16A16_FLOAT;
+    if (hdr) put = scaler_.draw(gpu_, tex.Get(), width_, height_, dst, dst_w, dst_h, white_ = hdr_.white() > 0 ? hdr_.white() : white_);
+    const bool same = !hdr && dst_w == width_ && dst_h == height_;
+    if (!hdr && (same || !scaler_.draw(gpu_, tex.Get(), width_, height_, dst, dst_w, dst_h))) {
       D3D11_BOX box{0, 0, 0, (UINT)std::min({dst_w, width_, (int)sd.Width}), (UINT)std::min({dst_h, height_, (int)sd.Height}), 1};
       gpu_->context->CopySubresourceRegion(dst, 0, 0, 0, 0, tex.Get(), 0, &box);
     }
   }
-  ++frames_;
+  if (put) ++frames_;
   newest.Reset();
 
-  // The window was resized: rebuild the pool so frames aren't cropped.
-  if (width_ != pool_w_ || height_ != pool_h_) {
+  // The window was resized, or its screen went in or out of HDR: rebuild the pool so frames
+  // aren't cropped and have the right kind of pixels.
+  if (width_ != pool_w_ || height_ != pool_h_ || format() != pool_format_) {
     pool_w_ = width_;
     pool_h_ = height_;
-    pool_->Recreate(rt_device_.Get(), abi::B8G8R8A8UIntNormalized, 2, {pool_w_, pool_h_});
+    pool_format_ = format();
+    pool_->Recreate(rt_device_.Get(), pool_format_, 2, {pool_w_, pool_h_});
   }
-  return true;
+  return put;
 }
 
 }  // namespace gl

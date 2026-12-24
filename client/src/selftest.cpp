@@ -207,6 +207,73 @@ bool scaler_works(std::string* why) {
   return true;
 }
 
+// An HDR screen's picture has to come out the way it looks on a normal one, however bright
+// white is set, with highlights still told apart and their colour kept.
+bool hdr_works(std::string* why) {
+  GpuDevice gpu;
+  if (!gpu.create()) { *why = "no Direct3D 11 device"; return false; }
+  auto half = [](float f) -> uint16_t {  // positive, ordinary sizes are all we need
+    if (f <= 0) return 0;
+    int e = 0;
+    const float m = std::frexp(f, &e);  // f = m * 2^e, m in 0.5..1
+    if (e + 14 <= 0) return 0;
+    return (uint16_t)(((e + 14) << 10) | (int)((m * 2 - 1) * 1024));
+  };
+  auto light = [](float s) { return s <= 0.04045f ? s / 12.92f : std::pow((s + 0.055f) / 1.055f, 2.4f); };
+  struct Px { float r, g, b; };
+  constexpr int N = 10;
+  for (const float white : {1.f, 2.5f, 6.f}) {
+    // Screen values 0..255 on a normal screen, then white, twice white, four times white, and a bright orange.
+    const float s[6] = {0, 16, 64, 128, 200, 220};
+    Px in[N];
+    for (int i = 0; i < 6; ++i) in[i] = {light(s[i] / 255) * white, light(s[i] / 255) * white, light(s[i] / 255) * white};
+    in[6] = {white, white, white};
+    in[7] = {2 * white, 2 * white, 2 * white};
+    in[8] = {4 * white, 4 * white, 4 * white};
+    in[9] = {4 * white, 1 * white, 0};
+    std::vector<uint16_t> px(N * 8 * 8 * 4);
+    for (int y = 0; y < 8; ++y)
+      for (int x = 0; x < N * 8; ++x) {
+        const Px& p = in[x / 8];
+        uint16_t* q = &px[(y * N * 8 + x) * 4];
+        q[0] = half(p.r); q[1] = half(p.g); q[2] = half(p.b); q[3] = half(1);
+      }
+    D3D11_TEXTURE2D_DESC td{};
+    td.Width = N * 8; td.Height = 8; td.MipLevels = 1; td.ArraySize = 1;
+    td.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
+    td.SampleDesc.Count = 1;
+    D3D11_SUBRESOURCE_DATA sd{px.data(), N * 8 * 8, 0};
+    ComPtr<ID3D11Texture2D> src, dst, st;
+    bool ok = SUCCEEDED(gpu.device->CreateTexture2D(&td, &sd, &src));
+    td.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+    td.BindFlags = D3D11_BIND_RENDER_TARGET;
+    ok = ok && SUCCEEDED(gpu.device->CreateTexture2D(&td, nullptr, &dst));
+    td.BindFlags = 0;
+    td.Usage = D3D11_USAGE_STAGING;
+    td.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+    ok = ok && SUCCEEDED(gpu.device->CreateTexture2D(&td, nullptr, &st));
+    if (!ok) { *why = "can't make textures"; return false; }
+    GpuScaler sc;
+    std::lock_guard lk(gpu.lock);
+    if (!sc.draw(&gpu, src.Get(), N * 8, 8, dst.Get(), N * 8, 8, white)) { *why = "the shaders didn't load"; return false; }
+    gpu.context->CopyResource(st.Get(), dst.Get());
+    D3D11_MAPPED_SUBRESOURCE m{};
+    if (FAILED(gpu.context->Map(st.Get(), 0, D3D11_MAP_READ, 0, &m))) { *why = "can't read it back"; return false; }
+    int got[N][3];
+    for (int i = 0; i < N; ++i) {
+      const uint8_t* q = (const uint8_t*)m.pData + 4 * m.RowPitch + (i * 8 + 4) * 4;
+      got[i][0] = q[2]; got[i][1] = q[1]; got[i][2] = q[0];
+    }
+    gpu.context->Unmap(st.Get(), 0);
+    for (int i = 0; i < 6; ++i)
+      if (std::abs(got[i][1] - (int)s[i]) > 2) { *why = std::format("white at {:.1f}: {:.0f} came out as {}", white, s[i], got[i][1]); return false; }
+    if (got[6][1] < 243 || got[7][1] <= got[6][1] || got[8][1] < got[7][1]) { *why = std::format("white at {:.1f}: highlights {} {} {}", white, got[6][1], got[7][1], got[8][1]); return false; }
+    // Four parts red to one part green, in light: 255 and 137 as screen values. Cut off, both would be 255: yellow.
+    if (got[9][0] < 250 || std::abs(got[9][1] - 137) > 4 || got[9][2] > 2) { *why = std::format("white at {:.1f}: orange came out as {} {} {}", white, got[9][0], got[9][1], got[9][2]); return false; }
+  }
+  return true;
+}
+
 // One track per frequency (0 = silence), plus video when an encoder works: the
 // tracks are told apart by their tone, the way the player has to tell them apart.
 bool write_tone_mkv(const fs::path& mkv, const std::vector<float>& freqs) {
@@ -316,6 +383,15 @@ int run_selftest() {
     std::string why;
     const bool ok = scaler_works(&why);
     rep.check(ok, "GPU scales 1440p-style frames down to the template size" + (ok ? std::string() : ": " + why), false);
+  }
+  {
+    std::string why;
+    const bool ok = hdr_works(&why);
+    HdrWatch screen;
+    screen.start(GetDesktopWindow());
+    rep.check(screen.white() == 0 || screen.white() >= 1, std::format("this PC's screen: {}", screen.white() > 0 ? std::format("HDR, white at {:.0f} nits", screen.white() * 80) : std::string("normal colours")), false);
+    screen.stop();
+    rep.check(ok, "an HDR screen's picture is recorded in normal colours" + (ok ? std::string() : ": " + why), false);
   }
   {
     std::string why;

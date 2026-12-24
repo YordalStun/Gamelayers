@@ -16,7 +16,7 @@ using boolean_t = unsigned char;
 struct SizeInt32 { int32_t Width; int32_t Height; };
 struct TimeSpan { int64_t Duration; };  // 100 ns units
 struct EventToken { int64_t value; };
-enum DirectXPixelFormat : int32_t { B8G8R8A8UIntNormalized = 87 };
+enum DirectXPixelFormat : int32_t { R16G16B16A16Float = 10, B8G8R8A8UIntNormalized = 87 };
 
 // IUnknown-based interop for creating a capture item from a window handle.
 MIDL_INTERFACE("3628E81B-3CAC-4C60-B7F4-23CE0E0C3356")

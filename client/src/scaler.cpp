@@ -18,6 +18,19 @@ V vs_main(uint id : SV_VertexID) {
   return v;
 }
 float4 ps_main(V v) : SV_Target { return float4(tex.Sample(smp, v.uv).rgb, 1); }
+
+// An HDR screen's picture: light itself instead of screen values, where 1 is 80 nits and ordinary
+// white is `white`. Everything up to 80% of ordinary white comes out exactly as on a normal screen.
+// What's brighter (the sun, spells, lamps) is eased into the space above instead of being cut off,
+// with its colour kept: all three channels are dimmed by the same amount.
+cbuffer Hdr : register(b0) { float white; float3 unused; };
+float4 ps_hdr(V v) : SV_Target {
+  float3 c = max(tex.Sample(smp, v.uv).rgb, 0) / white;
+  float m = max(c.r, max(c.g, c.b));
+  if (m > 0.8) c *= (0.8 + 0.2 * (1 - pow(1 + (m - 0.8) / 0.2, -1.5))) / m;
+  c = saturate(c);
+  return float4(c <= 0.0031308 ? c * 12.92 : 1.055 * pow(c, 1 / 2.4) - 0.055, 1);
+}
 )";
 
 using CompileFn = HRESULT(WINAPI*)(LPCVOID, SIZE_T, LPCSTR, const D3D_SHADER_MACRO*, ID3DInclude*, LPCSTR, LPCSTR, UINT,
@@ -40,10 +53,16 @@ ComPtr<ID3DBlob> compile(const char* entry, const char* target) {
 
 bool GpuScaler::init(GpuDevice* gpu) {
   auto vs = compile("vs_main", "vs_4_0");
-  auto ps = compile("ps_main", "ps_4_0");
-  if (!vs || !ps) return false;
+  auto ps = compile("ps_main", "ps_4_0"), hdr = compile("ps_hdr", "ps_4_0");
+  if (!vs || !ps || !hdr) return false;
   if (FAILED(gpu->device->CreateVertexShader(vs->GetBufferPointer(), vs->GetBufferSize(), nullptr, &vs_))) return false;
   if (FAILED(gpu->device->CreatePixelShader(ps->GetBufferPointer(), ps->GetBufferSize(), nullptr, &ps_))) return false;
+  if (FAILED(gpu->device->CreatePixelShader(hdr->GetBufferPointer(), hdr->GetBufferSize(), nullptr, &ps_hdr_))) return false;
+  D3D11_BUFFER_DESC bd{};
+  bd.ByteWidth = 16;
+  bd.Usage = D3D11_USAGE_DEFAULT;
+  bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+  if (FAILED(gpu->device->CreateBuffer(&bd, nullptr, &hdr_))) return false;
   D3D11_SAMPLER_DESC sd{};
   sd.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
   sd.AddressU = sd.AddressV = sd.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
@@ -57,17 +76,21 @@ bool GpuScaler::init(GpuDevice* gpu) {
   return SUCCEEDED(gpu->device->CreateRasterizerState(&rd, &raster_));
 }
 
-bool GpuScaler::draw(GpuDevice* gpu, ID3D11Texture2D* src, int src_w, int src_h, ID3D11Texture2D* dst, int dst_w, int dst_h) {
+bool GpuScaler::prepare(GpuDevice* gpu) {
   if (failed_) return false;
+  if (ready_) return true;
+  ready_ = init(gpu);
   if (!ready_) {
-    ready_ = init(gpu);
-    if (!ready_) {
-      failed_ = true;
-      log_warn("scaler: the GPU can't scale here; recording at the game's own size");
-      return false;
-    }
-    log_info("scaler: ready");
+    failed_ = true;
+    log_warn("scaler: the GPU can't scale here; recording at the game's own size");
+    return false;
   }
+  log_info("scaler: ready");
+  return true;
+}
+
+bool GpuScaler::draw(GpuDevice* gpu, ID3D11Texture2D* src, int src_w, int src_h, ID3D11Texture2D* dst, int dst_w, int dst_h, float hdr_white) {
+  if (!prepare(gpu)) return false;
   D3D11_TEXTURE2D_DESC sd{};
   src->GetDesc(&sd);
   src_w = std::min<int>(src_w, (int)sd.Width);
@@ -126,7 +149,16 @@ bool GpuScaler::draw(GpuDevice* gpu, ID3D11Texture2D* src, int src_w, int src_h,
   ctx->IASetInputLayout(nullptr);
   ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
   ctx->VSSetShader(vs_.Get(), nullptr, 0);
-  ctx->PSSetShader(ps_.Get(), nullptr, 0);
+  ctx->PSSetShader(hdr_white > 0 ? ps_hdr_.Get() : ps_.Get(), nullptr, 0);
+  if (hdr_white > 0) {
+    if (hdr_white != hdr_white_) {
+      const float v[4] = {hdr_white, 0, 0, 0};
+      ctx->UpdateSubresource(hdr_.Get(), 0, nullptr, v, 0, 0);
+      hdr_white_ = hdr_white;
+    }
+    ID3D11Buffer* b = hdr_.Get();
+    ctx->PSSetConstantBuffers(0, 1, &b);
+  }
   ID3D11ShaderResourceView* srv = srv_.Get();
   ctx->PSSetShaderResources(0, 1, &srv);
   ID3D11SamplerState* smp = sampler_.Get();

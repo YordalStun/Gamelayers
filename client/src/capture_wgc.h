@@ -3,6 +3,7 @@
 #include <atomic>
 #include <cstdint>
 #include "d3d.h"
+#include "hdr.h"
 #include "scaler.h"
 #include "win_abi.h"
 
@@ -38,6 +39,14 @@ class WindowCapture {
   bool closed_ = false;
   int64_t frames_ = 0;
   GpuScaler scaler_;
+  // On an HDR screen the picture is taken in HDR and converted; if this PC can't convert,
+  // it's taken the way Windows cuts it off.
+  abi::DirectXPixelFormat format() const {
+    return hdr_.white() > 0 && !scaler_.failed() ? abi::R16G16B16A16Float : abi::B8G8R8A8UIntNormalized;
+  }
+  HdrWatch hdr_;
+  float white_ = 2.5f;  // the last known, for a picture that still comes in HDR just after it's switched off
+  abi::DirectXPixelFormat pool_format_ = abi::B8G8R8A8UIntNormalized;
 };
 
 }  // namespace gl
