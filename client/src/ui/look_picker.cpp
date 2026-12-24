@@ -17,7 +17,7 @@ void LibraryWindow::pick_look(bool first, bool slow, const std::string& now) {
   if (first) {
     backdrop().begin_bright();  // the setup ends in the light, and the first look comes out of it
     look_.id.clear();
-    try_look(slow ? "low" : themes_.size() > 1 ? themes_.front().id : now);
+    try_look(slow ? "low" : !now.empty() ? now : themes_.front().id);  // forest is the first in the list
   }
   SetFocus(hwnd_);
   InvalidateRect(hwnd_, nullptr, FALSE);

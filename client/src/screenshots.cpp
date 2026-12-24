@@ -345,7 +345,7 @@ static int shoot_picker(ui::LibraryWindow& lib, const ui::Wear& w, const fs::pat
   lib.set_themes(cards);
   auto wait = [&](int ms) { for (const DWORD end = GetTickCount() + ms; GetTickCount() < end;) { pump(30); lib.picture_moved(); } };
   int n = 0;
-  lib.pick_look(true, false, "low");
+  lib.pick_look(true, false, "");
   wait(3500);
   n += shoot(lib.hwnd(), out / L"t1-pick-a-theme.png");
   PostMessageW(lib.hwnd(), WM_KEYDOWN, VK_RIGHT, 0);
@@ -353,7 +353,7 @@ static int shoot_picker(ui::LibraryWindow& lib, const ui::Wear& w, const fs::pat
   n += shoot(lib.hwnd(), out / L"t2-on-the-way.png");
   wait(3000);
   n += shoot(lib.hwnd(), out / L"t3-the-other-one.png");
-  lib.pick_look(true, true, "low");
+  lib.pick_look(true, true, "");
   wait(3500);
   n += shoot(lib.hwnd(), out / L"t4-slow-pc.png");
   PostMessageW(lib.hwnd(), WM_KEYDOWN, VK_RETURN, 0);

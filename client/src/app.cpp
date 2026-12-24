@@ -154,7 +154,7 @@ class App {
   void themes_changed();      // cards for the picker, and the worn one when more of it is here
   void wear_theme(const std::string& id, bool with_light);
   void pick_theme(bool first);
-  void ask_for_theme();       // once: the first time the main window is open and there's something to choose
+  void ask_for_theme(bool after_setup = false);  // once, the first time the main window is open and there's something to choose; and after every first setup
 
   HINSTANCE inst_ = nullptr;
   HWND hwnd_ = nullptr;
@@ -366,7 +366,7 @@ int App::run(HINSTANCE inst, bool start_in_tray, bool after_setup) {
       SetWindowPlacement(library_.hwnd(), &at);
     }
     library_.show();
-    ask_for_theme();
+    ask_for_theme(true);
   };
   tray_add();
   log_info("tray icon added, Library ready");
@@ -980,11 +980,11 @@ void App::themes_changed() {
 
 void App::pick_theme(bool first) {
   const bool slow = !cfg_.theme_picked && cfg_.theme == "low";  // that's what the test, or a look at the graphics card, came to
-  library_.pick_look(first, slow, cfg_.theme_picked ? ui::worn().id : std::string("low"));
+  library_.pick_look(first, slow, cfg_.theme_picked ? ui::worn().id : first ? std::string() : std::string("low"));
 }
 
-void App::ask_for_theme() {
-  if (cfg_.theme_picked || !cfg_.welcome_done || setup_.open() || library_.picking() || !library_.at_home()) return;
+void App::ask_for_theme(bool after_setup) {
+  if ((cfg_.theme_picked && !after_setup) || !cfg_.welcome_done || setup_.in_the_way() || library_.picking() || (!library_.at_home() && !after_setup)) return;
   if (!IsWindowVisible(library_.hwnd()) || IsIconic(library_.hwnd()) || (rec_ && rec_->recording()) || watch_) return;
   const auto l = themes_->list();
   if (std::none_of(l.begin(), l.end(), [](auto& t) { return t.shows && !t.needs_app; })) return;

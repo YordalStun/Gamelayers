@@ -42,6 +42,7 @@ class SetupWindow {
   void set_in_game(bool on);
   HWND hwnd() const { return hwnd_; }
   bool open() const { return hwnd_ && IsWindowVisible(hwnd_); }
+  bool in_the_way() const { return open() && !finished_; }  // false while it only fades out in front of the Library
 
   // For the screenshots: a page as it looks when everything has come to rest.
   bool shoot(Page p, const fs::path& png, const Config& cfg, const BenchView& bench, const JoinInfo& info);
