@@ -371,35 +371,43 @@ void check_clips(const fs::path& where, bool windows, const std::function<void(b
   check(cut_off && !left, "a clip that's stopped leaves nothing behind", true);
 
   // What you hear while editing: the same tracks, with the video's clock, and a slider heard at once.
-  SoundPlayer pl;
-  pl.open_silently(mine);
-  pl.volumes({1, 0, 0, 0});
-  pl.follow(1000, false);
-  for (int i = 0; i < 300 && pl.waiting(); ++i) Sleep(10);
-  std::vector<float> heard, block(480 * 2);
-  const int64_t t0 = steady_ms();
-  int made_blocks = 0;
-  auto play = [&](int64_t until_ms) {
-    for (; steady_ms() - t0 < until_ms; Sleep(2)) {
-      pl.follow(1000 + steady_ms() - t0, true);
-      for (; made_blocks * 10 < steady_ms() - t0; ++made_blocks) {
-        pl.render(block.data(), 480);
-        heard.insert(heard.end(), block.begin(), block.end());
+  // This runs in real time. When this PC was held up in the middle of it (a busy one is), that says nothing about the sound: once more then.
+  for (int go = 1;; ++go) {
+    SoundPlayer pl;
+    pl.open_silently(mine);
+    pl.volumes({1, 0, 0, 0});
+    pl.follow(1000, false);
+    for (int i = 0; i < 300 && pl.waiting(); ++i) Sleep(10);
+    std::vector<float> heard, block(480 * 2);
+    const int64_t t0 = steady_ms();
+    int64_t last = t0, held_up = 0;
+    int made_blocks = 0;
+    auto play = [&](int64_t until_ms) {
+      for (; steady_ms() - t0 < until_ms; Sleep(2)) {
+        held_up = std::max(held_up, steady_ms() - last);
+        last = steady_ms();
+        pl.follow(1000 + steady_ms() - t0, true);
+        for (; made_blocks * 10 < steady_ms() - t0; ++made_blocks) {
+          pl.render(block.data(), 480);
+          heard.insert(heard.end(), block.begin(), block.end());
+        }
       }
-    }
-  };
-  play(500);
-  pl.volumes({0, 0.5f, 0, 1});
-  play(1500);
-  auto part = [&](int from_ms, int to_ms, double hz) { return heard.size() < (size_t)to_ms * 96 ? -1 : strength(heard.data() + (size_t)from_ms * 96, (size_t)(to_ms - from_ms) * 48, hz); };
-  const double g1 = part(200, 480, 300), d1 = part(200, 480, 600), g2 = part(600, 950, 300), d2 = part(600, 950, 600);
-  check(std::abs(g1 - 0.2) < 0.02 && d1 < 0.01 && g2 < 0.01 && std::abs(d2 - 0.1) < 0.02,
-        std::format("the mixer is heard while it plays (game {:.3f} then {:.3f}, Discord {:.3f} then {:.3f})", g1, g2, d1, d2), true);
-  // The beep two seconds into the recording: one second after the start, on the video's clock.
-  int beep = -1;
-  for (int ms = 700; ms < 1400 && beep < 0; ms += 5) if (part(ms, ms + 10, 1800) > 0.1) beep = ms + 5;
-  check(beep > 0 && std::abs(beep - 1000) <= 40, std::format("and it stays with the picture (a beep {} ms off)", beep < 0 ? -1 : beep - 1000), true);
-  pl.close();
+    };
+    play(500);
+    pl.volumes({0, 0.5f, 0, 1});
+    play(1500);
+    auto part = [&](int from_ms, int to_ms, double hz) { return heard.size() < (size_t)to_ms * 96 ? -1 : strength(heard.data() + (size_t)from_ms * 96, (size_t)(to_ms - from_ms) * 48, hz); };
+    const double g1 = part(200, 480, 300), d1 = part(200, 480, 600), g2 = part(600, 950, 300), d2 = part(600, 950, 600);
+    // The beep two seconds into the recording: one second after the start, on the video's clock.
+    int beep = -1;
+    for (int ms = 700; ms < 1400 && beep < 0; ms += 5) if (part(ms, ms + 10, 1800) > 0.1) beep = ms + 5;
+    const bool mixed = std::abs(g1 - 0.2) < 0.02 && d1 < 0.01 && g2 < 0.01 && std::abs(d2 - 0.1) < 0.02, in_step = beep > 0 && std::abs(beep - 1000) <= 40;
+    pl.close();
+    if ((!mixed || !in_step) && held_up > 30 && go < 5) continue;
+    check(mixed, std::format("the mixer is heard while it plays (game {:.3f} then {:.3f}, Discord {:.3f} then {:.3f}; go {}, held up {} ms at most)", g1, g2, d1, d2, go, held_up), true);
+    check(in_step, std::format("and it stays with the picture (a beep {} ms off)", beep < 0 ? -1 : beep - 1000), true);
+    break;
+  }
 
   if (!windows) {
     fs::remove_all(where, ec);

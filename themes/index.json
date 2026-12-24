@@ -1,12 +1,12 @@
 {
  "schema": 1,
- "serial": 2,
+ "serial": 3,
  "themes": [
   {
    "id": "forest",
    "name": "Forest",
    "line": "Morning light between the trees",
-   "version": 2,
+   "version": 3,
    "min_build": 205,
    "colours": {
     "night": "#0a100b",
@@ -39,9 +39,19 @@
      "sha256": "fca7b5046a9c25a3e47a0f051be66692283d8ef1870e161783dcc2096f0bbf76"
     },
     {
+     "name": "game.mp4",
+     "size": 3148217,
+     "sha256": "6995e0e40df2b2299f1006c4e21d2a09d88848800003768a83414831d21ed790"
+    },
+    {
      "name": "match.jpg",
      "size": 31745,
      "sha256": "0a26ec65d6a64ac8cde06b2c112b34e2a4406db27ff558f2c0893fc337183370"
+    },
+    {
+     "name": "match.mp4",
+     "size": 700055,
+     "sha256": "68b4911dfe6efb01865e3b9482d72d3bb49563f379fb59c6e6c2413e27ce7e6b"
     },
     {
      "name": "crew.jpg",
@@ -49,9 +59,19 @@
      "sha256": "58dad5637d4ff2d423f20467bc04768b8fe41168d2cface809395d890fb981bf"
     },
     {
+     "name": "crew.mp4",
+     "size": 1839666,
+     "sha256": "4a22858865a8c03b7c14c2168fdaeebf388a6e87eda41e5315ee5bf50b438910"
+    },
+    {
      "name": "settings.jpg",
      "size": 120581,
      "sha256": "2f2157de1e5d64974e7c760e3075a390204e8949580377e13a287c89da29b7ca"
+    },
+    {
+     "name": "settings.mp4",
+     "size": 3706714,
+     "sha256": "5f42fbc1a3dd16850072380cd56486dc0736135d624dfe916a88b845493813c1"
     }
    ]
   },
