@@ -9,17 +9,6 @@
 namespace gl {
 namespace {
 
-std::wstring exe_path_of(DWORD pid) {
-  HANDLE p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
-  if (!p) return {};
-  wchar_t buf[MAX_PATH * 2];
-  DWORD n = MAX_PATH * 2;
-  std::wstring out;
-  if (QueryFullProcessImageNameW(p, 0, buf, &n)) out.assign(buf, n);
-  CloseHandle(p);
-  return out;
-}
-
 // True if the process has a 3D API loaded. If Windows won't let us look
 // (anti-cheat protects many games), assume it does.
 bool uses_3d(DWORD pid) {
@@ -67,7 +56,18 @@ std::string version_string(const std::wstring& file, const wchar_t* key) {
 
 }  // namespace
 
-std::optional<OtherGame> foreground_game(const Config& cfg) {
+std::wstring exe_path_of(DWORD pid) {
+  HANDLE p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+  if (!p) return {};
+  wchar_t buf[MAX_PATH * 2];
+  DWORD n = MAX_PATH * 2;
+  std::wstring out;
+  if (QueryFullProcessImageNameW(p, 0, buf, &n)) out.assign(buf, n);
+  CloseHandle(p);
+  return out;
+}
+
+std::optional<OtherGame> foreground_game(const Config& cfg, const KnownFn& known) {
   HWND fg = GetForegroundWindow();
   if (!fg || IsIconic(fg) || !IsWindowVisible(fg)) return std::nullopt;
   DWORD pid = 0;
@@ -84,8 +84,14 @@ std::optional<OtherGame> foreground_game(const Config& cfg) {
   MONITORINFO mi{sizeof mi};
   if (!GetMonitorInfoW(MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST), &mi)) return std::nullopt;
   const RECT& m = mi.rcMonitor;
-  if (wr.left > m.left + 2 || wr.top > m.top + 2 || wr.right < m.right - 2 || wr.bottom < m.bottom - 2)
-    return std::nullopt;
+  const bool full = wr.left <= m.left + 2 && wr.top <= m.top + 2 && wr.right >= m.right - 2 && wr.bottom >= m.bottom - 2;
+  wchar_t title[256] = {};
+  GetWindowTextW(fg, title, 256);
+  // With a game pack we know that it's a game, so it may have a window of its own.
+  RECT inside{};
+  GetClientRect(fg, &inside);
+  const bool big = inside.right >= 640 && inside.bottom >= 360;
+  if (!full && !(known && big)) return std::nullopt;
 
   const std::wstring path = exe_path_of(pid);
   if (path.empty()) return std::nullopt;
@@ -95,10 +101,11 @@ std::optional<OtherGame> foreground_game(const Config& cfg) {
     if (to_lower(i) == to_lower(exe)) return std::nullopt;
   for (auto& g : cfg.games)
     if (to_lower(g.process) == to_lower(exe)) return std::nullopt;  // has a game pack (on or off)
-  if (!uses_3d(pid)) return std::nullopt;
+  static std::pair<std::wstring, std::string> steam;  // this runs every second while a game is in front
+  if (steam.first != path) steam = {path, games::steam_name(path)};
+  const bool has_pack = known && known(exe, narrow(title), steam.second);
+  if (!has_pack && (!full || !uses_3d(pid))) return std::nullopt;
 
-  wchar_t title[256] = {};
-  GetWindowTextW(fg, title, 256);
   OtherGame o;
   o.pid = pid;
   o.hwnd = fg;
@@ -106,10 +113,10 @@ std::optional<OtherGame> foreground_game(const Config& cfg) {
   o.name = games::display_name(version_string(path, L"FileDescription"), version_string(path, L"ProductName"),
                                narrow(title), exe);
   o.id = games::slug(o.name);
-  static std::pair<std::wstring, std::string> steam;  // this runs every second while a game is in front
-  if (steam.first != path) steam = {path, games::steam_name(path)};
+  o.path = path;
+  o.title = narrow(title);
   if (!steam.second.empty()) o.name = steam.second;
-  if (games::is_tool(o.name)) return std::nullopt;
+  if (!has_pack && games::is_tool(o.name)) return std::nullopt;
   return o;
 }
 

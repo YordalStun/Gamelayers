@@ -205,7 +205,7 @@ void FriendServer::routes() {
           "ON CONFLICT(user_id) DO UPDATE SET game_id=excluded.game_id, game_name=excluded.game_name, match_key=excluded.match_key, "
           "since_ms=CASE WHEN ? THEN since_ms ELSE excluded.since_ms END, state=excluded.state, "
           "client_build=excluded.client_build, updated_ms=excluded.updated_ms, lan=excluded.lan, lan_waiting=excluded.lan_waiting, lan_waiting_bytes=excluded.lan_waiting_bytes",
-          {c->user_id, game, text(*b, "game_name", 80), text(*b, "match_key", 200), state, whole(*b, "client_build"), now, now,
+          {c->user_id, game, text(*b, "game_name", 80), text(*b, "match_key", 1000), state, whole(*b, "client_build"), now, now,
            static_cast<int64_t>(lan), std::max<int64_t>(0, whole(*b, "lan_waiting")), std::max<int64_t>(0, whole(*b, "lan_waiting_bytes")), static_cast<int64_t>(same)});
     if (!lan) impl_->links.erase(c->user_id);
     else if (b->contains("lan_mbps")) {
@@ -320,7 +320,7 @@ void FriendServer::routes() {
     json tracks = b->contains("tracks") && (*b)["tracks"].is_array() ? (*b)["tracks"] : json::array();
     d.run("INSERT INTO uploads(id,user_id,group_id,session_id,game_id,game_name,match_key,kind,title,request_id,start_utc,duration_ms,"
           "range_start_ms,range_end_ms,tracks,bytes_expected,created_ms,lan) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-          {id, c->user_id, c->group_id, session_id, text(*b, "game_id", 80), text(*b, "game_name", 80), text(*b, "match_key", 200), kind, text(*b, "title", 120), request_id,
+          {id, c->user_id, c->group_id, session_id, text(*b, "game_id", 80), text(*b, "game_name", 80), text(*b, "match_key", 1000), kind, text(*b, "title", 120), request_id,
            text(*b, "start_utc", 40), whole(*b, "duration_ms"), whole(*b, "range_start_ms"), whole(*b, "range_end_ms"),
            tracks.dump(-1, ' ', false, json::error_handler_t::replace), bytes, now_ms(), static_cast<int64_t>(lan)});
     if (request_id && kind != "multicam") {
@@ -540,7 +540,7 @@ void FriendServer::routes() {
     d.run("INSERT INTO played(user_id,group_id,session_id,game_id,game_name,match_key,start_ms,duration_ms,score,moments,zero_ms,created_ms) VALUES(?,?,?,?,?,?,?,?,?,?,?,?) "
           "ON CONFLICT(user_id,session_id) DO UPDATE SET group_id=excluded.group_id,game_id=excluded.game_id,game_name=excluded.game_name,match_key=excluded.match_key,"
           "start_ms=excluded.start_ms,duration_ms=excluded.duration_ms,score=excluded.score,moments=excluded.moments,zero_ms=excluded.zero_ms",
-          {c->user_id, c->group_id, session, text(*b, "game_id", 80), text(*b, "game_name", 80), text(*b, "match_key", 200), whole(*b, "start_ms"), whole(*b, "duration_ms"), score, moments,
+          {c->user_id, c->group_id, session, text(*b, "game_id", 80), text(*b, "game_name", 80), text(*b, "match_key", 1000), whole(*b, "start_ms"), whole(*b, "duration_ms"), score, moments,
            b->contains("zero_ms") && (*b)["zero_ms"].is_number() ? std::to_string(whole(*b, "zero_ms")) : std::string(), now_ms()});
     changed();
     reply(res, 200, {{"ok", true}});
@@ -599,7 +599,7 @@ void FriendServer::routes() {
     open.step();
     if (open.i64(0) >= 20) return error(res, 409, "you already have 20 requests open. Wait for some to be answered", "too_many");
     d.run("INSERT INTO requests(group_id,requester_id,owner_id,kind,note,session_id,game_id,game_name,match_key,start_utc,range_start_ms,range_end_ms,est_bytes,created_ms,updated_ms) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-          {c->group_id, c->user_id, o.i64(0), std::string(any ? "any" : "range"), note, session, text(*b, "game_id", 80), text(*b, "game_name", 80), text(*b, "match_key", 200),
+          {c->group_id, c->user_id, o.i64(0), std::string(any ? "any" : "range"), note, session, text(*b, "game_id", 80), text(*b, "game_name", 80), text(*b, "match_key", 1000),
            text(*b, "start_utc", 40), a, z, whole(*b, "est_bytes"), now_ms(), now_ms()});
     int64_t rid = d.last_id();
     audit(c->username, std::format("asked {} for a clip (#{})", text(*b, "owner"), rid));

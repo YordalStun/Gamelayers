@@ -21,6 +21,9 @@ add_executable(LobbyTapes WIN32
   src/crew_hub.cpp
   src/demo_crew.cpp
   src/cs2_adapter.cpp
+  src/local_posts.cpp
+  src/pack_adapter.cpp
+  src/pack_store.cpp
   src/audio_capture.cpp
   src/benchmark.cpp
   src/audio_encoder.cpp
@@ -43,6 +46,7 @@ add_executable(LobbyTapes WIN32
   src/screenshots.cpp
   src/selftest.cpp
   src/selftest_clip.cpp
+  src/selftest_packs.cpp
   src/server_link.cpp
   src/sync.cpp
   src/thumbs.cpp
@@ -61,6 +65,7 @@ add_executable(LobbyTapes WIN32
   src/ui/clip_wait.cpp
   src/ui/clip_waves.cpp
   src/ui/overlay.cpp
+  src/ui/packs_view.cpp
   src/ui/player.cpp
   src/ui/crew_view.cpp
   src/ui/crew_join.cpp

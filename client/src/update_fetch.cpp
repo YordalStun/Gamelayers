@@ -230,6 +230,7 @@ Got fetch_file(const UpdateFile& f, const fs::path& part, const fs::path& to, co
 }  // namespace
 
 bool testing() { return source().plain; }
+int test_port() { return source().plain ? source().port : 0; }
 
 int my_build() {
   static const int b = [] {

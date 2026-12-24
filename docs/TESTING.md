@@ -68,6 +68,15 @@ Check in the MP4:
 
 If the video is black, set League's window mode to **Borderless**. Some PCs can't capture true exclusive fullscreen. Tell me if this happens, because it decides which capture fallback to build next.
 
+## 3b. Game packs
+
+1. Press **Game packs** at the top of the Library and search for a game you have. Press **Get**.
+2. If it needs a setting in the game, the steps open right away. If it asks for your name in the game, type it in.
+3. Play for a few minutes, then close the game. The recording has moments, and the pack's page says when the game last told us something.
+4. Record a game that has a pack you didn't get: the Library offers it once, at the bottom. After **No thanks** it never asks again.
+
+**Most wanted:** any pack that stays silent or marks the wrong thing. Send the log (Settings, About, Open logs) and say what happened when.
+
 ## 4. Things that should not break it
 
 - [ ] Alt-Tab out of the game for a minute, then back: the video holds the last frame and the recording continues

@@ -79,6 +79,8 @@ std::string pem_to_der(const std::string& pem) {
   return der;
 }
 
+}  // namespace
+
 std::string sha256_hex(const std::string& data) {
   BYTE h[32];
   DWORD n = sizeof h;
@@ -87,6 +89,8 @@ std::string sha256_hex(const std::string& data) {
   for (BYTE b : h) out += std::format("{:02x}", b);
   return out;
 }
+
+namespace {
 
 // Friends' own certificates come from the same authority: only one made for a server counts as the server.
 bool made_for_a_server(PCCERT_CONTEXT c) {

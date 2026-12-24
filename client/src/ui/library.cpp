@@ -206,7 +206,7 @@ LRESULT LibraryWindow::handle(UINT m, WPARAM wp, LPARAM lp) {
     }
     case WM_SIZE:
       cv_.resize(LOWORD(lp), HIWORD(lp));
-      if (page_ == Page::Settings || page_ == Page::Crew) place_child();
+      if (page_ == Page::Settings || page_ == Page::Crew || page_ == Page::Packs) place_child();
       InvalidateRect(hwnd_, nullptr, FALSE);
       return 0;
     case WM_DPICHANGED: {
@@ -394,8 +394,9 @@ void LibraryWindow::close_settings_page() {
 
 void LibraryWindow::place_child() {
   const HWND crew = crew_view_ ? crew_view_->hwnd() : nullptr;
-  const HWND on = page_ == Page::Settings ? settings_view_ : page_ == Page::Crew ? crew : nullptr;
-  for (HWND h : {settings_view_, crew}) if (h && h != on) ShowWindow(h, SW_HIDE);
+  const HWND packs = packs_view_ ? packs_view_->hwnd() : nullptr;
+  const HWND on = page_ == Page::Settings ? settings_view_ : page_ == Page::Crew ? crew : page_ == Page::Packs ? packs : nullptr;
+  for (HWND h : {settings_view_, crew, packs}) if (h && h != on) ShowWindow(h, SW_HIDE);
   if (on) {
     RECT rc;
     GetClientRect(hwnd_, &rc);
@@ -405,6 +406,7 @@ void LibraryWindow::place_child() {
     if (!shown) SetFocus(on);  // not on every resize: you may be typing
   }
   if (crew_view_) crew_view_->visible(on && on == crew);
+  if (packs_view_) packs_view_->visible(on && on == packs);
 }
 
 void LibraryWindow::go(Page p) {
@@ -483,6 +485,16 @@ void LibraryWindow::click(Canvas& c, float x, float y) {
       if (page_ == Page::Settings) close_settings_page();
       else if (on_settings) on_settings();
       break;
+    case H_PACKS:
+      if (page_ == Page::Packs) go(Page::Home);
+      else show_packs();
+      break;
+    case H_OFFER_YES:
+    case H_OFFER_NO: {
+      const std::string id = std::exchange(offer_.id, {});
+      if (on_offer && !id.empty()) on_offer(id, h->id == H_OFFER_YES);
+      break;
+    }
     case H_CREW: go(page_ == Page::Crew ? Page::Home : Page::Crew); break;
     case H_ANGLE: {
       const int64_t at = player_.is_open() ? pos_ms() : 0;
@@ -942,8 +954,10 @@ void LibraryWindow::paint() {
     case Page::Game: paint_game(); break;
     case Page::Match: paint_match(); break;
     case Page::Crew:
+    case Page::Packs:
     case Page::Settings: break;  // these draw themselves below the header
   }
+  if (!offer_.id.empty() && (page_ == Page::Home || page_ == Page::Game)) paint_offer();
   if (!full_) paint_header();  // last: on top of scrolled content
   if (save_.open) paint_save();
   if (!toast_.empty() && (!full_ || save_.open)) {
@@ -988,7 +1002,9 @@ void LibraryWindow::paint_header() {
     for (auto& r : crew().requests) asks += r.needs_me();
     pill(page_ == Page::Crew ? std::wstring(L"\u2715  Close crew") : asks ? std::format(L"Crew  \u2022 {}", asks) : std::wstring(L"Crew"), H_CREW);
   }
-  pill(L"Recordings folder", H_ROOT);
+  if (packs_view_) pill(page_ == Page::Packs ? L"\u2715  Close packs" : L"Game packs", H_PACKS);
+  // The folder is one click away in Settings too: it makes room in a small window.
+  if (W > 1080 || !status_.update_ready) pill(L"Recordings folder", H_ROOT);
   if (status_.update_ready) pill(L"Restart to update", H_UPDATE, true);
 
   // Status in the middle: recording state and Crew Clips server.
@@ -1000,6 +1016,38 @@ void LibraryWindow::paint_header() {
     cv_.text(status_.server, {sx, 40, sx + sw, 60}, 12.5f, status_.server_mismatch ? kGold : kMuted, 1,
              DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_TRAILING);
   }
+}
+
+void LibraryWindow::show_packs(const std::string& id) {
+  if (!packs_view_) return;
+  if (page_ != Page::Packs) go(Page::Packs);
+  packs_view_->open(id);
+}
+
+// After the first recording of a game that has a pack. It stays until it's answered.
+void LibraryWindow::paint_offer() {
+  const float W = cv_.width(), H = cv_.height(), w = std::min(W - 2 * kPad, 860.f);
+  const D2D1_RECT_F r{(W - w) / 2, H - 112, (W + w) / 2, H - 22};
+  cv_.fill({r.left - 6, r.top - 6, r.right + 6, r.bottom + 8}, 0x000000, 0.35f, 20);
+  cv_.fill(r, kPanel2, 1, 16);
+  cv_.stroke(r, kCyan, 0.55f, 16);
+  cv_.hit(r, H_NONE);  // nothing behind it is clicked
+  float x = r.right - 18;
+  auto pill = [&](const std::wstring& t, int id, bool main) {
+    const float tw = cv_.text_width(t, 13.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 30;
+    const D2D1_RECT_F b{x - tw, r.top + 28, x, r.top + 62};
+    const bool hov = hover_id_ == id;
+    if (main) cv_.hgrad(b, kCyan, kViolet, hov ? 1.f : 0.88f, 17);
+    else cv_.fill(b, hov ? kPanel : kNight, 1, 17);
+    cv_.stroke(b, 0xFFFFFF, hov ? 0.2f : 0.1f, 17);
+    cv_.text(t, b, 13.5f, main ? kNight : kText, 1, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_CENTER);
+    cv_.hit(b, id);
+    x -= tw + 10;
+  };
+  pill(L"Get the pack", H_OFFER_YES, true);
+  pill(L"No thanks", H_OFFER_NO, false);
+  cv_.text(L"There's a game pack for " + offer_.name, {r.left + 22, r.top + 16, x - 10, r.top + 42}, 16.5f, kText, 1, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+  cv_.para(L"It marks this in your next recordings by itself: " + offer_.tells + L".", {r.left + 22, r.top + 44, x - 10, r.bottom - 8}, 13, kMuted);
 }
 
 void LibraryWindow::paint_home() {

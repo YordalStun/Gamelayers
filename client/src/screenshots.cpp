@@ -486,6 +486,40 @@ int run_screenshots(HINSTANCE inst, const fs::path& out) {
     hub.set_demo(none, {});
     saved += shoot(lib.hwnd(), out / L"j4-sign-in.png");
   }
+  // The game pack store, when the packs are at hand (LOBBYTAPES_PACKS: the packs folder of the source).
+  wchar_t from[MAX_PATH] = {};
+  if (GetEnvironmentVariableW(L"LOBBYTAPES_PACKS", from, MAX_PATH)) {
+    const fs::path here = root / L"packs-here";
+    for (const wchar_t* id : {L"minecraft", L"f1-25", L"dota-2"}) {
+      fs::create_directories(here / id, ec);
+      fs::copy_file(fs::path(from) / id / L"pack.json", here / id / L"pack.json", fs::copy_options::overwrite_existing, ec);
+    }
+    PackStore store(here, from);
+    store.heard_now("minecraft");
+    ui::PacksView packs;
+    packs.create(inst, lib.hwnd(), &store);
+    lib.set_packs_view(&packs);
+    lib.show_packs();
+    saved += shoot(lib.hwnd(), out / L"p1-packs.png");
+    packs.demo_search(L"rally");
+    pump(100);
+    saved += shoot(lib.hwnd(), out / L"p2-packs-search.png");
+    packs.demo_search(L"");
+    lib.show_packs("f1-25");
+    saved += shoot(lib.hwnd(), out / L"p3-pack-guide.png");
+    packs.demo_scroll(420);
+    saved += shoot(lib.hwnd(), out / L"p4-pack-guide-below.png");
+    lib.show_packs("minecraft");
+    saved += shoot(lib.hwnd(), out / L"p5-pack.png");
+    lib.show_packs("forza-horizon-6");
+    saved += shoot(lib.hwnd(), out / L"p6-pack-not-here.png");
+    lib.show_game("");
+    lib.offer_pack("rocket-league", L"Rocket League\u00ae", L"Goals, saves, demolitions and the score");
+    saved += shoot(lib.hwnd(), out / L"p7-pack-offer.png");
+    lib.offer_pack("", L"", L"");
+    lib.set_packs_view(nullptr);
+    DestroyWindow(packs.hwnd());
+  }
   Config cfg = Config::defaults();
   {
     // Settings as a page of the Library (how the app shows them).

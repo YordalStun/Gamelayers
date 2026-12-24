@@ -9,6 +9,8 @@
 
 namespace gl {
 
+std::string sha256_hex(const std::string& data);  // small letters
+
 // What the client knows about its Crew Clips server.
 struct ServerState {
   bool configured = false;

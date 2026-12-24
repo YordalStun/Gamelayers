@@ -1,7 +1,7 @@
 # Which games can tell us what happened
 
 The user's list of 404 names (24 December 2026). The funny names for recordings are built in (`common/src/game_lines.inc`).
-The part that talks to a game comes as a **separate game pack** for each game. None is built from this list yet: the user picks the first ones.
+The part that talks to a game comes as a **separate game pack** for each game, in `packs/`. There are 34 now; each was tested with a made-up sample, none with its real game yet.
 
 "Try first" means that it should work like its neighbours, or that only other people's tools show it, so it needs a test with the real game.
 

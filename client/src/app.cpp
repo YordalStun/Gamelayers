@@ -21,6 +21,7 @@
 #include "hotkeys.h"
 #include <algorithm>
 #include "game_adapter.h"
+#include "pack_store.h"
 #include "paths.h"
 #include "recorder.h"
 #include "benchmark.h"
@@ -39,6 +40,7 @@
 #include "archive.h"
 #include "gl/games.h"
 #include "ui/overlay.h"
+#include "ui/packs_view.h"
 #include "ui/setup.h"
 #include "guard.h"
 
@@ -50,6 +52,7 @@ constexpr UINT WM_MARKER = WM_APP + 2;     // lParam: Marker* (owned by receiver
 constexpr UINT WM_FINISHED = WM_APP + 3;   // lParam: Session* (owned by receiver)
 constexpr UINT WM_SHOW_LIBRARY = WM_APP + 4;  // wParam: 1 = only look whether an update didn't get in
 constexpr UINT WM_BENCH = WM_APP + 6;      // lParam: ui::BenchView* (owned by receiver)
+constexpr UINT WM_PACKS = WM_APP + 41;     // the game pack store has news
 constexpr UINT WM_SERVER = WM_APP + 5;     // lParam: ServerState* (owned by receiver)
 enum { HK_MARKER = 1, HK_TOGGLE, HK_LIBRARY };
 // MENU_QUIT keeps its number for good: a new version closes an older one that's still running by sending it.
@@ -142,6 +145,7 @@ class App {
   void install_update(bool in_tray);
   void update_updates();
   void follow_lan();
+  void show_offer();          // a pack for a game that was recorded for the first time
 
   HINSTANCE inst_ = nullptr;
   HWND hwnd_ = nullptr;
@@ -156,6 +160,8 @@ class App {
   ui::LibraryWindow library_;
   ui::SettingsWindow settings_;
   ui::SetupWindow setup_;
+  std::unique_ptr<PackStore> packs_;
+  ui::PacksView packs_view_;
 
   std::unique_ptr<Recorder> rec_;
   std::unique_ptr<GameAdapter> adapter_;  // the game pack's events, while it records
@@ -178,6 +184,8 @@ class App {
   GameEntry other_;       // the game without a game pack being recorded (Found points here)
   DWORD other_pid_ = 0;   // candidate seen on the last checks, and for how many
   int other_seen_ = 0;
+  std::optional<packs::Pack2> pack_;   // the downloaded pack of the game being recorded
+  struct { std::string exe, title, name; } played_;  // the last game without a pack
   ServerState server_;
   std::atomic<bool> server_checking_{false};
   SyncWorker sync_;
@@ -189,6 +197,11 @@ class App {
   uint64_t unused_since_ = 0;
   int64_t lan_said_ = 0;      // the LAN party that was mentioned while a video or a clip was open
 };
+
+void App::show_offer() {
+  if (played_.exe.empty() || (rec_ && rec_->recording())) return;
+  if (const auto o = packs_->offer(played_.exe, played_.title, played_.name)) library_.offer_pack(o->id, widen(o->name), widen(o->tells));
+}
 
 // Something fills the screen: a game, a film, a presentation.
 bool screen_taken() {
@@ -259,6 +272,17 @@ int App::run(HINSTANCE inst, bool start_in_tray, bool after_setup) {
     settings_.set_cfg(cfg_);  // it saves its own copy: this has to be in it
   };
   library_.on_update = [this] { install_update(false); };
+  packs_ = std::make_unique<PackStore>(paths::app_data() / L"packs");
+  packs_view_.create(inst, library_.hwnd(), packs_.get());
+  library_.set_packs_view(&packs_view_);
+  library_.on_offer = [this](const std::string& id, bool yes) {
+    packs_->offered(id);
+    if (!yes) return;
+    packs_->get(id);
+    library_.show_packs(id);
+  };
+  packs_->start(hwnd_, WM_PACKS);
+  packs_->look();
   ui::adopt_old_start_entry();
   settings_.create(inst, widen(version_shown()), library_.hwnd());  // a page of the Library, not its own window
   library_.set_settings_view(settings_.hwnd());
@@ -350,6 +374,7 @@ int App::run(HINSTANCE inst, bool start_in_tray, bool after_setup) {
   bench_cancel_ = true;
   if (rec_ && rec_->recording()) stop_recording("app closing");
   updater_.stop();
+  packs_->stop();
   sync_.stop();
   hub_.stop();
   archive_.stop();
@@ -377,7 +402,7 @@ LRESULT App::handle(UINT m, WPARAM wp, LPARAM lp) {
     case WM_TIMER:
       if (wp == TIMER_DETECT) detect();
       if (wp == TIMER_STATUS) update_status();
-      if (wp == TIMER_SERVER) check_server();
+      if (wp == TIMER_SERVER) { check_server(); packs_->look(); }
       if (wp == TIMER_AFTER_SPLASH) {
         KillTimer(hwnd_, TIMER_AFTER_SPLASH);
         if (!cfg_.welcome_done) {
@@ -413,6 +438,10 @@ LRESULT App::handle(UINT m, WPARAM wp, LPARAM lp) {
       return 0;
     case WM_MARKER: on_marker(reinterpret_cast<Marker*>(lp)); return 0;
     case WM_ARCHIVE_MOVED: library_.refresh(); return 0;
+    case WM_PACKS:
+      packs_view_.changed();
+      show_offer();
+      return 0;
     case WM_ARCHIVE_NOTE: {
       std::unique_ptr<std::wstring> t(reinterpret_cast<std::wstring*>(lp));
       if (t) notify(L"Lobby Tapes storage", *t);
@@ -433,6 +462,7 @@ LRESULT App::handle(UINT m, WPARAM wp, LPARAM lp) {
       tray_update();
       sync_.wake();  // make and send the multi-cam copy
       archive_.wake();  // over the storage cap now?
+      if (s) show_offer();
       return 0;
     }
     case WM_SERVER: {
@@ -610,9 +640,9 @@ void App::detect() {
   }
   // Any other game: full-screen, drawing in 3D, seen on 3 checks in a row
   // (so alt-tabbing through a video or a loading screen doesn't count).
-  if (!cfg_.record_other_games) return;
-  auto og = foreground_game(cfg_);
-  if (!og || og->pid == ignore_pid_) {
+  auto og = foreground_game(cfg_, [this](const std::string& exe, const std::string& title, const std::string& name) { return packs_->for_game(exe, title, name).has_value(); });
+  auto pack = og ? packs_->for_game(og->exe, og->title, og->name) : std::nullopt;
+  if (!og || og->pid == ignore_pid_ || (!cfg_.record_other_games && !pack)) {
     other_pid_ = 0;
     other_seen_ = 0;
     return;
@@ -622,8 +652,36 @@ void App::detect() {
     other_seen_ = 0;
   }
   if (++other_seen_ < 3) return;
+  // Minecraft runs in Java's program, which has a name of its own.
+  if (pack && std::any_of(pack->runs.begin(), pack->runs.end(), [&](auto& r) { return !r.title.empty() && to_lower(r.exe) == to_lower(og->exe); })) {
+    og->name = pack->name;
+    og->id = games::slug(og->name);
+  }
+  if (pack) {
+    packs_->seen(pack->id, og->path);
+    if (packs_->switch_on(*pack)) notify(widen(pack->name) + L" is set up", L"Close the game and start it again once, and its moments come by themselves.");
+    // One recording for each match: wait in the menus, like Counter-Strike 2.
+    if (pack->split) {
+      if (!watch_ || watch_pid_ != og->pid) {
+        if (watch_) watch_->stop();
+        watch_ = packs_->connect(*pack);
+        watch_->start([] { return int64_t{0}; }, {}, {});
+        watch_pid_ = og->pid;
+        watch_name_ = widen(og->name);
+        watch_since_ = steady_ms();
+        update_status();
+      }
+      const bool silent = !watch_->connected() && steady_ms() - watch_since_ > 60'000;
+      if (!watch_->in_match() && !silent) return;
+      watch_->stop();
+      watch_.reset();
+      watch_name_.clear();
+    }
+  }
   other_ = GameEntry{og->id, og->name, og->exe, true};
-  log_info("recording a game without a game pack: {} ({})", og->name, og->exe);
+  played_ = {og->exe, og->title, og->name};
+  pack_ = std::move(pack);
+  log_info("recording {}: {} ({})", pack_ ? "with the pack " + pack_->id : "a game without a game pack", og->name, og->exe);
   other_seen_ = 0;
   start_recording({&other_, og->pid, og->hwnd});
 }
@@ -653,7 +711,12 @@ void App::start_recording(const Found& f) {
   game_proc_ = OpenProcess(SYNCHRONIZE, FALSE, f.pid);
   archive_.set_in_game(true);  // never compress while you play
   library_.stop_playback();
-  if ((adapter_ = make_adapter(f.game->id))) {
+  adapter_ = make_adapter(f.game->id);
+  if (!adapter_ && pack_ && f.game == &other_) {
+    adapter_ = packs_->connect(*pack_);
+    rec_->set_extra("pack", {{"id", pack_->id}, {"version", pack_->version}});
+  }
+  if (adapter_) {
     Recorder* r = rec_.get();
     HWND w = hwnd_;
     adapter_->start([r] { return r->elapsed_ms(); },
@@ -673,7 +736,9 @@ void App::stop_recording(const char* why) {
   log_info("stopping recording: {}", why);
   archive_.set_in_game(false);
   if (adapter_) adapter_->stop();
+  if (adapter_ && pack_ && current_.game == &other_ && adapter_->connected()) packs_->heard_now(pack_->id);
   adapter_.reset();
+  pack_.reset();
   if (game_proc_) CloseHandle(game_proc_);
   game_proc_ = nullptr;
   ++finishing_;

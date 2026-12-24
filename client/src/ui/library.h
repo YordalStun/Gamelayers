@@ -14,6 +14,7 @@
 #include "gl/clip_edit.h"
 #include "gl/session.h"
 #include "ui/canvas.h"
+#include "ui/packs_view.h"
 #include "ui/clip_frames.h"
 #include "ui/clip_waves.h"
 #include "ui/edit_line.h"
@@ -58,6 +59,11 @@ class LibraryWindow {
   // below the header when the Settings page is open.
   void set_settings_view(HWND view) { settings_view_ = view; }
   void show_settings_page();
+  void set_packs_view(PacksView* v) { packs_view_ = v; }
+  void show_packs(const std::string& id = {});  // the game pack store, or one pack's page
+  // "There's a game pack for this game", on the Home and Game pages until it's answered. No id: nothing.
+  void offer_pack(const std::string& id, const std::wstring& name, const std::wstring& tells) { offer_ = {id, name, tells}; if (hwnd_) InvalidateRect(hwnd_, nullptr, FALSE); }
+  std::function<void(const std::string& id, bool yes)> on_offer;
   void close_settings_page();
   // What's known about the crew, and the page that shows it.
   void set_crew(CrewHub* hub, CrewView* view);
@@ -84,7 +90,7 @@ class LibraryWindow {
   void show_crew_tab() { tab_ = 2; InvalidateRect(hwnd_, nullptr, FALSE); }
 
  private:
-  enum class Page { Home, Game, Match, Crew, Settings };
+  enum class Page { Home, Game, Match, Crew, Packs, Settings };
   struct Angle {           // a friend's view of the open match
     int video = -1;        // into the crew's videos
     std::wstring name;
@@ -297,6 +303,9 @@ class LibraryWindow {
   HINSTANCE inst_ = nullptr;
   HWND hwnd_ = nullptr;
   HWND settings_view_ = nullptr;
+  PacksView* packs_view_ = nullptr;
+  struct { std::string id; std::wstring name, tells; } offer_;
+  void paint_offer();
   Page before_settings_ = Page::Home;
   Canvas cv_;
   VideoPlayer player_;

@@ -1,254 +1,88 @@
-# Lobby Tapes: Game Pack Specification (v1)
+# Game packs
 
-A **game pack** is a versioned folder of data that teaches Lobby Tapes how to detect a game and find its big moments. Packs are data only: no executable code is loaded from a pack in v1. This keeps packs small, safe and updatable without an app update.
+A game pack makes one game tell the app what happens: kills, goals, best laps, bosses. The moments in the
+recording come from that, and so does lining up friends' videos. A pack is **one file of data**, `packs/<id>/pack.json`.
+Nothing in it runs. The app does the reading; the pack says where, and what counts as a moment.
 
----
+The app gets the list (`packs/index.json`) and the packs straight from this folder on GitHub, so a new or better pack
+reaches everyone without an app update. The ones on a PC update themselves.
 
-## 1. Decisions that shape this spec
+## Changing or adding a pack
 
-- **Publishers:** only the project owner publishes packs.
-- **Integrity:** each pack has a **SHA-256 checksum manifest**. The app verifies it before loading. This detects corruption and accidental changes, but **does not prove who made the pack**. See section 9.
-- **Marker sources:** game API where one exists; template matching for icons; manual markers. **No OCR in v1.**
-- **Multiple games:** if two supported games run at once, the **focused** game is recorded.
-- **Discord:** desktop app only. The Discord audio layer is not part of any pack.
+1. `packs/<id>/pack.json`. For a pack that's out already: raise `version`.
+2. `tests/packs/<id>.json`: what the game says (`feed`) and the moments that should come of it (`marks`). `gl_tests "packs"` plays every one.
+3. `python3 tools/make-pack-index.py` makes the list again, with each pack's fingerprint.
 
----
+## What's in it
 
-## 2. Folder layout
-
-```
-packs/
-  valorant/
-    pack.json            # identity, compatibility, matching rules for detection
-    regions.json         # screen regions, as fractions of the frame
-    rules.json           # what each template means and how to match it
-    templates/           # PNG reference images
-      kill_feed/
-        ace.png
-        headshot.png
-      round/
-        round_win.png
-    tests/
-      clip_01.mp4        # short clip recorded in the game
-      clip_01.expect.json  # expected markers for that clip
-    manifest.sha256      # checksum of every file above (see section 9)
-  league-of-legends/
-    pack.json
-    api.json             # API adapter settings
-    manifest.sha256
-```
-
-Rules:
-- Paths inside a pack are relative and use forward slashes.
-- File names are lowercase with underscores.
-- A pack must not contain executables, scripts, or files outside its folder.
-
----
-
-## 3. pack.json
-
-```json
-{
-  "schema": 1,
-  "id": "valorant",
-  "name": "VALORANT",
-  "version": "1.0.0",
-  "min_app_version": "1.0.0",
-  "detection": {
-    "process_names": ["VALORANT-Win64-Shipping.exe"],
-    "window_titles": ["VALORANT"],
-    "window_class_names": []
-  },
-  "capture": {
-    "reference_resolution": [1920, 1080],
-    "supported_aspect_ratios": ["16:9"]
-  },
-  "marker_sources": ["template"],
-  "notes": "Kill feed and round banners only."
-}
-```
-
-| Field | Required | Meaning |
-|---|---|---|
-| `schema` | yes | Version of this file format. Starts at 1. |
-| `id` | yes | Lowercase, unique, matches the folder name. |
-| `version` | yes | Semantic version of the pack content. |
-| `min_app_version` | yes | Oldest app that can run this pack. |
-| `detection.process_names` | yes | Any one match starts detection. Case-insensitive. |
-| `detection.window_titles` | no | Used to disambiguate when process names are shared. |
-| `capture.reference_resolution` | yes | Resolution that `regions.json` fractions were measured at. |
-| `marker_sources` | yes | Any of `api`, `template`. Manual markers are always available. |
-
-### 3.1 Detection rules
-
-- A game is "running" when a listed process exists **and** a window is visible.
-- A game is "focused" when its window is the foreground window.
-- If two packs match, the focused one wins. If neither is focused, the first started wins.
-
----
-
-## 4. Regions (regions.json)
-
-Regions define where to look on screen. Coordinates are fractions of the frame, so they work at any resolution.
-
-```json
-{
-  "schema": 1,
-  "regions": {
-    "kill_feed": { "x": 0.74, "y": 0.02, "w": 0.25, "h": 0.30 },
-    "round_banner": { "x": 0.35, "y": 0.10, "w": 0.30, "h": 0.12 }
-  }
-}
-```
-
-- `x`, `y`, `w`, `h` are in the range 0.0 to 1.0.
-- The region must lie inside the frame.
-- Templates are matched at the frame's real resolution. The app scales the template by the ratio of the real resolution to `reference_resolution`, and rejects the match if the scale is outside 0.8–1.25. If the scale is outside that range, the pack shows "unsupported resolution" for that session.
-
----
-
-## 5. Rules (rules.json)
-
-Each rule ties a template to a marker.
-
-```json
-{
-  "schema": 1,
-  "matching": {
-    "method": "normalized_cross_correlation",
-    "scan_interval_ms": 250,
-    "grayscale": false
-  },
-  "rules": [
-    {
-      "id": "ace",
-      "region": "kill_feed",
-      "template": "templates/kill_feed/ace.png",
-      "threshold": 0.90,
-      "cooldown_ms": 3000,
-      "marker": { "label": "Ace", "source": "template", "weight": "high" }
-    },
-    {
-      "id": "headshot",
-      "region": "kill_feed",
-      "template": "templates/kill_feed/headshot.png",
-      "threshold": 0.92,
-      "cooldown_ms": 1500,
-      "marker": { "label": "Headshot", "source": "template", "weight": "normal" }
-    }
-  ]
-}
-```
-
-| Field | Meaning |
+| Key | What |
 |---|---|
-| `threshold` | Minimum match score, 0.0 to 1.0. A higher value gives fewer false hits. |
-| `cooldown_ms` | After a hit, the same rule is ignored for this long. Prevents one kill from creating many markers. |
-| `weight` | `high`, `normal` or `low`. Used by the highlight keeper to choose which markers to keep. |
-| `scan_interval_ms` | How often the region is checked. Default 250 ms. |
+| `schema` | 2 |
+| `id`, `name`, `version` | The folder's name; the game's name; 1, 2, 3 ... |
+| `min_build` | The oldest build of the app that understands it, 0 = any |
+| `tells`, `note` | What it marks, in plain words; anything the player should know |
+| `runs` | The game's programs: `"game.exe"`, or `{"exe": "javaw.exe", "title": "Minecraft"}` when the program's name says too little. The title is the start of the window's title or of Steam's name |
+| `from` | Where the game says it, by name (below) |
+| `vars` | What the pack remembers, and how it starts (`null` = not known yet) |
+| `ask` | What only the player knows, like their name in the game: `[{"name", "text"}]`. The answer is a var |
+| `fresh` | Vars that start again with every match |
+| `names` | What the game calls it → what we call it. `name(x)` looks it up |
+| `reads` | Values out of JSON or bytes |
+| `rules` | What to do with them |
+| `match` | `playing` (true in a match), `id` (which match, the same for everyone in it), `split` (a recording for every match) |
+| `clock` | The game's own clock, the same for everyone: `on` (a read), `when`, `ms`, `key`, `unique`. Lines friends' videos up exactly |
+| `stats` | The score that's kept with the recording |
+| `setup` | What the app switches on in the game's own settings files |
+| `guide` | What the player has to switch on: `steps` with `text`, `copy` (something to paste) and `draw` (a menu, drawn by the app), and a `link` |
 
-Matching rules:
-- Only the rule's own region is searched, never the full frame, to save CPU.
-- A marker is written once per hit, with the time of the frame that matched.
-- Matching runs on a worker thread and must stay under 2 ms per region per frame. If it cannot, it skips frames and logs the count.
+### Where it comes from (`from`)
 
----
+| `kind` | |
+|---|---|
+| `http` | Asks a page on this PC: `url` (only `http://127.0.0.1:...`), `every_ms` |
+| `tcp`, `udp` | Listens to a `port` on this PC. `inner`: a key whose text is JSON again |
+| `http_in` | The game posts to a `port` on this PC, with our token in `auth.token` |
+| `memory` | Shared memory by `name` and `size`; `make` when the game waits for somebody to make it |
+| `irsdk` | iRacing's memory, which describes itself |
+| `log` | `files` that the game writes. `time`: a pattern with hours, minutes, seconds (and a fraction) at the start of a line; `utc`; `running` when it's seconds since the start. `json`: lines that are JSON are read too |
 
-## 6. API adapters (api.json)
+Files start with a place: `{game}` (the folder of the program), `{game1}`..`{game3}` (that many folders up), `{documents}`,
+`{local}`, `{locallow}`, `{roaming}`. `*` and `?` work in files that are read, never in files that are changed, and no path leaves its place.
 
-Some games expose events. An adapter maps those events to markers.
+### Reads
 
-```json
-{
-  "schema": 1,
-  "adapter": "league_live_client",
-  "endpoint": "https://127.0.0.1:2999/liveclientdata/eventdata",
-  "poll_interval_ms": 1000,
-  "event_map": {
-    "ChampionKill": { "label": "Kill", "source": "api", "weight": "high" },
-    "Multikill": { "label": "Multi-kill", "source": "api", "weight": "high" }
-  }
-}
-```
+`{"as": "car", "of": "udp", "least": 252, "take": {"speed": ["f32", 28]}}` for bytes: `u8 i8 u16 i16 u32 i32 u64 f32 f64`, `strN`, `wstrN`,
+and `["u8", 61, {"each": 57, "at": "me"}]` for one of many alike.
+`{"as": "s", "of": "api", "take": {"goals": "/Players/[Name=%me%]/Goals"}}` for JSON: a path, where `[Name=%me%]` picks the one in a list.
+`when` skips the ones that aren't meant. `each` and `id` go through a list, every item once.
 
-- Adapters are **built into the app** (one per supported API). A pack only chooses which adapter to use and maps its events.
-- The app never sends data to an adapter endpoint outside `127.0.0.1` or the game's own local API.
-- Each event is keyed by its ID, so the same event is never recorded twice.
-
-Known adapters for v1:
-- `league_live_client`: League of Legends local live client data.
-- `cs2_gsi`: Counter-Strike 2 Game State Integration (the game sends JSON to a local listener set up by the app).
-
----
-
-## 7. Markers written by a pack
-
-Every marker a pack writes has the same shape as in `DESIGN.md` section 4.1, plus:
+### Rules
 
 ```json
-{
-  "source": "template",
-  "pack": "valorant",
-  "pack_version": "1.0.0",
-  "rule": "ace",
-  "score": 0.94
-}
+{"on": "s", "when": "rose(s.goals)", "mark": {"label": "Goal {s.goals}", "high": true, "kind": "goal"}}
+{"on": "log", "has": "slain", "line": "^%me% was slain by (.+)$", "set": {"deaths": "deaths + 1"}, "mark": {"label": "Slain by {$1}"}}
 ```
 
-Storing the pack and rule lets a bad rule be found and removed later.
+`on` is a read or a log. `has` is a quick look, `line` a pattern (`%me%` = the var `me`, letter for letter), `in` lets them look at a value.
+`old` also takes lines from before the recording, to remember things (never to mark). `set` changes vars, `gap_ms` keeps quiet for a while,
+`sync` is a moment that everyone in the match has too (`unique` when its name is unique in the world).
+A `mark` has a `label`, `high` (makes a highlight), `kind`, `back_ms` (it happened that long ago), `detail` and `streak`
+(`{"ms": 18000, "2": "Double kill"}`).
 
----
+What can be in `when` and between `{ }` is in `common/include/gl/pack_expr.h`. What isn't known makes the whole of it unknown, and that never counts as true.
 
-## 8. Testing a pack
-
-Each pack ships with **at least 5 test clips**, each with an expected-marker file:
+### Setup
 
 ```json
-{
-  "clip": "clip_01.mp4",
-  "resolution": [1920, 1080],
-  "expected": [
-    { "rule": "ace", "time_ms": 12340, "tolerance_ms": 500 },
-    { "rule": "headshot", "time_ms": 45010, "tolerance_ms": 500 }
-  ],
-  "max_false_positives": 1
-}
+{"kind": "ini", "file": "{local}/Game/settings.ini", "section": "Log", "set": {"Level": "1"}}
+{"kind": "xml", "file": "{documents}/My Games/Game/config.xml", "tag": ["udp"], "set": {"enabled": "true"}}
+{"kind": "file", "file": "{game}/cfg/our.cfg", "text": "... {token} ..."}
 ```
 
-- A pack passes when, across all its clips, at least **95%** of expected markers are found within their tolerance, and no clip produces more than `max_false_positives` (default **1**) extra markers.
-- Tests run on the Linux build machine under Wine for the logic, and on a Windows machine for real-clip matching.
-- A pack is not published until its tests pass.
+Only `.ini .cfg .config .xml .json .txt`, only in those places. A copy of a changed file stays next to it, and removing the pack puts it back.
 
----
+## Safety
 
-## 9. Distribution and integrity
-
-- Packs are published by the project owner to a server endpoint.
-- The app downloads a pack, checks its `manifest.sha256` against the files, and only then loads it.
-- **Decision:** the manifest is **not signed** in v1. The app verifies checksums only.
-
-> **Known risk (accepted):** a checksum does not stop someone who controls the download server from replacing a pack and its manifest together. Packs are data only, with no code, so the damage is limited to bad markers, not malware. Adding a signature later is a small change if this becomes a concern.
-
-Update flow:
-1. App checks the server for pack versions once a day, and on startup.
-2. A newer pack is downloaded to a staging folder.
-3. Checksums are verified. If they fail, the update is discarded.
-4. The app swaps the pack in when no game is running for that pack.
-5. The old version is kept for one update, so it can be rolled back.
-
----
-
-## 10. Failure handling
-
-- **Unsupported resolution:** the pack is disabled for that session, a notice appears, and the game is still recorded.
-- **Bad template file:** the rule is skipped and logged. Other rules still run.
-- **Adapter endpoint not reachable:** the adapter retries every 5 s. Template markers still work.
-- **Pack checksum fails:** the pack is not loaded. The previous version stays active.
-
----
-
-## 11. Open questions
-
-1. **Pack server:** where are packs hosted, and how is the owner's upload done?
-3. **Template count:** how many reference images per game are enough before a pack ships? Needs testing on real clips.
-4. **Riot and developer terms:** check each game's terms before shipping an adapter. Some games restrict data use or local APIs.
+Packs are published by the owner of this repository only. The list has every pack's SHA-256; a pack that doesn't match isn't taken.
+That finds broken downloads, not a stolen GitHub account: but a pack can only read the places above and make moments, and only change settings files there.
+Only this PC is ever asked or listened to.

@@ -12,6 +12,7 @@ namespace gl::update {
 // Tests use a server on this PC instead of GitHub: LOBBYTAPES_UPDATE_URL=http://127.0.0.1:<port>/<path>.
 // Any other address is ignored, so nothing on a PC can point updates somewhere else that way.
 bool testing();
+int test_port();  // of that server, 0 without one
 int my_build();  // this program's build (tests can pretend to be an older one)
 
 fs::path folder();        // %LOCALAPPDATA%\LobbyTapes\updates

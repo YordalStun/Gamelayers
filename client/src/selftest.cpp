@@ -2,6 +2,7 @@
 // without a game or a GPU, so CI on a plain Windows VM can catch breakage.
 #include "selftest.h"
 #include "selftest_clip.h"
+#include "selftest_packs.h"
 #include <windows.h>
 #include <algorithm>
 #include <cmath>
@@ -622,6 +623,7 @@ int run_selftest(SelftestKind kind) {
     const bool ok = cs2_listener_works(&why);
     rep.check(ok, "CS2 game state turns into a headshot marker and a match key" + (ok ? std::string() : ": " + why));
   }
+  check_packs(fs::temp_directory_path() / L"LobbyTapesPacks", [&](bool ok, const std::string& what, bool required) { rep.check(ok, what, required); });
   for (const char* e : {"h264_nvenc", "hevc_nvenc", "av1_nvenc", "h264_mf", "hevc_mf", "aac"})
     rep.check(avcodec_find_encoder_by_name(e) != nullptr, std::string("encoder built in: ") + e);
   for (const char* m : {"matroska", "mp4"})
