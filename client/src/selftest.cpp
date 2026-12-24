@@ -429,7 +429,8 @@ int64_t record_live(const fs::path& mp4, const fs::path& crashed, const std::vec
       for (int k = 0; k < 480; ++k) chunk[k * 2] = chunk[k * 2 + 1] = 0.2f * std::sin(6.2831853f * tones[t] * (float)((i * 480 + k) % kAudioRate) / kAudioRate);
       enc[t]->write(chunk.data(), 480, (int64_t)i * 480);
     }
-    if (video && i % 3 == 0) venc.encode(i / 3, [&](AVPacket* p) { mux.write(0, p, venc.ctx()->time_base); });
+    const int frame = i * 30 / 100;  // 30 a second; i counts hundredths
+    if (video && (i == 0 || frame != (i - 1) * 30 / 100)) venc.encode(frame, [&](AVPacket* p) { mux.write(0, p, venc.ctx()->time_base); });
     if (i == seconds * 50) {
       std::error_code ec;
       fs::copy_file(mp4, crashed, fs::copy_options::overwrite_existing, ec);
