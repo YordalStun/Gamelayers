@@ -438,13 +438,19 @@ void VideoPlayer::pause() {
   if (player_) player_->Pause();
 }
 
-void VideoPlayer::toggle() { playing() ? pause() : play(); }
+void VideoPlayer::toggle() { want_play_ ? pause() : play(); }
+
+// Empty while the file is still opening (seconds, on a slow PC).
+static MFP_MEDIAPLAYER_STATE state_of(IMFPMediaPlayer* p) {
+  MFP_MEDIAPLAYER_STATE st = MFP_MEDIAPLAYER_STATE_EMPTY;
+  if (p) p->GetState(&st);
+  return st;
+}
 
 bool VideoPlayer::playing() const {
-  if (!player_) return false;
-  MFP_MEDIAPLAYER_STATE st = MFP_MEDIAPLAYER_STATE_EMPTY;
-  player_->GetState(&st);
-  return st == MFP_MEDIAPLAYER_STATE_PLAYING || (want_play_ && st == MFP_MEDIAPLAYER_STATE_EMPTY);
+  if (!player_ || !want_play_) return false;  // paused counts at once; Windows needs a moment for it
+  const auto st = state_of(player_);
+  return st == MFP_MEDIAPLAYER_STATE_PLAYING || st == MFP_MEDIAPLAYER_STATE_EMPTY;
 }
 
 void VideoPlayer::seek(int64_t ms) {
@@ -453,7 +459,8 @@ void VideoPlayer::seek(int64_t ms) {
   PropVariantInit(&v);
   v.vt = VT_I8;
   v.hVal.QuadPart = std::max<int64_t>(0, ms) * 10'000;
-  if (FAILED(player_->SetPosition(MFP_POSITIONTYPE_100NS, &v))) pending_seek_ = ms;  // not ready yet
+  // While it's opening Windows says yes, and then forgets it: see tick().
+  if (state_of(player_) == MFP_MEDIAPLAYER_STATE_EMPTY || FAILED(player_->SetPosition(MFP_POSITIONTYPE_100NS, &v))) pending_seek_ = ms;
   else { pending_seek_ = -1; ++asked_; }
   sent_to_ = std::max<int64_t>(0, ms);
   sent_at_ = GetTickCount64();
@@ -466,7 +473,7 @@ void VideoPlayer::show(int64_t ms) {
 
 bool VideoPlayer::seeking() const {
   if (!player_) return false;
-  if (pending_seek_ >= 0) return true;
+  if (pending_seek_ >= 0 || state_of(player_) == MFP_MEDIAPLAYER_STATE_EMPTY) return true;
   if (sent_to_ < 0) return false;
   return std::llabs(true_position_ms() - sent_to_) > 400 && GetTickCount64() - sent_at_ < 1500;
 }
@@ -474,7 +481,7 @@ bool VideoPlayer::seeking() const {
 int64_t VideoPlayer::position_ms() const {
   if (!player_) return 0;
   // Until it's there, the player still says where it was before.
-  return seeking() ? sent_to_ : true_position_ms();
+  return seeking() ? std::max<int64_t>(0, sent_to_) : true_position_ms();
 }
 
 int64_t VideoPlayer::true_position_ms() const {
@@ -501,19 +508,17 @@ int64_t VideoPlayer::duration_ms() const {
 void VideoPlayer::tick() {
   if (!player_) return;
   if (pending_seek_ >= 0) seek(pending_seek_);
-  // Paused, Windows only draws the new picture when it's asked for one. Asked before it's there, it draws the old one.
+  // Paused, Windows draws the picture of the new place by itself. Before it has ever played it doesn't: then it
+  // has to be asked for one picture, and only once it's there, or it's the old one.
   if (want_play_) want_show_ = false;
   if (want_show_ && pending_seek_ < 0 && (events_->arrived >= asked_ || GetTickCount64() - sent_at_ > 300)) {
-    MFP_MEDIAPLAYER_STATE st = MFP_MEDIAPLAYER_STATE_EMPTY;
-    player_->GetState(&st);
-    if (st == MFP_MEDIAPLAYER_STATE_PAUSED || st == MFP_MEDIAPLAYER_STATE_STOPPED) {
-      player_->FrameStep();
-      want_show_ = false;
-    }
+    const auto st = state_of(player_);
+    if (st == MFP_MEDIAPLAYER_STATE_STOPPED) player_->FrameStep();
+    else if (st == MFP_MEDIAPLAYER_STATE_PAUSED) player_->UpdateVideo();
+    if (st == MFP_MEDIAPLAYER_STATE_STOPPED || st == MFP_MEDIAPLAYER_STATE_PAUSED) want_show_ = false;
   }
   if (want_play_) {
-    MFP_MEDIAPLAYER_STATE st = MFP_MEDIAPLAYER_STATE_EMPTY;
-    player_->GetState(&st);
+    const auto st = state_of(player_);
     // Stopped after playing = reached the end: stay stopped. Stopped before
     // it ever played = the file just finished opening: start now.
     if (st == MFP_MEDIAPLAYER_STATE_STOPPED) {

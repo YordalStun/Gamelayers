@@ -211,7 +211,7 @@ void SyncWorker::heart() {
       // Once when it's found, and now and then when nothing else is on its way.
       else if (!closing && (!timed || (state != "in_game" && !lan_waiting_ && GetTickCount64() - timed > 10 * 60'000))) {
         const auto at = lan_route();
-        over = at ? lan_over(at->host) : "";
+        over = lan_over(at ? at->host : api.host());
         mbps = time_lan(api);
         timed = GetTickCount64();
         log_info("LAN Mode: about {} Mbit/s to the server{}", mbps, over.empty() ? "" : " (" + over + ")");

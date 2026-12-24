@@ -1,6 +1,7 @@
 // The self-test of the clip editor: everything a player does with it, in the real window, with real clicks and keys.
 #include "ui/library.h"
 #include "ui/library_parts.h"
+#include <mmsystem.h>
 #include <cmath>
 #include <format>
 #include "gl/log.h"
@@ -160,7 +161,8 @@ void LibraryWindow::try_clipping(const std::string& id, const fs::path& clips, b
     let_run((int)(ed.out() - ed.in()) + 3000, [&] { return !clip_.preview; });
     const int64_t end = pos_ms();
     check(on && !player_.playing() && std::llabs(end - ed.out()) < 250, std::format("the preview plays the clip and stops at its end ({} ms, meant {})", end, ed.out()), true);
-    check(game > 0.1f && disc < 0.01f, std::format("and it sounds like the mixer says (game {:.2f}, Discord {:.2f})", game, disc), false);
+    if (!waveOutGetNumDevs()) check(false, "clip editor: this PC has no speakers, so what the preview sounds like isn't tested", false);
+    else check(game > 0.1f && disc < 0.01f, std::format("and it sounds like the mixer says (game {:.2f}, Discord {:.2f})", game, disc), true);
   }
 
   // Full screen: the whole monitor, and what lies over the video goes away by itself.

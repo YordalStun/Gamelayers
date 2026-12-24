@@ -304,11 +304,13 @@ void ServerApi::go_to(const LanRoute& r) {
   port_ = r.port;
 }
 std::string ServerApi::crew_tag() const { return authority_tag(sha256_hex(pem_to_der(ca_pem_))); }
-bool ServerApi::nearby() const {
+std::string ServerApi::host() const {
   std::string h = narrow(host_);
   if (h.size() > 2 && h.front() == '[') h = h.substr(1, h.size() - 2);
-  return is_private_host(h);
+  return h;
 }
+
+bool ServerApi::nearby() const { return is_private_host(host()); }
 
 std::string ServerApi::token() const {
   std::lock_guard lk(g_session_mu);

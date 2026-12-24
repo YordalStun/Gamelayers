@@ -2,7 +2,7 @@
 name: Hunt
 on:
   push:
-    paths: [.github/workflows/hunt.yml, "tools/probe/**"]
+    paths: [.github/workflows/hunt.yml, "tools/probe/**", client/src/ui/player.cpp]
 permissions:
   contents: read
 jobs:
@@ -13,6 +13,6 @@ jobs:
       - uses: actions/checkout@v4
       - shell: pwsh
         run: |
-          g++ -std=c++20 -O1 -municode -DUNICODE -D_UNICODE -D_WIN32_WINNT=0x0A00 tools/probe/probe.cpp -o probe.exe -static -lmfplay -lmfplat -lmf -lmfuuid -lole32 -lgdi32 -luser32 -lpropsys -loleaut32
+          sh tools/probe/build.sh g++ probe.exe
           if ($LASTEXITCODE) { exit 1 }
           ./probe.exe (Resolve-Path tools/probe/test.mp4).Path

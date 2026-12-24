@@ -42,6 +42,7 @@ class ServerApi {
   std::string crew_tag() const;          // the crew's, from its certificate authority: see gl/lan.h
   int port() const { return port_; }
   bool nearby() const;                   // the server is on this network
+  std::string host() const;              // where it's being reached, without the port
   bool has_credentials() const { return !password_.empty(); }
   const std::string& username() const { return user_; }
   // Signs in; on success the password is saved. `must_change` is set when

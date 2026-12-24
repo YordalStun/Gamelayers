@@ -37,15 +37,22 @@ void set_lan_route(std::optional<LanRoute> r) {
 }
 
 std::string lan_over(const std::string& host) {
-  if (host.rfind("127.", 0) == 0) return "same";
-  for (auto& n : local_networks()) if (n.ip == host) return "same";
   WSADATA d;
-  if (WSAStartup(MAKEWORD(2, 2), &d) != 0) return "";
-  auto a = address(host.c_str(), 0);
+  if (host.empty() || WSAStartup(MAKEWORD(2, 2), &d) != 0) return "";
+  // It may be a name ("my-server"): the number behind it.
+  auto a = address("0.0.0.0", 0);
+  addrinfo want{}, *got = nullptr;
+  want.ai_family = AF_INET;
+  if (getaddrinfo(host.c_str(), nullptr, &want, &got) == 0 && got) a = *(const sockaddr_in*)got->ai_addr;
+  if (got) freeaddrinfo(got);
+  char ip[INET_ADDRSTRLEN] = "";
+  inet_ntop(AF_INET, &a.sin_addr, ip, sizeof ip);
+  bool same = std::string(ip).rfind("127.", 0) == 0;
+  for (auto& n : local_networks()) same |= n.ip == ip;
   DWORD index = 0;
   MIB_IF_ROW2 row{};
-  std::string over;
-  if (GetBestInterfaceEx((sockaddr*)&a, &index) == NO_ERROR) {
+  std::string over = same ? "same" : "";
+  if (!same && a.sin_addr.s_addr != 0 && GetBestInterfaceEx((sockaddr*)&a, &index) == NO_ERROR) {
     row.InterfaceIndex = index;
     if (GetIfEntry2(&row) == NO_ERROR) over = row.Type == IF_TYPE_IEEE80211 ? "wifi" : row.Type == IF_TYPE_ETHERNET_CSMACD ? "cable" : "";
   }
