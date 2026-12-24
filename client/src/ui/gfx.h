@@ -40,6 +40,11 @@ HBITMAP render_dib(int w, int h, const std::function<void(ID2D1RenderTarget*)>& 
 // Show a premultiplied DIB on a WS_EX_LAYERED window at (x,y) with overall alpha.
 void present_layered(HWND hwnd, HBITMAP bmp, int x, int y, int w, int h, BYTE alpha);
 
+// The middle of `in` (a screen without its taskbar) for a window of w x h, made smaller if it wouldn't fit.
+RECT middle_of(const RECT& in, int w, int h);
+// Puts a window in the middle of the screen the mouse is on, at a size that's right for that screen (w x h at 100%).
+void put_in_middle(HWND h, int w, int height);
+
 enum class TrayState { Idle, Recording, Working, Attention, Paused };
 HICON make_tray_icon(TrayState s, int size);
 HICON make_app_icon(int size);

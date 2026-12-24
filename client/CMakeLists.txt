@@ -130,5 +130,5 @@ set_source_files_properties(setup/setup.rc PROPERTIES INCLUDE_DIRECTORIES "${GL_
 target_compile_options(LobbyTapesSetup PRIVATE -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers)
 target_link_options(LobbyTapesSetup PRIVATE -municode)
 target_link_libraries(LobbyTapesSetup PRIVATE gl_common
-  d2d1 dwrite winhttp bcrypt crypt32 version ole32 uuid shell32 user32 gdi32 advapi32)
+  d2d1 dwrite winhttp bcrypt crypt32 version ole32 uuid shell32 user32 gdi32 advapi32 shcore)
 gl_strip(LobbyTapesSetup)

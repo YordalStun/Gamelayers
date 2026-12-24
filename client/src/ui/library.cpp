@@ -168,6 +168,7 @@ void LibraryWindow::create(HINSTANCE inst, const std::wstring& root, const std::
   hwnd_ = CreateWindowExW(0, L"LobbyTapesLibrary", (L"Lobby Tapes \u2014 " + build).c_str(),
                           WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT, 1280, 800, nullptr,
                           nullptr, inst, this);
+  GetWindowRect(hwnd_, &born_);
   frames_.tell(hwnd_, WM_FRAME_READY);
   waves_.tell(hwnd_, WM_FRAME_READY);
 }
@@ -175,6 +176,9 @@ void LibraryWindow::create(HINSTANCE inst, const std::wstring& root, const std::
 void LibraryWindow::show() {
   if (!hwnd_) return;
   refresh();
+  RECT now{};
+  if (GetWindowRect(hwnd_, &now) && EqualRect(&now, &born_)) put_in_middle(hwnd_, 1280, 800);  // the first time; after that it stays where you leave it
+  born_ = {};
   ShowWindow(hwnd_, IsIconic(hwnd_) ? SW_RESTORE : SW_SHOW);
   SetForegroundWindow(hwnd_);
   if (hub_) hub_->refresh();

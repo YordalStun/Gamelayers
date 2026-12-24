@@ -302,6 +302,7 @@ class LibraryWindow {
 
   HINSTANCE inst_ = nullptr;
   HWND hwnd_ = nullptr;
+  RECT born_{};  // where it was made: still there when it is first shown? Then it goes to the middle of the screen
   HWND settings_view_ = nullptr;
   PacksView* packs_view_ = nullptr;
   struct { std::string id; std::wstring name, tells; } offer_;

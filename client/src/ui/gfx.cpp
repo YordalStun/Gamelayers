@@ -1,4 +1,6 @@
 #include "ui/gfx.h"
+#include <shellscalingapi.h>
+#include <algorithm>
 #include <cstring>
 
 namespace gl::ui {
@@ -19,6 +21,27 @@ IDWriteFactory* dwrite() {
     return p;
   }();
   return f;
+}
+
+RECT middle_of(const RECT& in, int w, int h) {
+  const int iw = in.right - in.left, ih = in.bottom - in.top;
+  w = std::min(w, iw * 94 / 100);
+  h = std::min(h, ih * 94 / 100);
+  const int x = in.left + (iw - w) / 2, y = in.top + (ih - h) / 2;
+  return {x, y, x + w, y + h};
+}
+
+void put_in_middle(HWND h, int w, int height) {
+  POINT p{};
+  GetCursorPos(&p);
+  const HMONITOR mon = MonitorFromPoint(p, MONITOR_DEFAULTTOPRIMARY);
+  MONITORINFO mi{sizeof(mi)};
+  if (!h || !GetMonitorInfoW(mon, &mi)) return;
+  UINT dx = 96, dy = 96;
+  if (FAILED(GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &dx, &dy))) dx = 96;
+  const RECT r = middle_of(mi.rcWork, MulDiv(w, (int)dx, 96), MulDiv(height, (int)dx, 96));
+  // Twice: on a screen with another scale, the first one makes Windows ask for another size.
+  for (int i = 0; i < 2; ++i) SetWindowPos(h, nullptr, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
 }
 
 static ComPtr<ID2D1PathGeometry> tri(float x1, float y1, float x2, float y2, float x3, float y3) {

@@ -219,6 +219,7 @@ void SetupWindow::show(const Config& cfg) {
   old_from_ = leaving_ = dissolve_ = found_from_ = -1;
   taken_ = 0;
   SetWindowLongPtrW(hwnd_, GWL_EXSTYLE, GetWindowLongPtrW(hwnd_, GWL_EXSTYLE) & ~WS_EX_LAYERED);
+  put_in_middle(hwnd_, 1280, 800);
   ShowWindow(hwnd_, SW_SHOW);
   if (!start_stage()) {  // no way to draw: the Library with safe settings
     log_warn("first setup: skipped, it can't be shown on this PC");

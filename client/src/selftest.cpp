@@ -496,6 +496,22 @@ void check_ready_at_once(const fs::path& where, Report& rep) {
 
 }  // namespace
 
+// A window opens in the middle of the screen, whatever the screen's size and scale, and never larger than the screen.
+void check_middle(Report& rep) {
+  const RECT a = ui::middle_of({0, 0, 1920, 1040}, 1280, 800), b = ui::middle_of({-2560, 100, 0, 1500}, 1280, 800), c = ui::middle_of({0, 0, 1000, 700}, 1920, 1200);
+  rep.check(a.left == 320 && a.top == 120 && a.right == 1600 && a.bottom == 920 && b.left == -1920 && b.top == 400 && c.left == 30 && c.right == 970 && c.top == 21 && c.bottom == 679,
+            "windows open in the middle, also on a second or a small screen");
+  const HWND h = CreateWindowExW(0, L"STATIC", L"", WS_OVERLAPPEDWINDOW, 0, 0, 200, 100, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+  ui::put_in_middle(h, 800, 500);
+  RECT r{};
+  MONITORINFO mi{sizeof(mi)};
+  GetWindowRect(h, &r);
+  GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTOPRIMARY), &mi);
+  const int dx = (r.left + r.right) - (mi.rcWork.left + mi.rcWork.right), dy = (r.top + r.bottom) - (mi.rcWork.top + mi.rcWork.bottom);
+  rep.check(std::abs(dx) <= 2 && std::abs(dy) <= 2 && r.right - r.left >= 700, std::format("a real window does too ({} x {} at {}, {})", r.right - r.left, r.bottom - r.top, r.left, r.top));
+  DestroyWindow(h);
+}
+
 // Multicam: two players at once, one a bit behind, catch up and stay together; and they trade places.
 // Without sound, so a PC without a sound card can do it too.
 void check_multicam(const fs::path& where, Report& rep) {
@@ -752,6 +768,7 @@ int run_selftest(SelftestKind kind) {
       rep.check(false, "audio track test file" + (terr.empty() ? "" : ": " + terr), false);
     }
     fs::remove_all(tdir, ec);
+    check_middle(rep);
     check_multicam(fs::temp_directory_path() / L"LobbyTapesMulticam", rep);
   } else {
     rep.check(false, "Media Foundation available", false);
