@@ -48,6 +48,7 @@ TEST("packs: the rule language counts, compares and looks back") {
   CHECK_EQ(calc("'Kill ' + kills", v), "Kill 3");
   CHECK_EQ(calc("number('12.5') + 1", v), "13.5");
   CHECK_EQ(calc("now", v), "5000");
+  CHECK_EQ(calc("lap(83.44) + ' ' + lap(3683.44) + ' ' + lap(5)", v), "1:23.4 1:01:23.4 0:05.0");
 }
 
 TEST("packs: what the game hasn't said never counts as true") {
@@ -101,7 +102,7 @@ static json small() {
       {"on": "log", "has": "Round", "line": "Round (\\d+) starts", "set": {"round": "number($1)"}, "sync": "round {$1}"}
     ],
     "match": {"playing": "s.on", "id": "{s.id}"},
-    "clock": {"on": "s", "when": "s.on", "ms": "s.clock * 1000", "key": "{s.id}"},
+    "clock": {"on": "s", "when": "s.on", "ms": "s.clock * 1000", "key": "{s.id}", "unique": true},
     "stats": {"kills": "kills"}})j");
 }
 
@@ -197,6 +198,26 @@ TEST("packs: numbers out of a packet, and a jolt is a crash") {
   CHECK_EQ(e.value("car.speed").text(), "10");
 }
 
+TEST("packs: me in a list of players, JSON in a text, and JSON in a log") {
+  std::string why;
+  const auto p = read_pack(std::string_view(R"j({"schema": 2, "id": "x", "name": "X", "version": 1, "runs": ["x.exe"],
+    "from": {"api": {"kind": "tcp", "port": 5, "inner": "Data"}, "log": {"kind": "log", "file": "x", "json": true}},
+    "vars": {"me": "Bob", "seen": ""},
+    "reads": [{"as": "s", "of": "api", "take": {"goals": "/Data/Players/[Name=%me%]/Goals", "third": "/Data/Players/2/Name", "count": "/Data/Players"}},
+              {"as": "l", "of": "log", "take": {"id": "/match/id", "msg": "/match/msg"}}],
+    "rules": [{"on": "s", "when": "rose(s.goals)", "mark": {"label": "Goal {s.goals} of {s.count}"}},
+              {"on": "l", "in": "l.msg", "line": "^(\\w+) wins", "mark": {"label": "{$1} won {l.id}"}}]})j"), &why);
+  CHECK_EQ(why, "");
+  if (!p) return;
+  Engine e(*p);
+  auto say = [&](int goals) { e.json("api", {{"Event", "x"}, {"Data", json{{"Players", {{{"Name", "Ann"}, {"Goals", 7}}, {{"Name", "Bob"}, {"Goals", goals}}}}}.dump()}}, 0, 0); };
+  say(0); say(1); say(1); say(2);
+  CHECK(!e.value("s.third").known());
+  e.line("log", R"(  {"match": {"id": "m1", "msg": "Ann wins again"}})", 0, 0);
+  e.line("log", R"([Client] {"match": {"id": "m1", "msg": "Ann wins again"}})", 0, 0);
+  CHECK_EQ(joined(labels(e.take_marks())), "Goal 1 of 2 | Goal 2 of 2 | Ann won m1");
+}
+
 TEST("packs: rubbish from a game does nothing bad") {
   Engine e(*read_pack(small(), nullptr), {{"nick", ".*("}});
   e.line("log", std::string(100'000, 'a'), 0, 0);
@@ -238,6 +259,11 @@ TEST("packs: friends' recordings line up on what both of them saw") {
     CHECK(!o || std::llabs(*o - 7000) < 1000);
   }
   CHECK(shared_moment_offset(a.substr(0, 200), b.substr(0, 200)).has_value());
+  // An evening of 300 moments where the friend came an hour later: they still keep enough of the same ones.
+  std::vector<SharedMoment> long_one, short_one;
+  for (int i = 0; i < 300; ++i) long_one.push_back({"m" + std::to_string(i), i * 50'000, 0});
+  for (int i = 90; i < 300; ++i) short_one.push_back({"m" + std::to_string(i), i * 50'000 - 4'500'000, 0});
+  CHECK_EQ(shared_moment_offset(pack_match_key("t", "", long_one), pack_match_key("t", "", short_one)).value_or(0), 4'500'000);
   CHECK_EQ(pack_match_key("t", "", {}), "");
   for (const char* bad : {"pk1|", "pk1||", "pk1|x|;;;", "pk1|x|a:;b:zz!;c:1.;", "pk1|x|a:999999999999999999999;"}) CHECK(!same_match(bad, a));
 }

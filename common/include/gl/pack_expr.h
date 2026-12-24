@@ -39,6 +39,7 @@ struct Values {
 //   rose(x)     higher than the last time          fell(x)     lower           changed(x)
 //   high(x,ms)  the highest in the last ms         low(x,ms)
 //   has(t,p) starts(t,p) lower(t) number(t) known(x) abs min max round floor bit(x,n) if(c,a,b)    now
+//   lap(s)      seconds as a lap time: 1:23.4
 // What isn't known makes everything it's in unknown, and unknown never counts as true.
 class Expr {
  public:

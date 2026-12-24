@@ -120,7 +120,7 @@ Val decode(const std::string& t, std::span<const uint8_t> b, int64_t at) {
   return Val(s);
 }
 
-Val from_json(const json& j) {
+Val from_json(const json& j) {  // what a rule sees of it
   if (j.is_boolean()) return Val(j.get<bool>());
   if (j.is_number()) { const double d = j.get<double>(); return std::isfinite(d) ? Val(d) : Val(); }
   if (j.is_string()) { auto s = j.get<std::string>(); return Val(s.size() > 2000 ? s.substr(0, 2000) : s); }
@@ -128,16 +128,26 @@ Val from_json(const json& j) {
   return {};
 }
 
-const json* at_pointer(const json& j, const std::string& ptr) {
-  if (ptr.empty()) return &j;
-  try {
-    const json::json_pointer p(ptr);
-    return j.contains(p) ? &j.at(p) : nullptr;
-  } catch (const std::exception&) { return nullptr; }
+// "/a/b~1c/[name=%me%]/0" -> its pieces. Nothing if it's wrong.
+std::optional<std::vector<std::string>> pieces(const std::string& ptr) {
+  std::vector<std::string> v;
+  if (ptr.empty()) return v;
+  if (ptr[0] != '/') return std::nullopt;
+  for (size_t i = 1; i <= ptr.size();) {
+    const size_t e = std::min(ptr.find('/', i), ptr.size());
+    std::string p = ptr.substr(i, e - i), o;
+    for (size_t k = 0; k < p.size(); ++k) {
+      if (p[k] != '~') { o += p[k]; continue; }
+      if (k + 1 >= p.size() || (p[k + 1] != '0' && p[k + 1] != '1')) return std::nullopt;
+      o += p[++k] == '0' ? '~' : '/';
+    }
+    if (o.size() > 1 && o.front() == '[' && (o.back() != ']' || o.find('=') == std::string::npos)) return std::nullopt;
+    v.push_back(std::move(o));
+    i = e + 1;
+  }
+  return v;
 }
-bool good_pointer(const std::string& s) {
-  try { json::json_pointer p(s); return true; } catch (const std::exception&) { return false; }
-}
+bool good_pointer(const std::string& s) { return pieces(s).has_value(); }
 
 std::string escaped(const std::string& s) {
   std::string o;
@@ -210,6 +220,8 @@ static bool read_all(const json& j, Pack2& p, Reader& r) {
     if (!kinds.contains(kind)) return r.bad("there's no \"" + kind + "\" to read from");
     p.from[name] = s;
     if (const auto re = r.text(s, "time"); !re.empty()) p.log_time[name] = {re, r.flag(s, "utc")};
+    r.text(s, "inner", 40);
+    r.flag(s, "json");
   }
 
   const json vars = j.value("vars", json::object());
@@ -283,6 +295,7 @@ static bool read_all(const json& j, Pack2& p, Reader& r) {
       if (!p.from.contains(on) || p.from[on]["kind"] != "log") return r.bad("a rule is on \"" + on + "\", which isn't there");
       u.log = on;
     }
+    u.in = r.text(x, "in", 80);
     u.has = r.text(x, "has");
     u.line = r.text(x, "line", 1000);
     u.any_case = r.flag(x, "any_case");
@@ -292,7 +305,8 @@ static bool read_all(const json& j, Pack2& p, Reader& r) {
     u.sync = r.tmpl(x, "sync");
     u.sync_unique = r.flag(x, "unique");
     if (!u.log.empty() && u.has.empty() && u.line.empty()) return r.bad("a rule on a log needs \"has\" or \"line\"");
-    if (u.log.empty() && (!u.has.empty() || !u.line.empty())) return r.bad("\"has\" and \"line\" are for logs");
+    if (u.log.empty() && u.in.empty() != (u.has.empty() && u.line.empty())) return r.bad("\"in\" says which value \"has\" and \"line\" look at");
+    if (!u.log.empty() && !u.in.empty()) return r.bad("\"in\" isn't for logs");
     if (!u.line.empty()) {
       try { std::regex(u.line, std::regex::ECMAScript); } catch (const std::exception&) { return r.bad("this pattern is wrong: " + u.line); }
     }
@@ -331,12 +345,14 @@ static bool read_all(const json& j, Pack2& p, Reader& r) {
   if (const auto m = j.find("match"); m != j.end()) {
     p.playing = r.expr(*m, "playing");
     p.match_id = r.tmpl(*m, "id");
+    p.split = r.flag(*m, "split");
   }
   if (const auto c = j.find("clock"); c != j.end()) {
     p.clock_on = read_index(r.text(*c, "on", 40));
     p.clock_when = r.expr(*c, "when");
     p.clock_ms = r.expr(*c, "ms");
     p.clock_key = r.tmpl(*c, "key");
+    p.clock_unique = r.flag(*c, "unique");
     if (p.clock_on < 0 || !p.clock_ms || p.clock_key.empty()) return r.bad("\"clock\" needs \"on\", \"ms\" and \"key\"");
   }
   const json stats = j.value("stats", json::object());
@@ -365,6 +381,12 @@ static bool read_all(const json& j, Pack2& p, Reader& r) {
   for (auto& u : p.rules) {
     const bool l = !u.line.empty();
     if (!known(u.when, l) || !known_t(u.sync, l)) return false;
+    if (!u.in.empty()) {
+      std::string w;
+      const Expr e = Expr::parse(u.in, &w);
+      if (!e || e.names() != std::vector<std::string>{u.in}) return r.bad("\"in\" has to be one name, like ev.text");
+      if (!known(e, false)) return false;
+    }
     for (auto& [n, e] : u.set) if (!known(e, l)) return false;
     if (u.mark) {
       if (!known_t(u.mark->label, l) || !known(u.mark->high, l)) return false;
@@ -403,11 +425,11 @@ std::string pack_match_key(const std::string& pack, const std::string& match_id,
   std::string k = "pk1|" + pack + "|";
   if (!match_id.empty()) k += short_hash("match " + match_id) + ";";
   constexpr size_t kMost = 24;
-  for (size_t i = 0; i < moments.size(); ++i) {
-    if (moments.size() > kMost && i >= kMost / 2 && i < moments.size() - kMost / 2) continue;  // the first and the last ones
-    const auto& m = moments[i];
-    k += short_hash(m.key) + ":" + base36(m.rec_ms) + (m.unix_s ? "." + base36(m.unix_s) : "") + ";";
-  }
+  std::vector<std::pair<std::string, const SharedMoment*>> all;
+  for (auto& m : moments) all.push_back({short_hash(m.key), &m});
+  std::stable_sort(all.begin(), all.end(), [](auto& a, auto& b) { return a.first < b.first; });
+  if (all.size() > kMost) all.resize(kMost);
+  for (auto& [h, m] : all) k += h + ":" + base36(m->rec_ms) + (m->unix_s ? "." + base36(m->unix_s) : "") + ";";
   return k;
 }
 
@@ -529,26 +551,70 @@ void Engine::sample(size_t read, std::map<std::string, Val> values) {
   run((int)read, {}, {}, false);
 }
 
-void Engine::json(const std::string& source, const nlohmann::json& j, int64_t rec_ms, int64_t unix_ms) {
+const nlohmann::json* Engine::find(const nlohmann::json& j, const std::string& pointer) const {
+  const auto way = pieces(pointer);
+  if (!way) return nullptr;
+  const nlohmann::json* at = &j;
+  for (const std::string& p : *way) {
+    if (at->is_object()) {
+      const auto it = at->find(p);
+      if (it == at->end()) return nullptr;
+      at = &*it;
+    } else if (at->is_array()) {
+      if (p.size() > 1 && p.front() == '[') {
+        const size_t eq = p.find('=');
+        const std::string key = p.substr(1, eq - 1);
+        std::string want = p.substr(eq + 1, p.size() - eq - 2);
+        if (want.size() > 2 && want.front() == '%' && want.back() == '%') {
+          const auto v = vars_.find(want.substr(1, want.size() - 2));
+          if (v == vars_.end() || v->second.text().empty()) return nullptr;
+          want = v->second.text();
+        }
+        const auto it = std::find_if(at->begin(), at->end(), [&](auto& x) { return x.is_object() && x.contains(key) && from_json(x[key]).text() == want; });
+        if (it == at->end()) return nullptr;
+        at = &*it;
+      } else {
+        const bool number = !p.empty() && p.size() < 6 && std::all_of(p.begin(), p.end(), [](char c) { return c >= '0' && c <= '9'; });
+        const size_t k = number ? (size_t)std::atoi(p.c_str()) : at->size();
+        if (k >= at->size()) return nullptr;
+        at = &(*at)[k];
+      }
+    } else return nullptr;
+  }
+  return at;
+}
+
+void Engine::json(const std::string& source, const nlohmann::json& in, int64_t rec_ms, int64_t unix_ms) {
   rec_ms_ = rec_ms;
   unix_ms_ = unix_ms;
+  // Some games put JSON in a text inside their JSON.
+  nlohmann::json open;
+  const nlohmann::json* use = &in;
+  if (const auto f = p_.from.find(source); f != p_.from.end() && f->second.contains("inner") && in.is_object()) {
+    const auto key = f->second["inner"].get<std::string>();
+    if (const auto it = in.find(key); it != in.end() && it->is_string()) {
+      auto x = nlohmann::json::parse(it->get<std::string>(), nullptr, false);
+      if (!x.is_discarded()) { open = in; open[key] = std::move(x); use = &open; }
+    }
+  }
+  const nlohmann::json& j = *use;
   for (size_t i = 0; i < p_.reads.size(); ++i) {
     const Read& d = p_.reads[i];
     if (d.of != source) continue;
     auto one = [&](const nlohmann::json& x) {
       std::map<std::string, Val> v;
-      for (auto& t : d.take) if (const auto* p = at_pointer(x, t.pointer)) v[t.name] = from_json(*p);
+      for (auto& t : d.take) if (const auto* p = find(x, t.pointer)) v[t.name] = from_json(*p);
       sample(i, std::move(v));
     };
     if (d.each.empty()) { one(j); continue; }
-    const auto* list = at_pointer(j, d.each);
+    const auto* list = find(j, d.each);
     if (!list || !list->is_array()) continue;
     // Every item once. The ones that are there the first time are from before.
     const bool first = !last_id_.contains(i);
     double last = first ? -1 : last_id_[i], top = -1;
     auto id_of = [&](size_t k) -> double {
       if (d.id.empty()) return (double)k;
-      const auto* p = at_pointer((*list)[k], d.id);
+      const auto* p = find((*list)[k], d.id);
       return p && p->is_number() ? p->get<double>() : -1;
     };
     for (size_t k = 0; k < list->size(); ++k) top = std::max(top, id_of(k));
@@ -589,11 +655,12 @@ void Engine::bytes(const std::string& source, std::span<const uint8_t> b, int64_
 }
 
 void Engine::line(const std::string& source, std::string_view text, int64_t rec_ms, int64_t unix_ms, bool old) {
-  // Very long lines aren't about the game, and Windows' and Linux' patterns can fall over them.
-  if (text.size() > 1500) text = text.substr(0, 1500);
   while (!text.empty() && (text.back() == '\r' || text.back() == '\n')) text.remove_suffix(1);
   rec_ms_ = rec_ms;
   unix_ms_ = unix_ms;
+  if (!old) log_json(source, text);
+  // Patterns can fall over very long lines.
+  if (text.size() > 1500) text = text.substr(0, 1500);
   // The game writes its log in one go now and then: the line says when it really was.
   if (auto t = times_.find(source); t != times_.end() && !old) {
     std::cmatch m;
@@ -614,6 +681,14 @@ void Engine::line(const std::string& source, std::string_view text, int64_t rec_
   if (!old) heard_ = true;
   run(-1, source, text, old);
   after();
+}
+
+void Engine::log_json(const std::string& source, std::string_view text) {
+  const auto f = p_.from.find(source);
+  if (f == p_.from.end() || !f->second.value("json", false) || text.size() > 4'000'000) return;
+  const size_t a = text.find('{');
+  if (a == std::string_view::npos || text.substr(0, a).find_first_not_of(" \t") != std::string_view::npos) return;
+  if (const auto j = nlohmann::json::parse(text.substr(a), nullptr, false); j.is_object()) json(source, j, rec_ms_, unix_ms_);
 }
 
 const std::regex* Engine::regex_for(size_t rule) {
@@ -643,7 +718,10 @@ void Engine::run(int read, const std::string& log, std::string_view text, bool o
     const Rule& u = p_.rules[i];
     if (u.on != read || u.log != log || (old && !u.old)) continue;
     groups_.clear();
-    if (read < 0) {
+    std::string value;
+    if (!u.in.empty()) text = value = get(u.in, false).text();
+    if (value.size() > 1500) text = value = value.substr(0, 1500);
+    if (read < 0 || !u.in.empty()) {
       if (!u.has.empty() && text.find(u.has) == std::string_view::npos) continue;
       if (!u.line.empty()) {
         const std::regex* re = regex_for(i);
@@ -725,9 +803,9 @@ void Engine::after() {
     const Val ms = p_.clock_ms.eval(*this);
     if (ms.kind == Val::Num) {
       const std::string key = "clock " + p_.clock_key.fill(*this);
-      const int64_t zero = rec_ms_ - (int64_t)std::llround(ms.n);
-      const auto it = std::find_if(shared_.begin(), shared_.end(), [&](auto& s) { return s.key == key; });
-      if (it == shared_.end()) { if (shared_.size() < 400) shared_.push_back({key, zero, 0}); }
+      const int64_t since = (int64_t)std::llround(ms.n), zero = rec_ms_ - since, began = p_.clock_unique ? 0 : (unix_ms_ - since) / 1000;
+      const auto it = std::find_if(shared_.begin(), shared_.end(), [&](auto& s) { return s.key == key && std::llabs(s.unix_s - began) < 60; });
+      if (it == shared_.end()) { if (shared_.size() < 400) shared_.push_back({key, zero, began}); }
       else it->rec_ms = std::min(it->rec_ms, zero);  // a report can come late, never early
     }
   }

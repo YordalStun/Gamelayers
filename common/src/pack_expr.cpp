@@ -30,7 +30,7 @@ using P = std::shared_ptr<const Node>;
 struct Func { const char* name; int args; };
 constexpr Func kFuncs[] = {{"was", 1}, {"became", 1}, {"rose", 1}, {"fell", 1}, {"changed", 1}, {"known", 1}, {"high", 2}, {"low", 2},
                            {"has", 2}, {"starts", 2}, {"lower", 1}, {"number", 1}, {"abs", 1}, {"min", 2}, {"max", 2},
-                           {"round", 1}, {"floor", 1}, {"bit", 2}, {"if", 3}};
+                           {"round", 1}, {"floor", 1}, {"bit", 2}, {"if", 3}, {"lap", 1}};
 
 struct Parser {
   std::string_view t;
@@ -246,6 +246,11 @@ Val eval(const Node& n, const Values& v, bool before) {
   if (f == "abs") return Val(std::fabs(a.n));
   if (f == "round") return Val(std::round(a.n));
   if (f == "floor") return Val(std::floor(a.n));
+  if (f == "lap") {
+    if (a.n < 0 || a.n > 360'000) return {};
+    const int64_t t = std::llround(a.n * 10);
+    return Val(t >= 36'000 ? std::format("{}:{:02}:{:02}.{}", t / 36'000, t / 600 % 60, t / 10 % 60, t % 10) : std::format("{}:{:02}.{}", t / 600, t / 10 % 60, t % 10));
+  }
   const Val b = kid(1);
   if (b.kind != Val::Num) return {};
   if (f == "min") return Val(std::min(a.n, b.n));

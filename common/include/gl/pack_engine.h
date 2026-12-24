@@ -19,7 +19,7 @@ namespace gl::packs {
 
 struct Take {              // one value out of what came in
   std::string name;        // "speed", used as "car.speed"
-  std::string pointer;     // JSON: "/player/speed"
+  std::string pointer;     // JSON: "/player/speed", or "/players/[name=%me%]/goals" for the one in a list whose name is me
   std::string type;        // bytes: u8 i8 u16 i16 u32 i32 u64 f32 f64, str16 (16 letters), wstr16
   int64_t offset = 0;
   int64_t stride = 0;      // one of many alike: this much further ...
@@ -47,6 +47,7 @@ struct MarkRule {
 struct Rule {
   int on = -1;             // a read ...
   std::string log;         // ... or a log source
+  std::string in;          // a read: the value that has/line look at ("ev.msg")
   std::string has, line;   // the line has this text (quick), and looks like this
   bool any_case = false;
   bool old = false;        // also for lines from before the recording (to remember things, never to mark)
@@ -80,9 +81,11 @@ struct Pack2 {
   std::vector<std::string> fresh;              // these start again with every match
   Expr playing;                                // in a match, not in the menus
   Template match_id;
+  bool split = false;                          // a recording for every match, instead of one for the whole evening
   int clock_on = -1;                           // the game's own clock, the same for everyone in the match
   Expr clock_when, clock_ms;
   Template clock_key;
+  bool clock_unique = false;                   // its key is unique in the world
   std::vector<std::pair<std::string, Expr>> stats;
   std::vector<nlohmann::json> setup;
   struct Ask { std::string name, text; };
@@ -100,6 +103,8 @@ struct SharedMoment {
   int64_t rec_ms = 0;
   int64_t unix_s = 0;  // 0: the key is unique in the world
 };
+// Only a couple of dozen fit. Everyone keeps the ones whose names come first when they're scrambled, so two
+// PCs that saw the same things keep the same ones without talking to each other.
 // "pk1|minecraft|k3j2h1:4f2.lqx01a;..." Travels as the recording's match key.
 std::string pack_match_key(const std::string& pack, const std::string& match_id, const std::vector<SharedMoment>& moments);
 struct PackKey {
@@ -125,6 +130,7 @@ class Engine : private Values {
 
   std::vector<Marker> take_marks();       // new since the last time
   bool playing() const;                   // true if the pack can't tell
+  bool splits() const { return p_.split && p_.playing; }
   bool heard() const { return heard_; }   // anything it knows how to read came in
   std::string match_id() const { return match_id_; }
   std::string match_key() const { return pack_match_key(p_.id, match_id_, shared_); }
@@ -139,7 +145,9 @@ class Engine : private Values {
   double now() const override { return (double)rec_ms_; }
   void sample(size_t read, std::map<std::string, Val> values);
   void run(int read, const std::string& log, std::string_view text, bool old);
+  const nlohmann::json* find(const nlohmann::json& j, const std::string& pointer) const;
   void apply(size_t rule, bool old);
+  void log_json(const std::string& source, std::string_view text);
   void look_who_plays();
   void after();
   const std::regex* regex_for(size_t rule);
