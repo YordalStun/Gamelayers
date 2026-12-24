@@ -286,6 +286,10 @@ For a LAN party: the owner switches it on for a day under Crew > Admin > LAN Mod
 - [ ] **Theme picker right after the first setup (approved 24 Dec 2026).** Built after the first release with the 4K film. Draft: https://claude.ai/artifact/1zdu6ZRYnsogvz12aCaA3M (private to the owner).
   - Forest is selected from the start. A PC that did badly in the test starts on low performance; it can still be changed.
   - Changing theme is worked out live from the two pictures: the light in the old one swells into beams, and the new one comes in through them, bright parts first. About 2 seconds. Nothing is rendered for it, so it works with every pack, also ones the app has never seen.
+- [ ] **Theme packs come from a folder in our GitHub project, like the game packs** (user, 24 Dec 2026): a new theme shows up in the app without an app update.
+  - `themes/<name>/theme.json` holds the small things: name, colours, a preview picture, and the list of its videos and sounds with size and fingerprint.
+  - The videos and sounds themselves go in a release per theme version, like the 4K film. In the folder they would stay in the project for good, with every new version on top.
+  - The app reads the list, shows every theme with its picture and size, and downloads one only when it's picked. Forest comes with the first setup, low performance is built in.
 - [ ] Each theme sets the page backgrounds, the page transitions, the splash and the in-game badge.
 - [ ] **The new clip screens get a Forest and a Deep Sea version too** (user, 24 Dec 2026): the clip editor, the sound mixer, the crew timeline, full screen and the Save clip window. Build them so colours, panels and pictures come from the theme. Drafts of the themed looks first.
 - [ ] The same goes for screens made after the theme drafts: the crew panel, multicam and the LAN Mode page.
