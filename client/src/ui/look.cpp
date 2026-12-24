@@ -2,6 +2,7 @@
 #include "ui/backdrop.h"
 #include "ui/gfx.h"
 #include <cstdlib>
+#include <utility>
 
 namespace gl::ui {
 
@@ -87,7 +88,7 @@ void picking_look(bool on) {
 }
 
 bool look_moves() {
-  const auto was = g_palette;
+  static Palette seen;  // what everything was drawn in the last time this was asked
   if (g_on_the_way) {
     const auto v = backdrop().view();
     if (v.changing) g_palette.c = themes::mix(g_from, g_worn.c, v.through);
@@ -97,7 +98,8 @@ bool look_moves() {
     }
   }
   g_palette.glass = needs_picture();
-  return was.glass != g_palette.glass || was.c.night != g_palette.c.night || was.c.text != g_palette.c.text || was.c.accent != g_palette.c.accent || was.c.panel != g_palette.c.panel;
+  const Palette was = std::exchange(seen, g_palette);
+  return was.glass != seen.glass || was.c.night != seen.c.night || was.c.text != seen.c.text || was.c.accent != seen.c.accent || was.c.panel != seen.c.panel;
 }
 
 }  // namespace gl::ui

@@ -404,7 +404,7 @@ int run_screenshots(HINSTANCE inst, const fs::path& out) {
     saved += shoot_picker(lib, *look, out);
     ui::wear(*look, false);
     pump(1200);
-    ui::look_moves();
+    lib.picture_moved();
   }
   saved += shoot(lib.hwnd(), out / L"1-library-home.png");
   lib.show_game("cs2");

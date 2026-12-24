@@ -95,12 +95,14 @@ void LibraryWindow::try_clipping(const std::string& id, const fs::path& clips, b
   const int want = (int)(dur * 0.4 * 60 / 1000);
   if (video) let_run(2500, [&] { return std::abs((shown = picture_on_screen(hwnd_, video_, scale)) - want) <= 4; });
   drop(line, 0.4f);
+  const bool goes_on = player_.wants_play();  // at once
   let_run(200);
+  if (video && goes_on) let_run(5000, [&] { return player_.playing(); });  // a slow PC may still be opening its first video
   check(std::llabs(held - (int64_t)(dur * 0.4)) < 60, std::format("dragging the timeline moves the playhead ({} ms, meant {})", held, (int64_t)(dur * 0.4)), true);
   if (!video) check(false, "clip editor: this PC can't play the test video, so playing isn't tested", false);
   else {
     check(std::abs(shown - want) <= 4, std::format("and the picture follows while it's held (picture {}, meant {})", shown, want), false);
-    check(player_.playing(), "and it plays on when it's let go", true);
+    check(goes_on && player_.playing(), "and it plays on when it's let go", true);
     player_.pause();
     go_to((int64_t)(dur * 0.4));
     let_run(300);

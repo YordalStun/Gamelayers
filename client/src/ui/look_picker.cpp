@@ -133,9 +133,9 @@ void LibraryWindow::wear_caption() {
 
 void LibraryWindow::picture_moved() {
   const bool all = look_moves();
+  if (all && hwnd_) wear_caption();
   if (!hwnd_ || !IsWindowVisible(hwnd_) || IsIconic(hwnd_)) return;
   if (all) {
-    wear_caption();
     RedrawWindow(hwnd_, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN);  // the pages in it and their text boxes too
     return;
   }
