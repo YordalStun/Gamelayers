@@ -1,12 +1,12 @@
 {
  "schema": 1,
- "serial": 1,
+ "serial": 2,
  "themes": [
   {
    "id": "forest",
    "name": "Forest",
    "line": "Morning light between the trees",
-   "version": 1,
+   "version": 2,
    "min_build": 205,
    "colours": {
     "night": "#0a100b",
@@ -27,6 +27,11 @@
      "name": "library.jpg",
      "size": 126933,
      "sha256": "033d6f2a2e414c5c6ae01b51ae306b2edd8c0e7676111030ba1a67dbfd647527"
+    },
+    {
+     "name": "library.mp4",
+     "size": 3571157,
+     "sha256": "12416ea37c344c61dbfe9e6576e1a149b6d57ebc9a213918b49c7095720e7bc3"
     },
     {
      "name": "game.jpg",
