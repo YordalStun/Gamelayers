@@ -45,6 +45,7 @@ struct MediaInfo {
   int streams = 0;
   int audio_streams = 0;
   int width = 0, height = 0;
+  int fps = 0;             // pictures a second it was recorded with, also if some were left out
   std::string video_codec;
 };
 std::optional<MediaInfo> probe(const fs::path& path);
@@ -65,8 +66,10 @@ struct AudioPlan {
   std::string mix_title = "Mix";
   std::vector<std::string> copy_titles;  // optional new names for the copied tracks
   std::vector<int> mono;                 // mixed tracks folded to mono first (a one-sided mic)
+  std::vector<float> gain;               // how loud each mixed track is, in the order of `mix`; empty: all as recorded
+  bool silent = false;                   // no sound at all
 };
-// end_ms = INT64_MAX: to the end. Video is copied from the keyframe at or before start.
+// end_ms = INT64_MAX: to the end. Video is copied from the keyframe at or before start. An .mkv or .mp4, by dst's name.
 bool cut_with_audio(const fs::path& src, const fs::path& dst, int64_t start_ms, int64_t end_ms, const AudioPlan& plan,
                     std::string* err = nullptr);
 // How loud each audio track is (RMS in dBFS, -120 for silence), from the first

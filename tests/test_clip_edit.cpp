@@ -1,5 +1,6 @@
 #include "testing.h"
 #include "gl/clip_edit.h"
+#include "gl/config.h"
 
 using namespace gl;
 
@@ -168,4 +169,68 @@ TEST("clip: any screen shape fills the frame without stretching") {
         CHECK(r.x >= 0 && r.y >= 0 && r.x + r.w <= w && r.y + r.h <= h && r.x % 2 == 0 && r.y % 2 == 0);
         CHECK(std::abs((double)r.w / r.h - wide) < 0.02);
       }
+}
+
+TEST("clip: a slider for each sound, never the full mix on top of them") {
+  Session s;
+  s.tracks = default_tracks();
+  auto kinds = [&] {
+    std::string out;
+    for (auto& t : clip_tracks(s)) out += (out.empty() ? "" : ", ") + std::to_string(t.track) + " " + sound_name(t.kind);
+    return out;
+  };
+  int game = -1, discord = -1, mic = -1, rest = -1, speakers = -1;
+  for (int i = 0; i < (int)s.tracks.size(); ++i) {
+    const auto& x = s.tracks[(size_t)i].source;
+    (x == "game" ? game : x == "discord" ? discord : x == "mic" ? mic : x == "system" ? rest : x == "speakers" ? speakers : i) = i;
+  }
+  auto n = [](int i) { return std::to_string(i); };
+  CHECK_EQ(kinds(), n(game) + " Game, " + n(discord) + " Discord, " + n(mic) + " Mic, " + n(rest) + " Rest of system");
+  // The game wouldn't let its own sound be recorded: then it's only in what the speakers played.
+  nlohmann::json lv = nlohmann::json::array();
+  for (int i = 0; i < (int)s.tracks.size(); ++i) lv.push_back(i == game ? -120.0 : -20.0);
+  s.extra["track_levels"] = lv;
+  CHECK_EQ(kinds(), n(speakers) + " Everything, " + n(mic) + " Mic");
+  // Silent everywhere is a quiet match, not a problem.
+  for (auto& x : s.extra["track_levels"]) x = -120.0;
+  CHECK_EQ(clip_tracks(s).size(), (size_t)4);
+  s.extra.erase("track_levels");
+  // Older ones: a mix and the mic, which is in the mix already or not.
+  s.tracks = {{0, "Full mix", "mix"}, {1, "Mic", "mic"}};
+  CHECK_EQ(kinds(), std::string("0 Everything, 1 Mic"));
+  s.extra["mix_has_mic"] = true;
+  CHECK_EQ(kinds(), std::string("0 Everything"));
+  s.tracks.push_back({2, "Without your mic", "speakers"});
+  CHECK_EQ(kinds(), std::string("2 Everything, 1 Mic"));
+  s.tracks.clear();
+  CHECK_EQ(kinds(), std::string("0 Everything"));
+}
+
+TEST("clip: any title makes a file name Windows takes") {
+  CHECK_EQ(file_name_for("Triple kill mid"), std::string("Triple kill mid"));
+  CHECK_EQ(file_name_for("  5:40 / \"nice\"?  "), std::string("5 40 nice"));
+  CHECK_EQ(file_name_for("what..."), std::string("what"));
+  CHECK_EQ(file_name_for(""), std::string("Clip"));
+  CHECK_EQ(file_name_for("???"), std::string("Clip"));
+  CHECK_EQ(file_name_for("con"), std::string("Clip con"));
+  CHECK_EQ(file_name_for("COM1.mp4"), std::string("Clip COM1.mp4"));
+  CHECK_EQ(file_name_for("Console"), std::string("Console"));
+  std::string longer;
+  for (int i = 0; i < 80; ++i) longer += "\xC3\xA4";
+  const auto cut = file_name_for(longer);
+  CHECK_EQ(cut.size(), (size_t)120);
+  CHECK_EQ(file_name_for("a" + longer).size() % 2, (size_t)1);  // never half a letter
+}
+
+TEST("clip: the last choices are remembered") {
+  Config c = Config::defaults();
+  CHECK_EQ(c.clip_quality, std::string("high"));
+  c.clips_dir = "D:\\Montage";
+  c.clip_quality = to_string(ClipQuality::Original);
+  c.clip_format = to_string(ClipFormat::Mp4Av1);
+  const Config d = config_from_json(config_to_json(c));
+  CHECK_EQ(d.clips_dir, std::string("D:\\Montage"));
+  CHECK(clip_quality_from(d.clip_quality) == ClipQuality::Original);
+  CHECK(clip_format_from(d.clip_format) == ClipFormat::Mp4Av1);
+  CHECK(clip_quality_from("nonsense") == ClipQuality::High);
 }

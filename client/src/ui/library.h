@@ -1,5 +1,6 @@
 #pragma once
 #include <windows.h>
+#include <array>
 #include <atomic>
 #include <functional>
 #include <map>
@@ -7,9 +8,14 @@
 #include <string>
 #include <vector>
 #include <nlohmann/json.hpp>
+#include "clip_render.h"
+#include "clip_sound.h"
 #include "crew_hub.h"
+#include "gl/clip_edit.h"
 #include "gl/session.h"
 #include "ui/canvas.h"
+#include "ui/clip_frames.h"
+#include "ui/edit_line.h"
 #include "ui/crew_view.h"
 #include "ui/player.h"
 
@@ -52,7 +58,16 @@ class LibraryWindow {
   void close_settings_page();
   // What's known about the crew, and the page that shows it.
   void set_crew(CrewHub* hub, CrewView* view);
-  void show_clip_editor() { start_clip_mode(); tab_ = 1; InvalidateRect(hwnd_, nullptr, FALSE); }
+  // Where clips go and what they were last saved as; `on_clip_choices` when that changes.
+  struct ClipChoices { std::wstring dir; ClipQuality quality = ClipQuality::High; ClipFormat format = ClipFormat::Mp4; };
+  void set_clip_choices(const ClipChoices& c) { choices_ = c; }
+  std::function<void(const ClipChoices&)> on_clip_choices;
+  // For test pictures: the clip editor, full screen drawn inside the window, the save window at a certain step.
+  void show_clip_editor(bool full = false, bool sound = false);
+  void show_save_window(int step, bool discord);  // 0 the choices, 1 being saved, 2 done
+  void hide_clip_editor();
+  // Part of the self-test: makes a clip the way a player does, with clicks and keys (clip_tryout.cpp).
+  void try_clipping(const std::string& id, const fs::path& clips, bool h264, const std::function<void(bool, const std::string&, bool)>& check);
   void point_at_timeline(float part);  // for test pictures: the mouse at 0..1 of the timeline, below 0 away from it
   HWND hwnd() const { return hwnd_; }
 
@@ -115,7 +130,57 @@ class LibraryWindow {
   void paint_home();
   void paint_game();
   void paint_match();
-  void paint_timeline(D2D1_RECT_F r, const Entry& e);
+  void paint_timeline(Canvas& c, D2D1_RECT_F r, const Entry& e);
+  // ---- the clip editor and full screen (match_clip.cpp)
+  void start_clip_mode();
+  void stop_clip_mode();
+  void paint_clip(const Entry& e);                         // the whole page while a clip is being made
+  void paint_deck(Canvas& c, D2D1_RECT_F r, const Entry& e);  // timeline, buttons, close-up: below the video, or over it in full screen
+  float deck_height() const;
+  void paint_mixer(Canvas& c, D2D1_RECT_F r);              // upright faders if there's room, flat rows if not
+  void paint_strip(Canvas& c, D2D1_RECT_F r);
+  D2D1_RECT_F deck_button(Canvas& c, D2D1_RECT_F r, const std::wstring& t, int id, int arg, const char* icon = nullptr, const wchar_t* key = nullptr, bool accent = false, bool on = true);
+  void fit_strip();                                        // the close-up shows the clip with a little room on both sides
+  void hear();                                             // the mixer's sound, in step with the picture
+  std::vector<ClipTrack> sound_tracks() const;
+  void press(HWND h, Canvas& c, float x, float y);
+  void moved(HWND h, Canvas& c, float x, float y);
+  void release(Canvas& c, float x, float y);
+  void drag_to(float x, float y);
+  void go_to(int64_t t);                                   // jump there; keeps playing, or shows that picture
+  bool open_at(int64_t* t, bool quietly = false);          // the right file for that moment; *t becomes its own time
+  void send_scrub();                                       // the video goes where the mouse is
+  void set_pace();
+  void frame_picture();                                    // the video shows the piece that's in the clip
+  std::pair<int, int> picture_size() const;
+  static bool is_wide(int w, int h);
+  void paint_piece(Canvas& c, D2D1_RECT_F r, int sw, int sh);
+  void paint_full(const Entry& e);
+  void clip_tick();
+  bool clip_click(int id, int arg);
+  bool clip_key(WPARAM k);
+  void go_full(bool on);
+  void paint_bar();                                        // full screen: what lies over the video
+  void bar_tick();
+  void wake();                                             // somebody touched something
+  static LRESULT CALLBACK bar_proc(HWND, UINT, WPARAM, LPARAM);
+  // ---- the save window (clip_save.cpp)
+  void open_save();
+  void close_save();
+  void paint_save();
+  bool save_click(int id, int arg);
+  void save_clip();
+  bool save_key(WPARAM k);
+  struct ClipDone { bool ok = false, stopped = false; int64_t bytes = 0; std::wstring why; };
+  void saved_clip(const ClipDone& d);
+  struct ClipSource {
+    std::vector<RenderPiece> pieces;
+    int w = 0, h = 0, fps = 0, kbps = 0;
+    bool cropped = false, one = false;                     // one: nothing changes in the picture, so it can be copied
+  };
+  ClipSource clip_source() const;
+  ClipOutput save_plan() const;
+  fs::path clips_folder() const;
   // ---- the crew next to the video, and everyone's view at once (match_crew.cpp)
   void paint_crew(D2D1_RECT_F r, const Entry& e, bool beside);  // beside the video, or as a tab in a small window
   void paint_multicam(D2D1_RECT_F r, bool grid);
@@ -146,8 +211,8 @@ class LibraryWindow {
   int64_t pos_ms() const;  // the playhead in this match's time, whichever view is playing
   std::wstring game_title(const std::string& game_id) const;
   void choose_audio(D2D1_RECT_F at);
-  void ensure_export_defaults();
-  void click(float x, float y);
+  void measure_tracks();
+  void click(Canvas& c, float x, float y);
   void go(Page p);
   void scroll(float dy);
   const Group* group() const;
@@ -157,7 +222,6 @@ class LibraryWindow {
   void place_player();
   void delete_match();
   void export_clip(int64_t start_ms, int64_t end_ms, const std::string& label, int highlight);
-  void start_clip_mode();
   int64_t time_at(float x) const;
   void toast(const std::wstring& t);
   float dip(int px) const;
@@ -188,18 +252,60 @@ class LibraryWindow {
   float mouse_x_ = -1, mouse_y_ = -1;
   int hover_id_ = 0, hover_arg_ = 0;
   bool tracking_ = false;
-  // Clip editor
-  bool clip_mode_ = false;
-  int64_t clip_in_ = 0, clip_out_ = 0;
-  int drag_ = 0;               // 1 = in handle, 2 = out handle
+  // Clip editor and full screen
+  struct Clipper {
+    bool on = false;
+    std::string match;            // the one it was made for: come back and it's still there
+    ClipEdit edit;
+    int64_t from = 0, to = 1000;  // what the close-up shows
+    bool preview = false;
+    bool demo = false;            // for test pictures: there's no real video
+    SoundPlayer sound;
+    std::filesystem::path sound_of;
+    bool mixer_open = false;      // in full screen
+    D2D1_RECT_F strip{};
+    std::array<D2D1_RECT_F, kClipSounds> fader{};
+    D2D1_RECT_F piece{};          // the little picture of a super wide screen
+    bool upright = true;
+    int held = 0;                 // the slider being dragged, a ClipSound
+  };
+  Clipper clip_;
+  ClipFrames frames_;
+  ClipChoices choices_;
+  struct Saving {
+    bool open = false;
+    int step = 0;                 // 0 choosing, 1 being made, 2 done
+    ClipSaving how;
+    EditLine name;
+    bool typing = false;
+    std::filesystem::path file;   // what it became
+    int64_t bytes = 0;
+    ClipSource from;              // what it's made of, looked up when the window opens
+    std::shared_ptr<std::atomic<double>> progress;
+    std::shared_ptr<std::atomic<bool>> cancel;
+  };
+  Saving save_;
+  int drag_ = 0;                  // a Dragged
+  float press_x_ = 0;
+  bool dragged_ = false;          // the mouse really moved since it was pressed
+  int64_t scrub_ = -1, scrub_sent_ = -1;  // where the timeline is being dragged to
+  ULONGLONG scrub_at_ = 0;
+  bool was_on_ = false;           // it played before it was dragged
+  bool full_ = false, full_demo_ = false;
+  bool trying_ = false;         // the self-test is at work: nothing may wait for a click
+  WINDOWPLACEMENT before_full_{sizeof(WINDOWPLACEMENT)};
+  LONG_PTR style_before_ = 0;
+  HWND bar_ = nullptr;
+  Canvas bar_cv_;
+  float bar_a_ = 0;               // 0 gone, 1 there
+  ULONGLONG woke_ = 0;
+  POINT cursor_{};
   int tab_ = 0;                // right column: 0 markers, 1 highlights & clips, 2 the crew (small window)
   std::atomic<int> exporting_{0};
   // Audio: which track plays, and what a saved clip gets.
   int audio_ = 0;
   bool mic_mono_ = false;
-  bool export_mixed_ = true;
-  std::vector<bool> export_sel_;  // per audio track, for the mixed track
-  std::string export_for_;        // match the export choice belongs to
+  std::string measured_;       // the recording whose tracks were looked at last
   D2D1_RECT_F audio_btn_{};
   // Crew
   CrewHub* hub_ = nullptr;

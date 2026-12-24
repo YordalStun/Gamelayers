@@ -389,8 +389,29 @@ int run_screenshots(HINSTANCE inst, const fs::path& out) {
   saved += shoot(lib.hwnd(), out / L"3e-library-match-wide.png");
   SetWindowPos(lib.hwnd(), HWND_TOP, 40, 40, 1400, 900, SWP_SHOWWINDOW);
   pump(300);
+  // Making a clip: the page, full screen, a small window, and the save window at every step.
   lib.show_clip_editor();
+  pump(1200);  // the little pictures of the strip come in the background
   saved += shoot(lib.hwnd(), out / L"3b-library-clip-editor.png");
+  lib.show_clip_editor(true, true);
+  saved += shoot(lib.hwnd(), out / L"3i-clip-full-screen.png");
+  lib.hide_clip_editor();
+  for (auto [step, discord, name] : {std::tuple{0, false, L"3j-clip-save.png"}, {0, true, L"3k-clip-save-discord.png"}, {1, true, L"3l-clip-saving.png"}, {2, true, L"3m-clip-saved.png"}}) {
+    lib.show_save_window(step, discord);
+    pump(200);
+    saved += shoot(lib.hwnd(), out / name);
+    lib.hide_clip_editor();
+  }
+  SetWindowPos(lib.hwnd(), HWND_TOP, 0, 0, 900, 620, SWP_SHOWWINDOW);  // the smallest it gets
+  lib.show_clip_editor();
+  pump(300);
+  saved += shoot(lib.hwnd(), out / L"3n-clip-small-window.png");
+  lib.show_save_window(0, true);
+  saved += shoot(lib.hwnd(), out / L"3o-clip-save-small-window.png");
+  lib.hide_clip_editor();
+  saved += shoot(lib.hwnd(), out / L"3p-library-match-small-window.png");
+  SetWindowPos(lib.hwnd(), HWND_TOP, 40, 40, 1400, 900, SWP_SHOWWINDOW);
+  pump(300);
   // The crew's pages and the owner's Admin pages.
   {
     using P = ui::CrewView::Page;

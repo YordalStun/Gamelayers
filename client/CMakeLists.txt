@@ -38,6 +38,7 @@ add_executable(LobbyTapes WIN32
   src/muxer.cpp
   src/recording_file.cpp
   src/paths.cpp
+  src/pictures.cpp
   src/recorder.cpp
   src/screenshots.cpp
   src/selftest.cpp
@@ -52,6 +53,10 @@ add_executable(LobbyTapes WIN32
   src/ui/gfx.cpp
   src/ui/library.cpp
   src/ui/match_crew.cpp
+  src/ui/match_clip.cpp
+  src/ui/clip_save.cpp
+  src/ui/clip_tryout.cpp
+  src/ui/clip_frames.cpp
   src/ui/overlay.cpp
   src/ui/player.cpp
   src/ui/crew_view.cpp

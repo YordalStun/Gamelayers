@@ -219,13 +219,21 @@ void SoundPlayer::close() {
   ring_.clear();
   vol_.clear();
   now_.clear();
+  mono_.clear();
+  peak_.clear();
   playing_ = false;
   file_.clear();
 }
 
-void SoundPlayer::volumes(const std::vector<float>& v) {
+void SoundPlayer::volumes(const std::vector<float>& v, const std::vector<bool>& mono) {
   std::lock_guard lk(mu_);
   vol_ = v;
+  mono_ = mono;
+}
+
+std::vector<float> SoundPlayer::levels() const {
+  std::lock_guard lk(mu_);
+  return playing_ ? peak_ : std::vector<float>(peak_.size(), 0.f);
 }
 
 void SoundPlayer::follow(int64_t video_ms, bool playing) {
@@ -287,6 +295,8 @@ void SoundPlayer::render(float* out, size_t frames, double ahead_ms) {
   }
   const size_t n = ring_.empty() ? 0 : ring_.front().t.size();
   now_.resize(n, 0.f);
+  peak_.resize(n, 0.f);
+  for (auto& p : peak_) p *= std::pow(0.05f, (float)frames / kHz / 0.5f);  // gone in half a second
   size_t k = 0;
   for (size_t i = 0; i < frames; ++i) {
     master_ = off ? std::max(0.f, master_ - kFade) : std::min(1.f, master_ + kFade);
@@ -305,8 +315,11 @@ void SoundPlayer::render(float* out, size_t frames, double ahead_ms) {
         if (now_[t] <= 0) continue;
         const float* s = x.t[t].data() + p * 2;
         const float* e = y ? y->t[t].data() + q * 2 : s;
-        l += (s[0] + (e[0] - s[0]) * part) * now_[t];
-        r += (s[1] + (e[1] - s[1]) * part) * now_[t];
+        float tl = (s[0] + (e[0] - s[0]) * part) * now_[t], tr = (s[1] + (e[1] - s[1]) * part) * now_[t];
+        if (t < mono_.size() && mono_[t]) tl = tr = std::abs(tl) < 1e-6f ? tr : std::abs(tr) < 1e-6f ? tl : (tl + tr) / 2;
+        peak_[t] = std::max(peak_[t], std::max(std::abs(tl), std::abs(tr)) * master_);
+        l += tl;
+        r += tr;
       }
       out[i * 2] = l * master_;
       out[i * 2 + 1] = r * master_;

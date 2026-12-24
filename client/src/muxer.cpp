@@ -165,6 +165,10 @@ std::optional<MediaInfo> probe(const fs::path& path) {
         mi.width = cp->width;
         mi.height = cp->height;
         mi.video_codec = avcodec_get_name(cp->codec_id);
+        // The average is lower when nothing moved for a while; the other one is how close two pictures can be.
+        const double avg = f->streams[i]->avg_frame_rate.den ? av_q2d(f->streams[i]->avg_frame_rate) : 0;
+        const double beat = f->streams[i]->r_frame_rate.den ? av_q2d(f->streams[i]->r_frame_rate) : 0;
+        mi.fps = (int)std::lround(beat > avg && beat <= 240.5 ? beat : avg);
       }
     }
   }
@@ -260,6 +264,7 @@ struct MixInput {
   int64_t base = 0;          // clip-relative sample position of l[0]
   bool started = false;
   bool mono = false;
+  float gain = 1;
   ~MixInput() { avcodec_free_context(&dec); }
   int64_t end() const { return base + (int64_t)l.size(); }
 };
@@ -270,7 +275,8 @@ bool cut_with_audio(const fs::path& src, const fs::path& dst, int64_t start_ms, 
                     std::string* err) {
   auto fail = [&](std::string m) { if (err) *err = std::move(m); return false; };
   if (end_ms <= start_ms) return fail("the clip has no length");
-  if (plan.copy.empty() && plan.mix.empty()) return fail("no audio chosen");
+  if (plan.copy.empty() && plan.mix.empty() && !plan.silent) return fail("no audio chosen");
+  const bool mkv = dst.extension() == L".mkv";
   AVFormatContext* in = nullptr;
   int r = avformat_open_input(&in, u8(src).c_str(), nullptr, nullptr);
   if (r < 0) return fail("open: " + av_err(r));
@@ -285,7 +291,7 @@ bool cut_with_audio(const fs::path& src, const fs::path& dst, int64_t start_ms, 
 
   const fs::path tmp = fs::path(dst.wstring() + L".part");
   AVFormatContext* out = nullptr;
-  avformat_alloc_output_context2(&out, nullptr, "mp4", u8(tmp).c_str());
+  avformat_alloc_output_context2(&out, nullptr, mkv ? "matroska" : "mp4", u8(tmp).c_str());
   if (!out) { avformat_close_input(&in); return fail("mp4 context"); }
   std::vector<int> map(in->nb_streams, -1);
   auto copy_stream = [&](int i, bool def, const std::string& title) {
@@ -309,8 +315,8 @@ bool cut_with_audio(const fs::path& src, const fs::path& dst, int64_t start_ms, 
   bool ok = true;
   std::string why;
   if (!plan.mix.empty()) {
-    for (int t : plan.mix) {
-      const int si = audio[t];
+    for (size_t k = 0; k < plan.mix.size(); ++k) {
+      const int t = plan.mix[k], si = audio[t];
       if (mix[si]) continue;
       auto m = std::make_unique<MixInput>();
       const AVCodec* dc = avcodec_find_decoder(in->streams[si]->codecpar->codec_id);
@@ -320,6 +326,7 @@ bool cut_with_audio(const fs::path& src, const fs::path& dst, int64_t start_ms, 
       }
       m->tb = in->streams[si]->time_base;
       m->mono = std::find(plan.mono.begin(), plan.mono.end(), t) != plan.mono.end();
+      if (k < plan.gain.size()) m->gain = plan.gain[k];
       mix[si] = std::move(m);
     }
     const AVCodec* ec = avcodec_find_encoder(AV_CODEC_ID_AAC);
@@ -406,8 +413,8 @@ bool cut_with_audio(const fs::path& src, const fs::path& dst, int64_t start_ms, 
         for (int i = 0; i < n; ++i) {
           const int64_t at = emitted + i - m->base;
           if (at < 0 || at >= (int64_t)m->l.size()) continue;
-          L[i] += m->l[(size_t)at];
-          R[i] += m->r[(size_t)at];
+          L[i] += m->l[(size_t)at] * m->gain;
+          R[i] += m->r[(size_t)at] * m->gain;
         }
       }
       for (int i = 0; i < n; ++i) limit.run(L[i], R[i]);

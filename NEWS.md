@@ -6,6 +6,10 @@ Plain words, one line each, the biggest first.
 ## Next
 
 - Recordings are ready to watch the moment a game ends, however long it was. Click the "Saved" message to go straight to it.
+- A new clip screen: set the start and the end while it plays, mix each sound with its own slider, and watch the clip before you save it.
+- Save a clip the way you want it: one button makes it fit Discord's free 20 MB, or pick the quality, the format and the folder.
+- Full screen. Leave the mouse alone and only the video is left.
+- Drag the timeline: the video follows. And buttons for ten seconds back and forward.
 - Recordings made on an HDR screen are no longer far too bright.
 - Your recordings have names now: "45 Rush B meetings", "12 Baron heists". Ten for each of 343 games, another one every day.
 - The full mix no longer sounds torn or hollow. It is your game, Discord and your mic now; music and other sounds of the PC stay on their own track.

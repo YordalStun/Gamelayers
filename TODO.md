@@ -114,22 +114,24 @@ The user picks the archive codec and quality in settings:
 - Originals are kept **14 days** by default (user-configurable).
 - Highlights and sessions marked "keep" are never removed automatically.
 
-### 3.4 Discord export (to build, one open question)
-- The user selects any time range in a recording (any length) and exports it as a clip that fits Discord's upload limit for free accounts, **20 MB**.
-- The client picks the video bitrate from the clip length and the size budget, so the file lands under 20 MB. Target: about 95% of the limit, to leave room for the container.
-- Resolution and frame rate drop as the clip gets longer, to keep the file under the limit.
-- Output is an MP4 that plays in Discord's preview.
-- **Length limit reality:** 20 MB is about 2 minutes at good quality, and a 10-minute clip drops to a very low resolution. A 1-hour clip can only be a very low-quality preview.
-- **Heads-up before export (decided):** after the user picks a range and layers, the app shows a read-only summary:
-  - **Expected size** (for example "19 MB of 20 MB"), with the size of each chosen track.
-  - **Expected quality:** the resolution, frame rate and a plain-words rating (for example "Good", "Fair", "Low, preview only").
-  - A note if the clip is too long for a good result.
-- The user **cannot change** any setting from this screen. It is a heads-up only. Export uses the values shown.
-- Export runs only after the user clicks Export on the heads-up screen.
-- **Audio (decided):** the user picks which layers go into the export (for example mic and game). Each chosen track is copied untouched. Unselected layers are left out. Nothing is mixed or re-encoded.
-- The export is a **new file**. The original recording and its five tracks are never changed.
-- The size budget is shared between video and the chosen tracks. The client works out the video bitrate after the audio is counted.
-- **Acceptance:** any clip length exports to under 20 MB, the chosen tracks are bit-for-bit copies of the originals, and the original recording stays untouched.
+### 3.4 Making clips (user, 24 December 2026; draft approved)
+**Built: your own recording.**
+- [x] **Set in** and **Set out** take the moment the video is at (also the I and O keys). The ends can be dragged too, and Undo puts things back. Setting the start after the end keeps the length and moves the clip.
+- [x] Ten seconds back and forward. The playhead can be dragged along the timeline, also when just watching, and the picture follows.
+- [x] **Full screen** (F): after 2.4 seconds without a touch everything goes away and only the video is left, also when it's paused.
+- [x] **Sound mixer:** a slider for each sound, heard at once. No slider for the full mix: that's what you get with all of them up. Rest of system starts at zero, with a warning when Discord would play twice.
+- [x] **Preview clip** plays exactly what will be saved.
+- [x] **Save clip** window: name, **For Discord** (fits the free limit, 20 MB), Original / High / Medium / Small, MP4 / MP4 with AV1 / MKV with every sound on its own track, and the folder. The last choices are remembered.
+- [x] A super wide screen fills the 16:9 clip; which piece of it can be dragged, or the whole screen is shown.
+- How long still looks good in 20 MB: about 2 minutes. Longer clips get a smaller picture.
+- Checked by the self-test: it makes a clip in the real window, with clicks and keys, and listens to the result.
+
+**To build: clips with the crew.**
+- [ ] In multicam, click a view and the clip cuts to it. An outline shows which one is on.
+- [ ] Every part between two cuts has its own sound mix. A new part always starts with everything at 100%.
+- [ ] Friends' copies carry every sound separately, so the sliders work for them too.
+- [ ] Every view fills the 16:9 picture, also super wide ones and games that changed their size half-way.
+- [ ] "Get Ana and Big Bo in full quality first" in the Save clip window.
 
 ---
 

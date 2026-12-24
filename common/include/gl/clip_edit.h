@@ -2,7 +2,9 @@
 #include <array>
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <vector>
+#include "gl/session.h"
 
 // The rules of the clip editor, without any screen: where a clip starts and ends, whose view
 // is in it when, how loud each sound is in each part, and what a saved clip will look like.
@@ -19,6 +21,16 @@ struct ClipMix {
   bool discord_twice() const { return loud(ClipSound::Rest) > 0 && loud(ClipSound::Discord) > 0; }
   bool operator==(const ClipMix&) const = default;
 };
+
+// Which sound tracks of a recording there's a slider for, in the order they're shown. Never the full mix
+// when its parts are there; `All` when they aren't, or when the game's own track stayed silent.
+struct ClipTrack {
+  int track = 0;                                          // counting the sound tracks, like Session::tracks
+  ClipSound kind = ClipSound::All;
+  bool operator==(const ClipTrack&) const = default;
+};
+std::vector<ClipTrack> clip_tracks(const Session& s);
+const char* sound_name(ClipSound s);                      // "Game", "Discord", "Mic", "Rest of system", "Everything"
 
 // From `at_ms` on (in the match's time) the clip shows `who`, until the next part.
 struct ClipPart {
@@ -82,6 +94,13 @@ class ClipEdit {
 enum class ClipQuality { Original, High, Medium, Small };
 enum class ClipFormat { Mp4, Mp4Av1, Mkv };
 constexpr int64_t kDiscordFreeBytes = 20'000'000;      // free accounts, since August 2026; Discord counts in thousands to be safe
+
+const char* to_string(ClipQuality q);                  // "original", "high", ... for the settings file
+const char* to_string(ClipFormat f);                   // "mp4", "av1", "mkv"
+ClipQuality clip_quality_from(std::string_view s);
+ClipFormat clip_format_from(std::string_view s);
+// A name a file can have on Windows: "Triple kill: mid?" -> "Triple kill mid". Never empty.
+std::string file_name_for(const std::string& title);
 
 struct ClipSaving {                                    // what's chosen in the Save window
   ClipQuality quality = ClipQuality::High;

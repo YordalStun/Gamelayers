@@ -10,6 +10,8 @@
 #include "clip_sound.h"
 #include "ffmpeg.h"
 #include "muxer.h"
+#include "gl/session.h"
+#include "ui/library.h"
 
 namespace gl {
 namespace {
@@ -158,7 +160,7 @@ double tone(const fs::path& file, int track, double hz, int64_t from_ms, int64_t
 }
 }  // namespace
 
-void check_clips(const fs::path& where, const std::function<void(bool, const std::string&, bool)>& check) {
+void check_clips(const fs::path& where, bool windows, const std::function<void(bool, const std::string&, bool)>& check) {
   std::error_code ec;
   fs::remove_all(where, ec);
   fs::create_directories(where, ec);
@@ -286,6 +288,51 @@ void check_clips(const fs::path& where, const std::function<void(bool, const std
   for (int ms = 700; ms < 1400 && beep < 0; ms += 5) if (part(ms, ms + 10, 1800) > 0.1) beep = ms + 5;
   check(beep > 0 && std::abs(beep - 1000) <= 40, std::format("and it stays with the picture (a beep {} ms off)", beep < 0 ? -1 : beep - 1000), true);
   pl.close();
+
+  if (!windows) {
+    fs::remove_all(where, ec);
+    return;
+  }
+  // And the clip editor itself, on a recording made of the same pictures and tones.
+  const fs::path root = where / L"recordings", folder = root / L"2026-12-24_2000_test";
+  fs::create_directories(folder, ec);
+  Session s;
+  s.id = "2026-12-24_2000_test";
+  s.game_id = "test";
+  s.game_name = "Test game";
+  s.started_utc = "2026-12-24T19:00:00Z";
+  s.ended_utc = "2026-12-24T19:00:05Z";
+  s.state = SessionState::Complete;
+  s.files = {{"recording.mkv", 0, 5000, 320, kH}};
+  bool playable = false;
+  if (h264) {
+    RenderJob whole;
+    whole.pieces = {{mine, 0, 5000, 0.5f, false, {}, {{0, ClipSound::Game}, {1, ClipSound::Discord}, {2, ClipSound::Mic}, {3, ClipSound::Rest}}}};
+    whole.out = job.out;
+    whole.format = ClipFormat::Mkv;
+    whole.dst = where / L"whole.mkv";
+    playable = render_clip(whole, nullptr, nullptr, &err, &res) && remux_to_mp4(whole.dst, folder / L"recording.mp4", &err);
+    if (playable) {
+      s.files[0].name = "recording.mp4";
+      s.tracks = {{0, "Full mix", "mix"}, {1, "Game", "game"}, {2, "Discord", "discord"}, {3, "Mic", "mic"}, {4, "Rest of system", "system"}};
+    }
+  }
+  if (!playable) {
+    fs::copy_file(mine, folder / L"recording.mkv", fs::copy_options::overwrite_existing, ec);
+    s.tracks = {{0, "Game", "game"}, {1, "Discord", "discord"}, {2, "Mic", "mic"}, {3, "Rest of system", "system"}};
+  }
+  s.extra["track_levels"] = std::vector<double>(s.tracks.size(), -20.0);
+  if (!save_session(folder / L"session.json", s)) return check(false, "the clip editor's test recording", true);
+  {
+    ui::LibraryWindow lib;
+    lib.create(GetModuleHandleW(nullptr), root.wstring(), L"test");
+    lib.try_clipping(s.id, where / L"clips", h264, check);
+    const fs::path made_there = where / L"clips" / L"Nice one.mp4";
+    // One second in: the game and the mic, and no Discord, because its slider was all the way down.
+    const double game = tone(made_there, 0, 300, 500, 2000), disc = tone(made_there, 0, 600, 500, 2000), voice = tone(made_there, 0, 1200, 500, 2000);
+    check(std::abs(game - 0.2) < 0.03 && disc < 0.01 && std::abs(voice - 0.2) < 0.03, std::format("and the saved clip sounds like the mixer said (game {:.3f}, Discord {:.3f}, mic {:.3f})", game, disc, voice), true);
+    DestroyWindow(lib.hwnd());
+  }
   fs::remove_all(where, ec);
 }
 }  // namespace gl

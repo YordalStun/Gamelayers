@@ -29,6 +29,12 @@ LRESULT CALLBACK video_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     return 0;
   }
   if (m == WM_ERASEBKGND) return 1;
+  if (m == WM_SETCURSOR) {
+    if (auto* p = reinterpret_cast<VideoPlayer*>(GetWindowLongPtrW(h, GWLP_USERDATA)); p && p->no_cursor && p->no_cursor()) {
+      SetCursor(nullptr);
+      return TRUE;
+    }
+  }
   if (m == WM_LBUTTONUP) {  // click the picture: play / pause
     if (auto* p = reinterpret_cast<VideoPlayer*>(GetWindowLongPtrW(h, GWLP_USERDATA))) {
       if (p->on_click) { const auto f = p->on_click; f(); }  // it may give this window another player
@@ -351,17 +357,29 @@ void VideoPlayer::swap(VideoPlayer& o) {
   std::swap(video_, o.video_);
   std::swap(file_, o.file_);
   std::swap(pending_seek_, o.pending_seek_);
+  std::swap(sent_to_, o.sent_to_);
+  std::swap(sent_at_, o.sent_at_);
   std::swap(want_play_, o.want_play_);
+  std::swap(want_show_, o.want_show_);
   std::swap(was_playing_, o.was_playing_);
   std::swap(audio_, o.audio_);
   std::swap(rate_, o.rate_);
+  std::swap(piece_, o.piece_);
   for (auto* p : {this, &o}) {
     if (p->video_) SetWindowLongPtrW(p->video_, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(p));
     p->mute(p->muted_);
   }
 }
 
+void VideoPlayer::piece(D2D1_RECT_F r) {
+  auto same = [](float a, float b) { return std::fabs(a - b) < 0.0005f; };
+  if (same(r.left, piece_.left) && same(r.top, piece_.top) && same(r.right, piece_.right) && same(r.bottom, piece_.bottom)) return;
+  const MFVideoNormalizedRect n{r.left, r.top, r.right, r.bottom};
+  if (player_ && SUCCEEDED(player_->SetVideoSourceRect(&n))) piece_ = r;  // it can't before the first picture: then next time
+}
+
 void VideoPlayer::close() {
+  piece_ = {0, 0, 1, 1};
   if (player_) {
     player_->Shutdown();
     player_->Release();
@@ -371,7 +389,9 @@ void VideoPlayer::close() {
   video_ = nullptr;
   file_.clear();
   pending_seek_ = -1;
+  sent_to_ = -1;
   want_play_ = false;
+  want_show_ = false;
 }
 
 void VideoPlayer::place(RECT r) {
@@ -409,9 +429,31 @@ void VideoPlayer::seek(int64_t ms) {
   v.hVal.QuadPart = std::max<int64_t>(0, ms) * 10'000;
   if (FAILED(player_->SetPosition(MFP_POSITIONTYPE_100NS, &v))) pending_seek_ = ms;  // not ready yet
   else pending_seek_ = -1;
+  sent_to_ = std::max<int64_t>(0, ms);
+  sent_at_ = GetTickCount64();
+}
+
+void VideoPlayer::show(int64_t ms) {
+  seek(ms);
+  // Paused, Windows only draws the new picture when it's asked for one.
+  want_show_ = pending_seek_ >= 0;
+  if (player_ && !want_show_ && !want_play_) player_->FrameStep();
+}
+
+bool VideoPlayer::seeking() const {
+  if (!player_) return false;
+  if (pending_seek_ >= 0) return true;
+  if (sent_to_ < 0) return false;
+  return std::llabs(true_position_ms() - sent_to_) > 400 && GetTickCount64() - sent_at_ < 1500;
 }
 
 int64_t VideoPlayer::position_ms() const {
+  if (!player_) return 0;
+  // Until it's there, the player still says where it was before.
+  return seeking() ? sent_to_ : true_position_ms();
+}
+
+int64_t VideoPlayer::true_position_ms() const {
   if (!player_) return 0;
   if (pending_seek_ >= 0) return pending_seek_;
   PROPVARIANT v;
@@ -434,7 +476,7 @@ int64_t VideoPlayer::duration_ms() const {
 
 void VideoPlayer::tick() {
   if (!player_) return;
-  if (pending_seek_ >= 0) seek(pending_seek_);
+  if (pending_seek_ >= 0) want_show_ && !want_play_ ? show(pending_seek_) : seek(pending_seek_);
   if (want_play_) {
     MFP_MEDIAPLAYER_STATE st = MFP_MEDIAPLAYER_STATE_EMPTY;
     player_->GetState(&st);

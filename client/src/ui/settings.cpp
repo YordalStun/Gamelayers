@@ -103,13 +103,13 @@ std::string hotkey_text(UINT vk) {
   return std::string(c ? "Ctrl+" : "") + (a ? "Alt+" : "") + (s ? "Shift+" : "") + (win ? "Win+" : "") + key;
 }
 
-std::wstring pick_folder(HWND owner, const std::wstring& start) {
+std::wstring pick_folder(HWND owner, const std::wstring& start, const wchar_t* title = L"Where should Lobby Tapes save recordings?") {
   ComPtr<IFileOpenDialog> d;
   if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&d)))) return {};
   DWORD o = 0;
   d->GetOptions(&o);
   d->SetOptions(o | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM);
-  d->SetTitle(L"Where should Lobby Tapes save recordings?");
+  d->SetTitle(title);
   ComPtr<IShellItem> si;
   if (!start.empty() && SUCCEEDED(SHCreateItemFromParsingName(start.c_str(), nullptr, IID_PPV_ARGS(&si))))
     d->SetFolder(si.Get());
@@ -126,6 +126,7 @@ std::wstring pick_folder(HWND owner, const std::wstring& start) {
 }  // namespace
 
 std::wstring choose_folder(HWND owner, const std::wstring& start) { return pick_folder(owner, start); }
+std::wstring choose_clip_folder(HWND owner, const std::wstring& start) { return pick_folder(owner, start, L"Where should this clip go?"); }
 
 // ---------------------------------------------------------------- start with Windows
 

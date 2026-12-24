@@ -1,5 +1,6 @@
 #include "gl/clip_edit.h"
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 
 namespace gl {
@@ -130,7 +131,76 @@ std::vector<ClipEdit::Piece> ClipEdit::pieces() const {
   return out;
 }
 
+// ---------------------------------------------------------------- its sound
+
+const char* sound_name(ClipSound s) {
+  switch (s) {
+    case ClipSound::Game: return "Game";
+    case ClipSound::Discord: return "Discord";
+    case ClipSound::Mic: return "Mic";
+    case ClipSound::Rest: return "Rest of system";
+    default: return "Everything";
+  }
+}
+
+std::vector<ClipTrack> clip_tracks(const Session& s) {
+  auto at = [&](const char* source) {
+    for (size_t i = 0; i < s.tracks.size(); ++i) if (s.tracks[i].source == source) return (int)i;
+    return -1;
+  };
+  auto level = [&](int i) {
+    const auto it = s.extra.find("track_levels");
+    if (it == s.extra.end() || !it->is_array() || i < 0 || i >= (int)it->size() || !(*it)[(size_t)i].is_number()) return 1.0;  // not measured
+    return (*it)[(size_t)i].get<double>();
+  };
+  constexpr double kSilent = -60;
+  const int mix = at("mix"), mic = at("mic"), discord = at("discord"), game = at("game"), rest = at("system"), speakers = at("speakers");
+  const int whole = speakers >= 0 ? speakers : mix;
+  std::vector<ClipTrack> out;
+  auto add = [&](int track, ClipSound kind) { if (track >= 0) out.push_back({track, kind}); };
+  // Some games won't let their sound be recorded on its own: it's silence there, but it was in the speakers.
+  const bool no_game = game < 0 || (level(game) < kSilent && whole >= 0 && level(whole) >= kSilent);
+  if (!no_game) {
+    add(game, ClipSound::Game);
+    add(discord, ClipSound::Discord);
+    add(mic, ClipSound::Mic);
+    add(rest, ClipSound::Rest);
+  } else {
+    add(std::max(0, whole), ClipSound::All);
+    if (speakers >= 0 || !s.extra.value("mix_has_mic", false)) add(mic, ClipSound::Mic);
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------- saving
+
+const char* to_string(ClipQuality q) { return q == ClipQuality::Original ? "original" : q == ClipQuality::Medium ? "medium" : q == ClipQuality::Small ? "small" : "high"; }
+const char* to_string(ClipFormat f) { return f == ClipFormat::Mp4Av1 ? "av1" : f == ClipFormat::Mkv ? "mkv" : "mp4"; }
+ClipQuality clip_quality_from(std::string_view s) {
+  return s == "original" ? ClipQuality::Original : s == "medium" ? ClipQuality::Medium : s == "small" ? ClipQuality::Small : ClipQuality::High;
+}
+ClipFormat clip_format_from(std::string_view s) { return s == "av1" ? ClipFormat::Mp4Av1 : s == "mkv" ? ClipFormat::Mkv : ClipFormat::Mp4; }
+
+std::string file_name_for(const std::string& title) {
+  std::string out;
+  for (unsigned char c : title) {
+    if (c < 32 || c == 127 || std::string_view("<>:\"/\\|?*").find((char)c) != std::string_view::npos) c = ' ';
+    if (c == ' ' && (out.empty() || out.back() == ' ')) continue;
+    out.push_back((char)c);
+  }
+  if (out.size() > 120) {
+    size_t end = 120;
+    while (end > 0 && ((unsigned char)out[end] & 0xC0) == 0x80) --end;  // not through the middle of a letter
+    out.resize(end);
+  }
+  while (!out.empty() && (out.back() == ' ' || out.back() == '.')) out.pop_back();
+  // Names Windows keeps for itself, whatever comes after the dot.
+  std::string first = out.substr(0, out.find('.'));
+  for (auto& c : first) c = (char)std::toupper((unsigned char)c);
+  const bool port = first.size() == 4 && (first.starts_with("COM") || first.starts_with("LPT")) && first[3] >= '1' && first[3] <= '9';
+  if (port || first == "CON" || first == "PRN" || first == "AUX" || first == "NUL") out = "Clip " + out;
+  return out.empty() ? "Clip" : out;
+}
 
 namespace {
 int even(double v) { return std::max(2, (int)std::lround(v / 2) * 2); }

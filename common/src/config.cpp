@@ -31,6 +31,7 @@ json config_to_json(const Config& c) {
                   {"enabled", c.archive_enabled}};
   j["general"] = {{"start_with_windows", c.start_with_windows}, {"server_url", c.server_url}, {"welcome_done", c.welcome_done}, {"share_games", c.share_games},
                   {"auto_update", c.auto_update}, {"theme", c.theme}, {"animations", c.animations}};
+  j["clips"] = {{"dir", c.clips_dir}, {"quality", c.clip_quality}, {"format", c.clip_format}};
   j["schema"] = 1;
   return j;
 }
@@ -44,7 +45,7 @@ static void get(const json& o, const char* k, T& out) {
 Config config_from_json(const json& j) {
   Config c = Config::defaults();
   if (!j.is_object()) return c;
-  static const char* known[] = {"recording", "audio", "storage", "markers", "archive", "general", "schema"};
+  static const char* known[] = {"recording", "audio", "storage", "markers", "archive", "general", "clips", "schema"};
   c.unknown = json::object();
   for (auto it = j.begin(); it != j.end(); ++it) {
     bool k = false;
@@ -90,6 +91,8 @@ Config config_from_json(const json& j) {
   get(g, "share_games", c.share_games);
   get(g, "auto_update", c.auto_update);
   get(g, "theme", c.theme); get(g, "animations", c.animations);
+  json cl = j.value("clips", json::object());
+  get(cl, "dir", c.clips_dir); get(cl, "quality", c.clip_quality); get(cl, "format", c.clip_format);
 
   // Clamp values a hand-edited file could break.
   if (c.fps < 10 || c.fps > 240) c.fps = 60;

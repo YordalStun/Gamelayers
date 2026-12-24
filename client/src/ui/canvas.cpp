@@ -19,6 +19,7 @@ bool Canvas::begin(HWND hwnd) {
     rt_ = win_;
     rt_->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
     pics_.clear();
+    mem_.clear();
     brush_.Reset();
   }
   const UINT dpi = GetDpiForWindow(hwnd);
@@ -59,6 +60,7 @@ void Canvas::forget() {
   rt_.Reset();
   brush_.Reset();
   pics_.clear();
+  mem_.clear();
 }
 
 void Canvas::resize(UINT w, UINT h) {
@@ -192,7 +194,17 @@ ID2D1Bitmap* Canvas::load(const std::filesystem::path& file) {
 }
 
 bool Canvas::picture(const std::filesystem::path& file, D2D1_RECT_F r, float radius, float opacity) {
-  ID2D1Bitmap* b = load(file);
+  return cover(load(file), r, radius, opacity);
+}
+
+bool Canvas::pixels(unsigned long long id, int w, int h, const unsigned char* bgra, D2D1_RECT_F r, float radius, float opacity) {
+  if (mem_.size() > 300 && !mem_.contains(id)) mem_.clear();  // the ones on screen come back at once
+  auto& b = mem_[id];
+  if (!b) rt_->CreateBitmap({(UINT32)w, (UINT32)h}, bgra, (UINT32)w * 4, D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE)), &b);
+  return cover(b.Get(), r, radius, opacity);
+}
+
+bool Canvas::cover(ID2D1Bitmap* b, D2D1_RECT_F r, float radius, float opacity) {
   if (!b) return false;
   auto sz = b->GetSize();
   const float rw = r.right - r.left, rh = r.bottom - r.top;

@@ -75,5 +75,6 @@ bool starts_with_windows();
 void adopt_old_start_entry();  // "Game Layers" in the Run key (up to build 104) becomes this app
 // The Windows folder picker; empty if cancelled.
 std::wstring choose_folder(HWND owner, const std::wstring& start);
+std::wstring choose_clip_folder(HWND owner, const std::wstring& start);
 
 }  // namespace gl::ui

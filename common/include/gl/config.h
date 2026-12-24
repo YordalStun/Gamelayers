@@ -38,6 +38,11 @@ struct Config {
   int storage_cap_gb = 100;
   int retention_days = 14;
 
+  // Saved clips: what was chosen the last time
+  std::string clips_dir;             // empty = a Clips folder inside the recordings folder
+  std::string clip_quality = "high"; // original | high | medium | small
+  std::string clip_format = "mp4";   // mp4 | av1 | mkv
+
   // Markers and highlights
   std::string hotkey_marker = "Ctrl+Alt+M";
   std::string hotkey_toggle = "Ctrl+Alt+R";

@@ -58,8 +58,10 @@ uint64_t folder_bytes(const fs::path& p) {
   return n;
 }
 
+}  // namespace
+
 // Folder ids start with the local start time: 2026-12-20_2114
-std::wstring when(const Session& s, bool with_time = true) {
+std::wstring when(const Session& s, bool with_time) {
   if (s.id.size() < 15) return w(s.started_utc);
   int y = std::atoi(s.id.substr(0, 4).c_str()), m = std::atoi(s.id.substr(5, 2).c_str()),
       d = std::atoi(s.id.substr(8, 2).c_str());
@@ -82,6 +84,8 @@ std::wstring when(const Session& s, bool with_time = true) {
   return with_time ? day + L", " + hm : day;
 }
 
+namespace {
+
 std::wstring hours(int64_t ms) {
   const int64_t min = ms / 60000;
   if (min < 60) return std::format(L"{}m", min);
@@ -99,6 +103,8 @@ std::wstring recordings_line(const std::string& id, const std::wstring& name, in
 
 std::wstring gb(uint64_t b) { return w(format_bytes(b)); }
 
+}  // namespace
+
 // Marker colours on the timeline and in the list.
 UINT32 marker_color(const Marker& m) {
   if (m.source == MarkerSource::Manual) return kPink;
@@ -112,15 +118,15 @@ UINT32 marker_color(const Marker& m) {
   return kGold;  // objectives
 }
 
+// Worth showing on a card.
+bool shows_kda(const json& st) { return !headline(st).empty() && st.contains("kills"); }
+
+namespace {
 
 std::wstring result_text(const json& st) {
   auto r = js(st, "result");
   return r == "Win" ? L"WIN" : r == "Lose" ? L"LOSS" : r == "Tie" ? L"DRAW" : L"";
 }
-
-// Worth showing on a card.
-bool shows_kda(const json& st) { return !headline(st).empty() && st.contains("kills"); }
-
 
 fs::path video_of(const std::wstring& folder, const Session& s) {
   for (const auto& f : s.files) {
@@ -151,6 +157,7 @@ void LibraryWindow::create(HINSTANCE inst, const std::wstring& root, const std::
   hwnd_ = CreateWindowExW(0, L"LobbyTapesLibrary", (L"Lobby Tapes \u2014 " + build).c_str(),
                           WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT, 1280, 800, nullptr,
                           nullptr, inst, this);
+  frames_.tell(hwnd_, WM_FRAME_READY);
 }
 
 void LibraryWindow::show() {
@@ -240,23 +247,30 @@ LRESULT LibraryWindow::handle(UINT m, WPARAM wp, LPARAM lp) {
         if (!hub_ || !hub_->transfers().active()) KillTimer(hwnd_, TIMER_CREW_ANIM);
         InvalidateRect(hwnd_, nullptr, FALSE);
       }
+      if (wp == TIMER_BAR) bar_tick();
+      if (wp == TIMER_CREW_ANIM + 100) InvalidateRect(hwnd_, nullptr, FALSE);  // the blinking line in the clip's name
       if (wp == TIMER_PLAYHEAD) {
-        // In clip mode, preview loops inside the clip.
-        if (clip_mode_ && player_.is_open() && player_.playing() && pos_ms() >= clip_out_) player_.pause();
         player_.tick();
         follow();
+        clip_tick();
         ask_who_played(false);
         InvalidateRect(hwnd_, nullptr, FALSE);
       }
       return 0;
-    case WM_LBUTTONDOWN: {
-      const auto* h = cv_.hit_at(dip(GET_X_LPARAM(lp)), dip(GET_Y_LPARAM(lp)));
-      if (h && (h->id == H_CLIP_IN || h->id == H_CLIP_OUT)) {
-        drag_ = h->id == H_CLIP_IN ? 1 : 2;
-        SetCapture(hwnd_);
-      }
+    case WM_LBUTTONDOWN: press(hwnd_, cv_, dip(GET_X_LPARAM(lp)), dip(GET_Y_LPARAM(lp))); return 0;
+    case WM_FRAME_READY: InvalidateRect(hwnd_, nullptr, FALSE); return 0;
+    case WM_CLIP_SAVED: {
+      std::unique_ptr<ClipDone> d(reinterpret_cast<ClipDone*>(lp));
+      saved_clip(*d);
       return 0;
     }
+    case WM_CHAR:
+      if (save_.open && save_.typing && save_.step == 0) {
+        bool changed = false;
+        save_.name.character((wchar_t)wp, &changed);
+        InvalidateRect(hwnd_, nullptr, FALSE);
+      }
+      return 0;
     case WM_LEVELS_DONE: refresh(); return 0;
     case WM_CLIP_DONE: {
       std::unique_ptr<std::wstring> msg(reinterpret_cast<std::wstring*>(lp));
@@ -265,31 +279,7 @@ LRESULT LibraryWindow::handle(UINT m, WPARAM wp, LPARAM lp) {
       refresh();
       return 0;
     }
-    case WM_MOUSEMOVE: {
-      mouse_x_ = dip(GET_X_LPARAM(lp));
-      mouse_y_ = dip(GET_Y_LPARAM(lp));
-      if (drag_) {
-        const int64_t t = time_at(mouse_x_);
-        if (drag_ == 1) clip_in_ = std::clamp<int64_t>(t, 0, clip_out_ - 1000);
-        else clip_out_ = std::clamp<int64_t>(t, clip_in_ + 1000, timeline_ms_);
-        InvalidateRect(hwnd_, nullptr, FALSE);
-        return 0;
-      }
-      if (!tracking_) {
-        TRACKMOUSEEVENT t{sizeof t, TME_LEAVE, hwnd_, 0};
-        TrackMouseEvent(&t);
-        tracking_ = true;
-      }
-      const auto* h = cv_.hit_at(mouse_x_, mouse_y_);
-      int id = h ? h->id : 0, arg = h ? h->arg : 0;
-      SetCursor(LoadCursorW(nullptr, id ? IDC_HAND : IDC_ARROW));
-      if (id != hover_id_ || arg != hover_arg_ || id == H_TIMELINE) {
-        hover_id_ = id;
-        hover_arg_ = arg;
-        InvalidateRect(hwnd_, nullptr, FALSE);
-      }
-      return 0;
-    }
+    case WM_MOUSEMOVE: moved(hwnd_, cv_, dip(GET_X_LPARAM(lp)), dip(GET_Y_LPARAM(lp))); return 0;
     case WM_MOUSELEAVE:
       tracking_ = false;
       mouse_x_ = mouse_y_ = -1;
@@ -298,32 +288,31 @@ LRESULT LibraryWindow::handle(UINT m, WPARAM wp, LPARAM lp) {
       return 0;
     case WM_SETCURSOR:
       if (LOWORD(lp) == HTCLIENT) {
-        SetCursor(LoadCursorW(nullptr, hover_id_ ? IDC_HAND : IDC_ARROW));
+        SetCursor(full_ && bar_a_ <= 0 && !save_.open ? nullptr : cursor_for(hover_id_));
         return TRUE;
       }
       break;
-    case WM_LBUTTONUP:
-      if (drag_) {
-        drag_ = 0;
-        ReleaseCapture();
-        if (player_.is_open()) play_from(clip_in_);
-        return 0;
-      }
-      click(dip(GET_X_LPARAM(lp)), dip(GET_Y_LPARAM(lp)));
-      return 0;
+    case WM_LBUTTONUP: release(cv_, dip(GET_X_LPARAM(lp)), dip(GET_Y_LPARAM(lp))); return 0;
+    case WM_LBUTTONDBLCLK: return 0;
     case WM_XBUTTONUP:
-      if (page_ != Page::Home) go(page_ == Page::Match ? Page::Game : Page::Home);
+      if (save_.open) close_save();
+      else if (full_) go_full(false);
+      else if (clip_.on) stop_clip_mode();
+      else if (page_ != Page::Home) go(page_ == Page::Match ? Page::Game : Page::Home);
       return TRUE;
     case WM_MOUSEWHEEL: scroll(-GET_WHEEL_DELTA_WPARAM(wp) / 120.f * 90.f); return 0;
     case WM_KEYDOWN:
+      if (full_) wake();
+      if (save_key(wp) || clip_key(wp)) {
+        InvalidateRect(hwnd_, nullptr, FALSE);
+        return 0;
+      }
       if (page_ == Page::Settings && wp == VK_ESCAPE) close_settings_page();
       else if ((wp == VK_ESCAPE || wp == VK_BACK) && page_ != Page::Home) go(page_ == Page::Match ? Page::Game : Page::Home);
       else if (wp == VK_SPACE && page_ == Page::Match) {
         if (!player_.is_open()) play_from(0);
         else player_.toggle();
-      } else if ((wp == VK_LEFT || wp == VK_RIGHT) && player_.is_open())
-        play_from(std::max<int64_t>(0, pos_ms() + (wp == VK_LEFT ? -5000 : 5000)));
-      else if (wp == VK_F5) refresh();
+      } else if (wp == VK_F5) refresh();
       InvalidateRect(hwnd_, nullptr, FALSE);
       return 0;
   }
@@ -417,7 +406,13 @@ void LibraryWindow::place_child() {
 }
 
 void LibraryWindow::go(Page p) {
+  close_save();
+  stop_clip_mode();
+  go_full(false);
+  drag_ = D_NONE;
+  scrub_ = scrub_sent_ = -1;
   if (p != Page::Match) {
+    frames_.let_go();
     player_.close();
     KillTimer(hwnd_, TIMER_PLAYHEAD);
   }
@@ -426,7 +421,6 @@ void LibraryWindow::go(Page p) {
   angle_id_.clear();
   audio_ = 0;
   page_ = p;
-  clip_mode_ = false;
   tab_ = 0;
   scroll_ = 0;
   marker_scroll_ = 0;
@@ -462,9 +456,12 @@ void LibraryWindow::set_status(const LibraryStatus& s) {
 
 // ---------------------------------------------------------------- actions
 
-void LibraryWindow::click(float x, float y) {
-  const auto* h = cv_.hit_at(x, y);
-  if (!h) return;
+void LibraryWindow::click(Canvas& c, float x, float y) {
+  const auto* found = c.hit_at(x, y);
+  if (!found) return;
+  const Canvas::Hit at = *found;  // drawing makes a new list
+  const auto* h = &at;
+  if (save_click(h->id, h->arg) || clip_click(h->id, h->arg)) return InvalidateRect(hwnd_, nullptr, FALSE), void();
   switch (h->id) {
     case H_BACK: go(page_ == Page::Match ? Page::Game : Page::Home); break;
     case H_GAME:
@@ -509,25 +506,6 @@ void LibraryWindow::click(float x, float y) {
       break;
     case H_CLIP_SHARE: share_clip(h->arg); break;
     case H_AUDIO: choose_audio(audio_btn_); break;
-    case H_EXP_MODE: ensure_export_defaults(); export_mixed_ = h->arg == 0; break;
-    case H_EXP_TRACK:
-      ensure_export_defaults();
-      if (h->arg >= 0 && h->arg < (int)export_sel_.size()) {
-        export_sel_[h->arg] = !export_sel_[h->arg];
-        if (export_sel_[h->arg]) if (const Entry* e = match()) {
-          // Never the same sound twice: picking a track unticks what overlaps it.
-          std::wstring dropped;
-          for (int j = 0; j < (int)export_sel_.size(); ++j)
-            if (j != h->arg && export_sel_[j] && tracks_overlap(e->s, j, h->arg)) {
-              export_sel_[j] = false;
-              dropped += (dropped.empty() ? L"" : L", ") + w(e->s.tracks[j].name);
-            }
-          if (!dropped.empty())
-            toast(dropped + L" unticked: it shares sound with " + w(e->s.tracks[h->arg].name) + L", and mixing both would echo");
-        }
-        if (std::none_of(export_sel_.begin(), export_sel_.end(), [](bool b) { return b; })) export_sel_[h->arg] = true;
-      }
-      break;
     case H_UPDATE: if (on_update) on_update(); break;
     case H_ROOT: ShellExecuteW(hwnd_, L"open", root_.c_str(), nullptr, nullptr, SW_SHOWNORMAL); break;
     case H_REFRESH: refresh(); break;
@@ -541,8 +519,8 @@ void LibraryWindow::click(float x, float y) {
         watch_mate(k.mate, std::max<int64_t>(0, k.t - 5000));
         break;
       }
-      const float f = std::clamp((x - timeline_.left) / std::max(1.f, timeline_.right - timeline_.left), 0.f, 1.f);
-      play_from((int64_t)(f * timeline_ms_));
+      if (clip_.on || full_) go_to(time_at(x));
+      else play_from(time_at(x));
       break;
     }
     case H_FRAME:
@@ -569,12 +547,6 @@ void LibraryWindow::click(float x, float y) {
         }
       }
       break;
-    case H_CLIP_CANCEL: clip_mode_ = false; break;
-    case H_CLIP_PREVIEW: play_from(clip_in_); break;
-    case H_CLIP_SAVE:
-      export_clip(clip_in_, clip_out_, "", -1);
-      clip_mode_ = false;
-      break;
     case H_TAB: tab_ = h->arg; marker_scroll_ = 0; break;
     case H_HL_SAVE:
       if (auto* e = match(); e && h->arg >= 0 && h->arg < (int)e->s.highlights.size()) {
@@ -600,6 +572,7 @@ void LibraryWindow::click(float x, float y) {
 }
 
 int64_t LibraryWindow::pos_ms() const {
+  if (scrub_ >= 0) return scrub_;  // being dragged there
   const Entry* e = match();
   if (!e || !player_.is_open()) return 0;
   int64_t pos = player_.position_ms();
@@ -610,35 +583,41 @@ int64_t LibraryWindow::pos_ms() const {
   return pos;
 }
 
-void LibraryWindow::play_from(int64_t ms) {
+bool LibraryWindow::open_at(int64_t* t, bool quietly) {
   const Entry* e = match();
-  if (!e) return;
-  ms = std::max<int64_t>(0, ms);
+  if (!e || demo_here_) return false;
+  const int64_t ms = std::max<int64_t>(0, *t);
   Source src = source_of(angle_id_, ms);
   if (src.file.empty() && !angle_id_.empty()) {
     angle_id_.clear();  // not here (yet): back to your own view
     src = source_of("", ms);
   }
-  if (src.file.empty()) return;
-  const fs::path file = src.file;
-  const int64_t start = src.start_ms;
+  if (src.file.empty()) return false;
   const int want_audio = angle_id_.empty() ? audio_ : 0;  // a friend's copy has one track
-  if (!player_.is_open() || player_.file() != file || player_.audio_track() != want_audio) {
-    if (!player_.open(hwnd_, file, want_audio)) {
-      MessageBoxW(hwnd_, L"Windows couldn't open this video. Try \"Open in your player\".", L"Lobby Tapes",
-                  MB_ICONWARNING);
-      return;
+  if (!player_.is_open() || player_.file() != src.file || player_.audio_track() != want_audio) {
+    if (!player_.open(hwnd_, src.file, want_audio)) {
+      if (!quietly && !trying_)
+        MessageBoxW(hwnd_, L"Windows couldn't open this video. Try \"Open in your player\".", L"Lobby Tapes", MB_ICONWARNING);
+      return false;
     }
-    SetTimer(hwnd_, TIMER_PLAYHEAD, multicam_ ? 100 : 200, nullptr);
+    player_.no_cursor = [this] { return full_ && bar_a_ <= 0; };
+    set_pace();
   }
   place_player();
-  player_.seek(std::max<int64_t>(0, ms - start));
+  *t = std::max<int64_t>(0, ms - src.start_ms);
+  return true;
+}
+
+void LibraryWindow::play_from(int64_t ms) {
+  if (!open_at(&ms)) return;
+  player_.seek(ms);
   player_.play();
   for (auto& c : cams_) c.jump = true;
 }
 
 void LibraryWindow::place_player() {
   if (!player_.is_open()) return;
+  if (save_.open) return player_.place({});  // it's a window of its own, and would lie over the save window
   const float s = GetDpiForWindow(hwnd_) / 96.f;
   RECT r{(LONG)std::lround(video_.left * s), (LONG)std::lround(video_.top * s), (LONG)std::lround(video_.right * s),
          (LONG)std::lround(video_.bottom * s)};
@@ -652,6 +631,8 @@ void LibraryWindow::delete_match() {
                          w(e->s.game_name), when(e->s), gb(e->bytes));
   if (MessageBoxW(hwnd_, msg.c_str(), L"Lobby Tapes", MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) != IDYES) return;
   stop_multicam();  // your own video may be one of the small ones
+  stop_clip_mode();
+  frames_.let_go();
   player_.close();
   std::wstring from = e->folder;
   from.push_back(L'\0');  // double-null terminated
@@ -681,9 +662,9 @@ void LibraryWindow::toast(const std::wstring& t) {
   InvalidateRect(hwnd_, nullptr, FALSE);
 }
 
-void LibraryWindow::ensure_export_defaults() {
+void LibraryWindow::measure_tracks() {
   const Entry* e = match();
-  if (!e || export_for_ == e->s.id) return;
+  if (!e || measured_ == e->s.id) return;
   // Older recordings: measure the tracks once, in the background, so silent ones are marked.
   if (!e->s.extra.contains("track_levels") && e->s.state != SessionState::Recording && !e->s.files.empty()) {
     const fs::path folder = e->folder, file = folder / widen(e->s.files.front().name);
@@ -715,13 +696,7 @@ void LibraryWindow::ensure_export_defaults() {
       });
     });
   }
-  export_for_ = e->s.id;
-  export_sel_.assign(std::max<size_t>(1, e->s.tracks.size()), false);
-  export_sel_[0] = true;  // the full mix...
-  // ...plus your mic, on recordings made before the full mix included it.
-  if (!e->s.extra.value("mix_has_mic", false))
-    for (size_t i = 0; i < e->s.tracks.size(); ++i)
-      if (e->s.tracks[i].source == "mic") export_sel_[i] = true;
+  measured_ = e->s.id;
 }
 
 void LibraryWindow::choose_audio(D2D1_RECT_F at) {
@@ -750,19 +725,7 @@ void LibraryWindow::choose_audio(D2D1_RECT_F at) {
   toast(L"Listening to: " + w(e->s.tracks[audio_].name));
 }
 
-void LibraryWindow::start_clip_mode() {
-  ensure_export_defaults();
-  const Entry* e = match();
-  if (!e || e->s.state == SessionState::Recording) return;
-  const int64_t dur = e->s.duration_ms();
-  int64_t mid = dur / 2;
-  if (player_.is_open()) mid = pos_ms();
-  else if (!e->s.highlights.empty()) mid = (e->s.highlights[0].start_ms + e->s.highlights[0].end_ms) / 2;
-  clip_in_ = std::clamp<int64_t>(mid - 15'000, 0, std::max<int64_t>(0, dur - 1000));
-  clip_out_ = std::clamp<int64_t>(mid + 15'000, clip_in_ + 1000, dur);
-  clip_mode_ = true;
-}
-
+// One press on a highlight: that moment, cut out of the recording as it is, with the normal sound.
 // Cut on a worker thread; the session file is updated there and the page
 // refreshed when it's done.
 void LibraryWindow::export_clip(int64_t start_ms, int64_t end_ms, const std::string& label, int highlight) {
@@ -774,39 +737,22 @@ void LibraryWindow::export_clip(int64_t start_ms, int64_t end_ms, const std::str
   if (!part) return;
   const fs::path folder = e->folder, src = folder / widen(part->name);
   const int64_t off = part->start_ms;
-  std::string base = label.empty() ? "clip" : label;
-  for (auto& c : base) if (!std::isalnum((unsigned char)c)) c = '-';
-  std::string at = format_duration(start_ms);
-  std::replace(at.begin(), at.end(), ':', '-');  // no colons in Windows file names
-  const std::string name = std::format("clips/{}_{}.mp4", base, at);
-  // Audio: one mixed track of the chosen tracks, or every track kept separate.
-  ensure_export_defaults();
+  const fs::path dir = clips_folder();
+  const std::string title = label.empty() ? "Clip" : label;
+  const std::wstring stem = widen(file_name_for(title + ", " + format_duration(start_ms)));
+  std::error_code there;
+  fs::path dst = dir / (stem + L".mp4");
+  for (int i = 2; fs::exists(dst, there); ++i) dst = dir / std::format(L"{} ({}).mp4", stem, i);
   AudioPlan plan;
   std::string audio_note;
-  const int ntracks = std::max<int>(1, (int)e->s.tracks.size());
-  if (export_mixed_) {
-    std::vector<int> sel;
-    for (int i = 0; i < (int)export_sel_.size(); ++i) if (export_sel_[i]) sel.push_back(i);
-    // Drop any track another chosen track already carries (it would echo).
-    std::erase_if(sel, [&](int i) {
-      return std::any_of(sel.begin(), sel.end(), [&](int j) { return track_contains(e->s, j, i) && !(track_contains(e->s, i, j) && i < j); });
-    });
-    if (sel.size() == 1 && !(mic_mono_ && e->s.tracks[sel[0]].source == "mic")) {
-      plan.copy = sel;  // one track as it is: no re-encode
-    } else {
-      plan.mix = sel;
-      plan.mix_title = "Mix";
-      if (mic_mono_)
-        for (int i : sel) if (e->s.tracks[i].source == "mic") plan.mono.push_back(i);
-    }
-    for (int i : sel) audio_note += (audio_note.empty() ? "" : " + ") + e->s.tracks[i].name;
-  } else {
-    for (int i = 0; i < ntracks; ++i) {
-      plan.copy.push_back(i);
-      plan.copy_titles.push_back(i < (int)e->s.tracks.size() ? e->s.tracks[i].name : "");
-    }
-    audio_note = "separate tracks";
+  const ClipMix normal;
+  for (auto& t : clip_tracks(e->s)) {
+    if (normal.loud(t.kind) <= 0) continue;
+    plan.mix.push_back(t.track);
+    if (mic_mono_ && t.kind == ClipSound::Mic) plan.mono.push_back(t.track);
+    audio_note += (audio_note.empty() ? "" : " + ") + std::string(sound_name(t.kind));
   }
+  if (plan.mix.size() == 1 && plan.mono.empty()) std::swap(plan.copy, plan.mix);  // one track as it is
   ++exporting_;
   toast(L"Saving clip\u2026");
   HWND hw = hwnd_;
@@ -814,20 +760,19 @@ void LibraryWindow::export_clip(int64_t start_ms, int64_t end_ms, const std::str
     std::string err;
     bool ok = guarded("clip", [&] {
       std::error_code ec;
-      fs::create_directories(folder / L"clips", ec);
-      if (!cut_with_audio(src, folder / widen(name), start_ms - off, end_ms - off, plan, &err)) return false;
+      fs::create_directories(dir, ec);
+      if (!cut_with_audio(src, dst, start_ms - off, end_ms - off, plan, &err)) return false;
+      const std::string name = narrow(dst.wstring());
       return edit_session(folder / L"session.json", [&](Session& s) {
         if (!s.extra.contains("clips") || !s.extra["clips"].is_array()) s.extra["clips"] = nlohmann::json::array();
         auto& list = s.extra["clips"];
-        for (size_t i = 0; i < list.size(); ++i)
-          if (js(list[i], "file") == name) { list.erase(i); break; }
-        list.push_back({{"file", name}, {"start_ms", start_ms}, {"end_ms", end_ms}, {"label", label.empty() ? "Clip" : label}, {"audio", audio_note}});
+        list.push_back({{"file", name}, {"start_ms", start_ms}, {"end_ms", end_ms}, {"label", title}, {"audio", audio_note}});
         if (highlight >= 0 && highlight < (int)s.highlights.size()) s.highlights[highlight].file = name;
       });
     }, false);
-    auto* msg = new std::wstring(ok ? L"Clip saved: " + widen(name.substr(6))
+    auto* msg = new std::wstring(ok ? L"Clip saved: " + dst.filename().wstring()
                                     : L"Couldn't save the clip" + (err.empty() ? L"" : L": " + widen(err)));
-    if (ok) log_info("clip saved {}", name);
+    if (ok) log_info("clip saved {}", narrow(dst.filename().wstring()));
     else log_warn("clip failed: {}", err);
     if (!PostMessageW(hw, WM_CLIP_DONE, ok, reinterpret_cast<LPARAM>(msg))) delete msg;
   });
@@ -979,8 +924,9 @@ void LibraryWindow::paint() {
     case Page::Crew:
     case Page::Settings: break;  // these draw themselves below the header
   }
-  paint_header();  // last: on top of scrolled content
-  if (!toast_.empty()) {
+  if (!full_) paint_header();  // last: on top of scrolled content
+  if (save_.open) paint_save();
+  if (!toast_.empty() && (!full_ || save_.open)) {
     const float tw = cv_.text_width(toast_, 14) + 36, W = cv_.width(), H = cv_.height();
     D2D1_RECT_F r{(W - tw) / 2, H - 64, (W + tw) / 2, H - 24};
     cv_.fill(r, kPanel2, 0.97f, 20);
@@ -1230,20 +1176,20 @@ void LibraryWindow::paint_game() {
   content_h_ = y + scroll_ - kHead;
 }
 
-void LibraryWindow::paint_timeline(D2D1_RECT_F r, const Entry& e) {
+void LibraryWindow::paint_timeline(Canvas& c, D2D1_RECT_F r, const Entry& e) {
   const int64_t dur = std::max<int64_t>(1, e.s.duration_ms());
   timeline_ = r;
   timeline_ms_ = dur;
   auto xat = [&](int64_t ms) { return r.left + (r.right - r.left) * (float)std::clamp<double>((double)ms / dur, 0, 1); };
   const float mid = (r.top + r.bottom) / 2;
   // Track, highlight windows, played part.
-  cv_.fill({r.left, mid - 3, r.right, mid + 3}, 0xFFFFFF, 0.1f, 3);
+  c.fill({r.left, mid - 3, r.right, mid + 3}, 0xFFFFFF, 0.1f, 3);
   for (auto& h : e.s.highlights)
-    if (h.kept) cv_.fill({xat(h.start_ms), r.top + 4, std::max(xat(h.end_ms), xat(h.start_ms) + 3), r.bottom - 4}, kViolet, 0.28f, 4);
+    if (h.kept) c.fill({xat(h.start_ms), r.top + 4, std::max(xat(h.end_ms), xat(h.start_ms) + 3), r.bottom - 4}, kViolet, 0.28f, 4);
   int64_t pos = -1;
   if (player_.is_open()) {
     pos = pos_ms();
-    cv_.hgrad({r.left, mid - 3, xat(pos), mid + 3}, kCyan, kViolet, 1, 3);
+    c.hgrad({r.left, mid - 3, xat(pos), mid + 3}, kCyan, kViolet, 1, 3);
   }
   // Markers: deaths low, everything else high, so they don't hide each other.
   const Marker* closest = nullptr;
@@ -1252,8 +1198,8 @@ void LibraryWindow::paint_timeline(D2D1_RECT_F r, const Entry& e) {
     const float x = xat(m.time_ms);
     const bool low = marker_color(m) == kRed;
     const float cy = low ? mid + 9 : mid - 9;
-    cv_.line({x, mid}, {x, cy}, marker_color(m), 0.6f, 1.5f);
-    cv_.circle({x, cy}, m.weight == "high" ? 5.5f : 4.f, marker_color(m));
+    c.line({x, mid}, {x, cy}, marker_color(m), 0.6f, 1.5f);
+    c.circle({x, cy}, m.weight == "high" ? 5.5f : 4.f, marker_color(m));
     const float dd = std::fabs(mouse_x_ - x);
     if (hover_id_ == H_TIMELINE && dd < closest_d) { closest_d = dd; closest = &m; }
   }
@@ -1264,40 +1210,34 @@ void LibraryWindow::paint_timeline(D2D1_RECT_F r, const Entry& e) {
     const float x = xat(kills_[(size_t)i].t), y = r.bottom - 1;
     const float dd = std::fabs(mouse_x_ - x);
     if (hover_id_ == H_TIMELINE && mouse_y_ > mid + 12 && dd < 8 && (closest_kill < 0 || dd < std::fabs(mouse_x_ - xat(kills_[(size_t)closest_kill].t)))) closest_kill = i;
-    cv_.fill({x - 2, y - 5, x + 2, y + 5}, ms[(size_t)kills_[(size_t)i].mate].color, 0.95f, 1.5f);
+    c.fill({x - 2, y - 5, x + 2, y + 5}, ms[(size_t)kills_[(size_t)i].mate].color, 0.95f, 1.5f);
   }
-  hover_kill_ = clip_mode_ ? -1 : closest_kill;
+  hover_kill_ = clip_.on ? -1 : closest_kill;
+  if (clip_.on) {  // where the clip is in all of it
+    const float a = xat(clip_.edit.in()), b = std::max(xat(clip_.edit.out()), a + 7);
+    c.fill({a, r.top + 1, b, r.bottom - 1}, kCyan, 0.18f, 5);
+    c.stroke({a, r.top + 1, b, r.bottom - 1}, kCyan, 1, 5, 2);
+  }
   if (pos >= 0) {
     const float x = xat(pos);
-    cv_.line({x, r.top}, {x, r.bottom}, kText, 0.9f, 2);
+    const bool held = drag_ == D_LINE;
+    c.line({x, r.top - 1}, {x, r.bottom + 1}, 0xFFFFFF, 1, held ? 3.f : 2.f);
+    if (hover_id_ == H_TIMELINE || held) c.circle({x, mid}, held ? 8.f : 6.5f, 0xFFFFFF);  // it can be picked up
   }
-  cv_.hit(r, H_TIMELINE);
-  if (clip_mode_) {
-    const float a = xat(clip_in_), b = xat(clip_out_);
-    cv_.fill({r.left, r.top, a, r.bottom}, kNight, 0.7f);
-    cv_.fill({b, r.top, r.right, r.bottom}, kNight, 0.7f);
-    cv_.stroke({a, r.top, b, r.bottom}, kCyan, 0.9f, 4, 2);
-    for (int i = 0; i < 2; ++i) {
-      const float x = i ? b : a;
-      D2D1_RECT_F hd{x - 5, r.top - 6, x + 5, r.bottom + 6};
-      const bool hov = hover_id_ == (i ? H_CLIP_OUT : H_CLIP_IN) || drag_ == i + 1;
-      cv_.fill(hd, hov ? kText : kCyan, 1, 3);
-      cv_.hit({x - 9, r.top - 8, x + 9, r.bottom + 8}, i ? H_CLIP_OUT : H_CLIP_IN);
-    }
-  }
+  c.hit(r, H_TIMELINE);
   // Hover: time under the mouse, and the marker if close.
-  if (hover_id_ == H_TIMELINE && mouse_x_ >= r.left) {
-    const int64_t t = (int64_t)((mouse_x_ - r.left) / (r.right - r.left) * dur);
+  if ((hover_id_ == H_TIMELINE || drag_ == D_LINE) && mouse_x_ >= r.left) {
+    const int64_t t = time_at(mouse_x_);
     std::wstring tip = closest_kill >= 0 ? w(format_duration(kills_[(size_t)closest_kill].t)) + L"  " + ms[(size_t)kills_[(size_t)closest_kill].mate].name + L" \u00b7 " + kills_[(size_t)closest_kill].label
                        : closest ? w(format_duration(closest->time_ms)) + L"  " + w(closest->label) : w(format_duration(t));
-    const float tw = cv_.text_width(tip, 12.5f) + 18;
-    const float tx = std::clamp(mouse_x_ - tw / 2, r.left, r.right - tw);
+    const float tw = c.text_width(tip, 12.5f) + 18;
+    const float mx = std::clamp(mouse_x_, r.left, r.right), tx = std::clamp(mx - tw / 2, r.left, r.right - tw);
     // Between the video and the markers: the video is a window of its own, so whatever reaches into it is hidden.
     D2D1_RECT_F tr{tx, r.top - 20, tx + tw, r.top + 2};
-    cv_.fill(tr, kPanel2, 0.97f, 6);
-    cv_.stroke(tr, 0xFFFFFF, 0.12f, 6);
-    cv_.text(tip, tr, 12.5f, kText, 1, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_CENTER);
-    cv_.line({mouse_x_, r.top + 2}, {mouse_x_, r.bottom - 2}, kText, 0.35f, 1);
+    c.fill(tr, kPanel2, 0.97f, 6);
+    c.stroke(tr, 0xFFFFFF, 0.12f, 6);
+    c.text(tip, tr, 12.5f, kText, 1, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_CENTER);
+    if (!drag_) c.line({mx, r.top + 2}, {mx, r.bottom - 2}, kText, 0.35f, 1);
   }
 }
 
@@ -1313,8 +1253,10 @@ void LibraryWindow::paint_match() {
   const Entry* e = match();
   const Group* g = group();
   if (!e) return;
-  ensure_export_defaults();  // once per match: clip audio defaults, and track levels for older recordings
+  measure_tracks();  // once for each recording: how loud its tracks are
   e = match();
+  if (full_ || full_demo_) return paint_full(*e);
+  if (clip_.on) return paint_clip(*e);
   const float W = cv_.width(), H = cv_.height();
   const json& st = e->stats;
   float y = kHead + 18;
@@ -1364,7 +1306,7 @@ void LibraryWindow::paint_match() {
   const float views_h = views.empty() || multicam_ ? 0.f : 42.f;
   // The crew panel gets its place next to it, unless the window is really small.
   const float room_w = left_w >= 760 ? left_w - 276 : left_w;
-  const float vid_h = std::max(160.f, std::min((multicam_ && grid_ ? left_w : room_w) * 9 / 16, H - y - 30 - 96 - frames_h - 20 - views_h - (clip_mode_ ? 72.f : 0.f)));
+  const float vid_h = std::max(160.f, std::min((multicam_ && grid_ ? left_w : room_w) * 9 / 16, H - y - 30 - 96 - frames_h - 20 - views_h));
   const float vid_w = std::min(left_w, vid_h * 16 / 9);
   const bool panel = left_w - vid_w >= 230;
   video_ = {kPad, y, kPad + vid_w, y + vid_h};
@@ -1389,7 +1331,19 @@ void LibraryWindow::paint_match() {
   y += vid_h + 22;  // room for the timeline's label, see paint_timeline
 
   // Controls
-  D2D1_RECT_F pb{kPad, y, kPad + 40, y + 40};
+  float cx = kPad;
+  const bool steps = left_w >= 600;  // in a really small window the arrow keys still do it
+  const auto step = [&](int s) {
+    const D2D1_RECT_F b{cx, y + 2, cx + 36, y + 38};
+    const bool hov = hover_id_ == H_STEP && hover_arg_ == s;
+    cv_.fill(b, hov ? kPanel2 : kPanel, 1, 18);
+    cv_.text(s < 0 ? L"\u2212" L"10" : L"+10", b, 12.5f, kText, 1, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_CENTER);
+    cv_.hit(b, H_STEP, s);
+    cx += 42;
+  };
+  if (steps) step(-10);
+  D2D1_RECT_F pb{cx, y, cx + 40, y + 40};
+  cx += 46;
   cv_.fill(pb, hover_id_ == H_PLAY ? kPanel2 : kPanel, 1, 20);
   if (player_.is_open() && player_.playing()) {
     cv_.fill({pb.left + 14, pb.top + 12, pb.left + 18, pb.bottom - 12}, kText);
@@ -1398,15 +1352,12 @@ void LibraryWindow::paint_match() {
     draw_mark(cv_.rt(), {pb.left + 9, pb.top + 8, pb.left + 33, pb.top + 32});
   }
   cv_.hit(pb, H_PLAY);
-  if (player_.is_open()) {
-    const int64_t total = e->s.duration_ms();
-    const int64_t pos = pos_ms();
-    cv_.text(w(format_duration(pos)) + L" / " + w(format_duration(total)), {pb.right + 12, y, pb.right + 150, y + 40}, 13,
-             kMuted);
-  } else {
-    cv_.text(w(format_duration(e->s.duration_ms())), {pb.right + 12, y, pb.right + 150, y + 40}, 13, kMuted);
-  }
-  paint_timeline({kPad + 170, y + 2, kPad + left_w, y + 38}, *e);
+  if (steps) step(10);
+  const std::wstring clock = (player_.is_open() ? w(format_duration(pos_ms())) + L" / " : L"") + w(format_duration(e->s.duration_ms()));
+  cx += 6;
+  cv_.text(clock, {cx, y, cx + 112, y + 40}, 13, kMuted);
+  cx += e->s.duration_ms() >= 3'600'000 ? 112.f : 90.f;
+  paint_timeline(cv_, {cx, y + 2, kPad + left_w, y + 38}, *e);
   y += 48;
   auto small_btn = [&](float x, float yy, const std::wstring& t, int id, bool accent = false) {
     const float bw = cv_.text_width(t, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 26;
@@ -1431,69 +1382,27 @@ void LibraryWindow::paint_match() {
              DWRITE_FONT_WEIGHT_SEMI_BOLD);
     cv_.hit(audio_btn_, H_AUDIO);
   }
-  if (clip_mode_) {
-    // Clip editor: drag the handles on the timeline.
-    float bx = kPad + 170;
-    cv_.text(std::format(L"Clip {} \u2013 {}  ({})", w(format_duration(clip_in_)), w(format_duration(clip_out_)),
-                         w(format_duration(clip_out_ - clip_in_))),
-             {bx, y - 2, kPad + left_w, y + 26}, 13.5f, kText, 1, DWRITE_FONT_WEIGHT_SEMI_BOLD);
-    // Buttons from the right edge of the left column, so they never run under the stats.
-    auto bw = [&](const wchar_t* t) { return cv_.text_width(t, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 26; };
-    float rx2 = kPad + left_w - bw(L"Cancel");
-    small_btn(rx2, y - 2, L"Cancel", H_CLIP_CANCEL);
-    rx2 -= bw(L"Save clip") + 8;
-    small_btn(rx2, y - 2, L"Save clip", H_CLIP_SAVE, true);
-    rx2 -= bw(L"\u25b6 Preview") + 8;
-    small_btn(rx2, y - 2, L"\u25b6 Preview", H_CLIP_PREVIEW);
-  } else {
+  {
+    // Buttons on the right, and what the colours on the timeline mean.
+    float bx = kPad + left_w;
+    auto right_btn = [&](const std::wstring& t, int id) {
+      bx -= cv_.text_width(t, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 26;
+      small_btn(bx, y - 4, t, id);
+      bx -= 8;
+    };
+    if (e->s.state != SessionState::Recording) right_btn(L"\u2702  Make a clip", H_CLIP_MODE);
+    if (e->s.state != SessionState::Recording) right_btn(L"Full screen", H_FULL);
     float lx = kPad + 170;
     for (auto [c, t] : std::initializer_list<std::pair<UINT32, const wchar_t*>>{
              {kCyan, L"Kills"}, {kBlue, L"Assists"}, {kRed, L"Deaths"}, {kGold, L"Objectives"}, {kPink, L"Your marks"},
              {kViolet, L"Highlights"}}) {
-      if (lx + 14 + cv_.text_width(t, 12) > kPad + left_w - 150) break;  // leave room for "Make a clip"
+      if (lx + 14 + cv_.text_width(t, 12) > bx - 6) break;
       cv_.circle({lx + 5, y + 10}, 4.5f, c);
       cv_.text(t, {lx + 14, y, lx + 120, y + 20}, 12, kMuted);
       lx += cv_.text_width(t, 12) + 30;
     }
-    if (e->s.state != SessionState::Recording) {
-      const float bw = cv_.text_width(L"\u2702  Make a clip", 13, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 26;
-      small_btn(kPad + left_w - bw, y - 4, L"\u2702  Make a clip", H_CLIP_MODE);
-    }
   }
   y += 34;
-
-  // Clip audio: one mixed track of the tracks you pick, or every track kept separate.
-  if (clip_mode_) {
-    ensure_export_defaults();
-    float ax = kPad;
-    cv_.text(L"Clip audio", {ax, y, ax + 90, y + 28}, 13, kMuted);
-    ax += 82;
-    auto chip = [&](const std::wstring& t, int id, int arg, bool on) {
-      const float cw = cv_.text_width(t, 12.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 22;
-      if (ax + cw > kPad + left_w) { ax = kPad + 82; y += 34; }  // wrap onto a second line
-      D2D1_RECT_F c{ax, y, ax + cw, y + 28};
-      const bool hov = hover_id_ == id && hover_arg_ == arg;
-      if (on) cv_.hgrad(c, kCyan, kViolet, 1, 14);
-      else cv_.fill(c, hov ? kPanel2 : kPanel, 1, 14);
-      cv_.stroke(c, 0xFFFFFF, hov ? 0.22f : 0.09f, 14);
-      cv_.text(t, c, 12.5f, on ? kNight : kText, 1, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_CENTER);
-      cv_.hit(c, id, arg);
-      ax += cw + 6;
-    };
-    chip(L"Mixed together", H_EXP_MODE, 0, export_mixed_);
-    chip(L"Separate tracks", H_EXP_MODE, 1, !export_mixed_);
-    if (export_mixed_) {
-      ax += 10;
-      cv_.line({ax - 8, y + 4}, {ax - 8, y + 24}, 0xFFFFFF, 0.12f);
-      for (size_t i = 0; i < e->s.tracks.size() && i < export_sel_.size(); ++i) {
-        chip((export_sel_[i] ? L"\u2713 " : L"") + w(e->s.tracks[i].name), H_EXP_TRACK, (int)i, export_sel_[i]);
-      }
-    } else {
-      cv_.text(std::format(L"All {} tracks, each on its own (for editing)", e->s.tracks.size()), {ax + 6, y, kPad + left_w, y + 28},
-               12.5f, kMuted);
-    }
-    y += 38;
-  }
 
   // Friends' views of the same match, kept in sync by start time.
   if (views_h > 0) {
@@ -1683,7 +1592,7 @@ void LibraryWindow::paint_match() {
       const auto& c = clips[i];
       clip_row(L"\u2702 " + w(js(c, "label")),
                w(format_duration(ji(c, "start_ms"))) + L" \u2013 " + w(format_duration(ji(c, "end_ms"))) + L"  \u00b7  " +
-                   w(js(c, "file").substr(6)), 215,
+                   fs::path(widen(js(c, "file"))).filename().wstring(), 215,
                [&](float yy) {
                  float bx = rx + right_w - 14;
                  bx -= row_btn(bx, yy, L"Show", H_CLIP_SHOW, i, false) + 6;

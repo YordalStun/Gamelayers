@@ -278,13 +278,13 @@ void LibraryWindow::start_multicam() {
     if (!hub_->demo()) download_video(v, false);
   }
   multicam_ = true;
-  clip_mode_ = false;
+  stop_clip_mode();
   // Waiting for someone's view with your own still on? Then your own is the big one.
   if (!demo_here_ && !angle_id_.empty() && source_of(angle_id_, 0).file.empty()) angle_id_.clear();
   if (coming) toast(std::format(L"Getting {} more view{} ({}). They join in when they\u2019re here.", coming, coming == 1 ? L"" : L"s", w(format_bytes((uint64_t)bytes))));
   if (demo_here_) return;
   if (!player_.is_open()) play_from(0);
-  SetTimer(hwnd_, TIMER_PLAYHEAD, 100, nullptr);  // closer steps, to keep them together
+  set_pace();
   follow();
 }
 
@@ -292,7 +292,7 @@ void LibraryWindow::stop_multicam() {
   if (!multicam_) return;
   multicam_ = false;
   cams_.clear();
-  if (player_.is_open()) SetTimer(hwnd_, TIMER_PLAYHEAD, 200, nullptr);
+  set_pace();
   InvalidateRect(hwnd_, nullptr, FALSE);
 }
 
@@ -335,7 +335,7 @@ void LibraryWindow::show_big(const std::string& id) {
 
 // Every small view: the right file, the right moment, and in step with the big one.
 void LibraryWindow::follow() {
-  if (!multicam_ || demo_here_) return;
+  if (!multicam_ || demo_here_ || scrub_ >= 0) return;  // while the timeline is dragged only the big one goes along
   const auto want = all_views();
   const std::string big = owner_of(angle_id_);
   std::erase_if(cams_, [&](const Cam& c) { return owner_of(c.id) == big || std::find(want.begin(), want.end(), c.id) == want.end(); });
@@ -373,7 +373,7 @@ void LibraryWindow::follow() {
     const int64_t to = t - s.start_ms, ahead = c.p->position_ms() - to;
     if (c.jump || (std::llabs(ahead) > (on ? 1500 : 80) && now - c.jumped > 1500)) {
       c.p->rate(1);
-      c.p->seek(to + (on && !c.jump ? 150 : 0));  // a jump takes a moment itself
+      on ? c.p->seek(to + (c.jump ? 0 : 150)) : c.p->show(to);  // a jump takes a moment itself
       c.jump = false;
       c.jumped = now;
     } else if (on && c.p->playing() && now - c.jumped > 700) {
@@ -389,7 +389,7 @@ void LibraryWindow::place_cams() {
   for (auto& c : cams_) {
     if (!c.p || !c.p->is_open()) continue;
     const Source src = source_of(c.id, t);
-    const bool on = !src.file.empty() && t >= src.start_ms && t <= src.start_ms + src.length_ms && c.at.right > c.at.left;
+    const bool on = !full_ && !save_.open && !src.file.empty() && t >= src.start_ms && t <= src.start_ms + src.length_ms && c.at.right > c.at.left;
     if (!on) { c.p->place({}); continue; }  // what's drawn there says why
     c.p->place({(LONG)std::lround(c.at.left * s), (LONG)std::lround(c.at.top * s), (LONG)std::lround(c.at.right * s), (LONG)std::lround(c.at.bottom * s)});
   }

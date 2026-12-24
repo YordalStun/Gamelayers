@@ -588,13 +588,21 @@ void check_moves(const fs::path& where, Report& rep) {
   fs::remove_all(where, ec);
 }
 
-int run_selftest() {
+int run_selftest(SelftestKind kind) {
   Report rep;
   rep.out.open(paths::logs() / L"selftest.log", std::ios::trunc);
   rep.line("Lobby Tapes self-test, " + version_full());
   rep.line(std::string("FFmpeg libavcodec ") + AV_STRINGIFY(LIBAVCODEC_VERSION_MAJOR) "." +
            AV_STRINGIFY(LIBAVCODEC_VERSION_MINOR) " (" + av_version_info() + ")");
 
+  auto clips = [&](bool windows) {
+    check_clips(fs::temp_directory_path() / L"LobbyTapesClips", windows, [&](bool ok, const std::string& what, bool required) { rep.check(ok, what, required); });
+  };
+  if (kind == SelftestKind::OnlyClips) {
+    clips(true);
+    rep.line(rep.failed ? std::to_string(rep.failed) + " check(s) failed" : "All required checks passed");
+    return rep.failed ? 1 : 0;
+  }
   {
     std::string why;
     const bool ok = scaler_works(&why);
@@ -704,7 +712,7 @@ int run_selftest() {
 
   check_full_mix(fs::temp_directory_path() / L"LobbyTapesFullMix", rep);
   check_ready_at_once(fs::temp_directory_path() / L"LobbyTapesReady", rep);
-  check_clips(fs::temp_directory_path() / L"LobbyTapesClips", [&](bool ok, const std::string& what, bool required) { rep.check(ok, what, required); });
+  clips(kind == SelftestKind::Everything);
 
   rep.check(parse_hotkey("Ctrl+Alt+M").has_value() && !parse_hotkey("Ctrl+Banana").has_value(), "hotkey parsing");
   HICON ic = ui::make_tray_icon(ui::TrayState::Recording, 32);

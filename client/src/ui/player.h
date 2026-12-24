@@ -1,5 +1,6 @@
 #pragma once
 #include <windows.h>
+#include <d2d1.h>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -43,26 +44,36 @@ class VideoPlayer {
   void toggle();
   bool playing() const;
   void seek(int64_t ms);       // also works before the file has finished opening
+  void show(int64_t ms);       // paused: go there and show that picture (for dragging along the timeline)
+  bool seeking() const;        // on its way to where it was sent; position_ms() already says where that is
   int64_t position_ms() const;
   int64_t duration_ms() const;
   void tick();                 // apply a pending seek once the file is ready
   void repaint();
+  void piece(D2D1_RECT_F part);  // show only this part of the picture, 0..1 each way
   // Several videos side by side (multicam): one is heard, the others follow it.
   void mute(bool on);
   bool rate(float r);          // 1 = normal speed; false if Windows can't for this file
   float rate() const { return rate_; }
   void swap(VideoPlayer& o);   // they trade videos, both play on; the click stays where it is
   std::function<void()> on_click;  // instead of play / pause
+  std::function<bool()> no_cursor; // hide the mouse on it (full screen, nobody touching anything)
+
+  int64_t true_position_ms() const;
 
  private:
   IMFPMediaPlayer* player_ = nullptr;
   HWND video_ = nullptr;
   std::filesystem::path file_;
   int64_t pending_seek_ = -1;
+  int64_t sent_to_ = -1;       // the last seek, until the player got there
+  unsigned long long sent_at_ = 0;
   bool want_play_ = false;
+  bool want_show_ = false;     // show the picture as soon as the file is open
   bool was_playing_ = false;
   bool muted_ = false;
   float rate_ = 1;
+  D2D1_RECT_F piece_{0, 0, 1, 1};
   int audio_ = 0;
 };
 

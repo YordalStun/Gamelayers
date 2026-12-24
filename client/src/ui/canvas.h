@@ -57,7 +57,9 @@ class Canvas {
 
   // Picture from a file, scaled to cover r (cropped), rounded corners. False if it can't load.
   bool picture(const std::filesystem::path& file, D2D1_RECT_F r, float radius = 0, float opacity = 1.f);
-  void forget_pictures() { pics_.clear(); }
+  // A picture from memory (blue, green, red, unused). `id` is its own forever: it's kept under that.
+  bool pixels(unsigned long long id, int w, int h, const unsigned char* bgra, D2D1_RECT_F r, float radius = 0, float opacity = 1.f);
+  void forget_pictures() { pics_.clear(); mem_.clear(); }
 
   // Click targets, rebuilt every paint.
   void hit(D2D1_RECT_F r, int id, int arg = 0) { hits_.push_back({r, id, arg}); }
@@ -71,6 +73,7 @@ class Canvas {
 
  private:
   ID2D1Bitmap* load(const std::filesystem::path& file);
+  bool cover(ID2D1Bitmap* b, D2D1_RECT_F r, float radius, float opacity);
 
   HWND hwnd_ = nullptr;
   Microsoft::WRL::ComPtr<ID2D1HwndRenderTarget> win_;  // the window's own
@@ -81,6 +84,7 @@ class Canvas {
   std::map<std::wstring, Microsoft::WRL::ComPtr<IDWriteTextFormat>> formats_;
   struct Pic { Microsoft::WRL::ComPtr<ID2D1Bitmap> bmp; bool failed = false; };
   std::map<std::wstring, Pic> pics_;
+  std::map<unsigned long long, Microsoft::WRL::ComPtr<ID2D1Bitmap>> mem_;  // the ones from memory
   std::vector<Hit> hits_;
   float w_ = 0, h_ = 0;
   D2D1_RECT_F clip_{};

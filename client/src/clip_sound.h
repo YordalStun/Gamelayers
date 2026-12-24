@@ -41,7 +41,9 @@ class SoundPlayer {
   void close();
   bool is_open() const { return speaker_.joinable(); }
   const fs::path& file() const { return file_; }
-  void volumes(const std::vector<float>& v);   // for each track; changes are smoothed
+  // For each track; changes are smoothed. `mono`: tracks with sound on one side only are heard on both.
+  void volumes(const std::vector<float>& v, const std::vector<bool>& mono = {});
+  std::vector<float> levels() const;           // how loud each track is right now, 0..1, with its volume
   void follow(int64_t video_ms, bool playing); // where the video is now; call this often
   // For tests: what would go to the speakers next, without any. `ahead_ms`: how much is waiting in them.
   void render(float* out, size_t frames, double ahead_ms = 0);
@@ -61,6 +63,8 @@ class SoundPlayer {
   std::condition_variable room_;
   std::deque<Block> ring_;                     // one after the other, without holes
   std::vector<float> vol_, now_;               // asked for, and where it is on the way there
+  std::vector<bool> mono_;
+  std::vector<float> peak_;                    // for the meters: up at once, down slowly
   double at_ = 0;                              // the next frame to play
   double rate_ = 1;                            // a touch faster or slower to stay with the picture
   float master_ = 0;                           // softly on and off

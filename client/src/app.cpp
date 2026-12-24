@@ -247,6 +247,14 @@ int App::run(HINSTANCE inst, bool start_in_tray, bool after_setup) {
   library_.set_storage_cap(storage_limit_gb(cfg_));
   library_.set_mic_mono(cfg_.mic_mono);
   library_.on_settings = [this] { open_settings(); };
+  library_.set_clip_choices({widen(cfg_.clips_dir), clip_quality_from(cfg_.clip_quality), clip_format_from(cfg_.clip_format)});
+  library_.on_clip_choices = [this](const ui::LibraryWindow::ClipChoices& c) {
+    cfg_.clips_dir = narrow(c.dir);
+    cfg_.clip_quality = to_string(c.quality);
+    cfg_.clip_format = to_string(c.format);
+    save_config(paths::config_file(), cfg_);
+    settings_.set_cfg(cfg_);  // it saves its own copy: this has to be in it
+  };
   library_.on_update = [this] { install_update(false); };
   ui::adopt_old_start_entry();
   settings_.create(inst, widen(version_shown()), library_.hwnd());  // a page of the Library, not its own window
@@ -852,7 +860,7 @@ void App::apply_settings(const Config& c) {
 
 void App::selftest_from_ui() {
   background([this] {
-    const int failed = guarded("self-test", [] { return run_selftest(); }, 1);
+    const int failed = guarded("self-test", [] { return run_selftest(SelftestKind::Quiet); }, 1);
     std::wstring msg = failed == 0 ? L"All required checks passed. This PC is ready to record."
                                    : L"Some checks failed. The details are in lobbytapes.log (Settings › About › Open logs).";
     MessageBoxW(settings_.hwnd(), msg.c_str(), L"Lobby Tapes self-test", failed ? MB_ICONWARNING : MB_ICONINFORMATION);
@@ -1031,7 +1039,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
   std::set_terminate(on_terminate);
   int argc = 0;
   wchar_t** argv = CommandLineToArgvW(GetCommandLineW(), &argc);
-  bool selftest = false, tray = false, after_setup = false;
+  bool selftest = false, clips_only = false, tray = false, after_setup = false;
   for (int i = 1; i < argc; ++i) {
     std::wstring a = argv[i];
     if (a == L"--version" || a == L"-v") {
@@ -1043,6 +1051,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
       return quit_running(L"LobbyTapesMain") ? 0 : 1;  // used by the installer and uninstaller
     }
     if (a == L"--selftest") selftest = true;
+    if (a == L"--selftest-clips") selftest = clips_only = true;
     if (a == L"--tray") tray = true;
     if (a == L"--after-setup") after_setup = true;
     if (a == L"--screenshots" && i + 1 < argc) {
@@ -1104,7 +1113,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
 
   if (selftest) {
     attach_console();
-    int rc = run_selftest();
+    int rc = run_selftest(clips_only ? SelftestKind::OnlyClips : SelftestKind::Everything);
     std::printf("self-test %s\n", rc == 0 ? "passed" : "FAILED");
     Log::shutdown();
     return rc;
