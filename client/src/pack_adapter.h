@@ -37,6 +37,7 @@ class PackAdapter : public GameAdapter {
   void memory(const std::string& source, const nlohmann::json& how, bool irsdk);
   void log(const std::string& source, const nlohmann::json& how);
   void posts(const std::string& source, const nlohmann::json& how);
+  void replay(const std::string& source, const nlohmann::json& how);
   bool nap(int ms) const;  // false: stop
 
   packs::Pack2 pack_;

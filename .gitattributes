@@ -1,2 +1,3 @@
 # The packs are downloaded as they are, and their fingerprints are in packs/index.json.
 packs/** -text
+*.StormReplay binary

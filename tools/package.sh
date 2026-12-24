@@ -39,7 +39,8 @@ check_deps() {
 if [ "$PLATFORM" = "win64" ]; then
   if [ -f "$BUILD/client/LobbyTapes.exe" ]; then
     D="$OUT/LobbyTapes-$LABEL-win64"; rm -rf "$D"; mkdir -p "$D/licenses"
-    cp "$BUILD/client/LobbyTapes.exe" "$D/"
+    cp "$BUILD/client/LobbyTapes.exe" "$BUILD/client/LobbyTapesTruck.dll" "$D/"
+    cp "$ROOT/third_party/scs-sdk/LICENSE.txt" "$D/licenses/LICENSE-SCS-SDK.txt"
     cp "$ROOT"/third_party/ffmpeg-win64/bin/*.dll "$D/"
     rm -f "$D"/avfilter-*.dll  # only ffmpeg.exe, on the server, uses it
     cp "$ROOT"/third_party/ffmpeg-win64/LICENSE-*.txt "$D/licenses/"

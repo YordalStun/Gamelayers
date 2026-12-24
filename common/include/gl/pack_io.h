@@ -22,6 +22,7 @@ std::string wrong_path(const std::string& pattern, bool wildcards);
 std::optional<fs::path> place_file(const std::string& pattern, const Places& places);
 
 // The file that matches and was written to last: a game starts a new log now and then.
+std::vector<std::pair<fs::path, fs::file_time_type>> matching_files(const std::vector<std::string>& patterns, const Places& places);
 std::optional<fs::path> newest_file(const std::vector<std::string>& patterns, const Places& places);
 
 // Follows a log while a game writes it. Never stands in the game's way: it can still rename or delete the file.
@@ -64,6 +65,8 @@ std::optional<nlohmann::json> irsdk_json(std::span<const uint8_t> memory);
 //   {"kind": "ini", "file", "section", "set": {"Key": "Value"}}
 //   {"kind": "xml", "file", "tag": ["udp"], "set": {"enabled": "true"}}   the first of these tags that's there
 //   {"kind": "file", "file", "text"}                                      a file of our own ({token} in it)
+//   {"kind": "add_on", "name": "truck"}                                   an add-on that comes with the app (places "app"),
+//                                                                         for the one game it's made for
 //   "if_there": true   only if the file exists already
 std::string wrong_setup(const nlohmann::json& s);  // "" = fine
 struct SetupResult {

@@ -1,0 +1,69 @@
+{
+  "schema": 2,
+  "id": "world-of-tanks",
+  "name": "World of Tanks",
+  "version": 1,
+  "min_build": 198,
+  "tells": "When each battle starts, where it was, and how it ended: win or loss, kills and damage",
+  "note": "The moments show up a few seconds after each battle, when the game saves its replay.",
+  "runs": ["WorldOfTanks.exe"],
+  "guide": {
+    "steps": [
+      {
+        "text": "In the garage press Esc and open Settings, on the General tab.",
+        "draw": {
+          "title": "Settings",
+          "tabs": ["General", "Graphics", "Sound", "Controls"],
+          "tab": 0,
+          "rows": [["Record battles", "All", 1], ["Show vehicle tier", ""], ["Enable stereoscope", ""]]
+        }
+      },
+      {"text": "Set Record battles to All (or to Last) and press Apply. That was all."}
+    ]
+  },
+  "from": {"replay": {"kind": "replay", "format": "tanks", "files": ["{game1}/replays/*.wotreplay", "{game}/replays/*.wotreplay"]}},
+  "vars": {"battles": 0, "wins": 0, "kills": 0, "damage": 0},
+  "reads": [
+    {
+      "as": "r",
+      "of": "replay",
+      "take": {
+        "event": "/event",
+        "id": "/id",
+        "map": "/map",
+        "vehicle": "/vehicle",
+        "won": "/won",
+        "draw": "/draw",
+        "kills": "/kills",
+        "damage": "/damage",
+        "survived": "/survived"
+      }
+    }
+  ],
+  "rules": [
+    {
+      "on": "r",
+      "when": "r.event == 'start'",
+      "mark": {"label": "Battle: {r.map}", "high": false, "kind": "start"},
+      "sync": "{if(known(r.id), r.id, r.map)} start"
+    },
+    {
+      "on": "r",
+      "when": "r.event == 'end' and known(r.damage)",
+      "set": {"battles": "battles + 1", "wins": "wins + if(known(r.won), r.won, 0)", "kills": "kills + r.kills", "damage": "damage + r.damage"},
+      "mark": {
+        "label": "{if(r.draw, 'Draw', if(r.won, 'Won', 'Lost'))}: {r.kills} {if(r.kills == 1, 'kill', 'kills')}, {r.damage} damage",
+        "high": "known(r.won) and r.won or r.kills >= 3",
+        "kind": "end"
+      }
+    },
+    {
+      "on": "r",
+      "when": "r.event == 'end' and not known(r.damage)",
+      "set": {"battles": "battles + 1"},
+      "mark": {"label": "Battle over", "high": false, "kind": "end"}
+    }
+  ],
+  "match": {"playing": "known(r.map)", "id": "{r.id}"},
+  "stats": {"battles": "battles", "wins": "wins", "kills": "kills", "damage": "damage"}
+}

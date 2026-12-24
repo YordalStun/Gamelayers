@@ -71,9 +71,8 @@ static bool fits(const std::wstring& pat, const std::wstring& name) {  // * and 
   return p == pat.size();
 }
 
-std::optional<fs::path> newest_file(const std::vector<std::string>& patterns, const Places& places) {
-  std::optional<fs::path> best;
-  fs::file_time_type when{};
+std::vector<std::pair<fs::path, fs::file_time_type>> matching_files(const std::vector<std::string>& patterns, const Places& places) {
+  std::vector<std::pair<fs::path, fs::file_time_type>> all;
   for (auto& p : patterns) {
     if (!wrong_path(p, true).empty()) continue;
     const size_t e = p.find('}');
@@ -102,11 +101,16 @@ std::optional<fs::path> newest_file(const std::vector<std::string>& patterns, co
     }
     for (auto& f : at) {
       const auto t = fs::last_write_time(f, ec);
-      if (ec) continue;
-      if (!best || t > when || (t == when && f > *best)) { best = f; when = t; }
+      if (!ec) all.push_back({f, t});
     }
   }
-  return best;
+  return all;
+}
+
+std::optional<fs::path> newest_file(const std::vector<std::string>& patterns, const Places& places) {
+  const auto all = matching_files(patterns, places);
+  const auto it = std::max_element(all.begin(), all.end(), [](auto& a, auto& b) { return a.second != b.second ? a.second < b.second : a.first < b.first; });
+  return it == all.end() ? std::nullopt : std::optional(it->first);
 }
 
 // ---------------------------------------------------------------- a log that's being written
@@ -351,10 +355,20 @@ static std::map<std::string, std::string> texts(const json& j) {
   return m;
 }
 
+// The add-ons there are: their file next to the app, and the folder in the game. A pack can only say which.
+struct AddOn { const char *name, *file, *folder; };
+static const AddOn* add_on(const json& s) {
+  static constexpr AddOn all[] = {{"truck", "LobbyTapesTruck.dll", "plugins"}};
+  if (!s.contains("name") || !s["name"].is_string()) return nullptr;
+  for (auto& a : all) if (s["name"] == a.name) return &a;
+  return nullptr;
+}
+
 std::string wrong_setup(const json& s) {
-  auto text = [&](const char* k) { return s.contains(k) && s[k].is_string() ? s[k].get<std::string>() : std::string(); };
   if (!s.is_object()) return "a setup is an object";
+  auto text = [&](const char* k) { return s.contains(k) && s[k].is_string() ? s[k].get<std::string>() : std::string(); };
   const auto kind = text("kind"), file = text("file");
+  if (kind == "add_on") return add_on(s) ? "" : "there's no such add-on";
   if (const auto w = wrong_path(file, false); !w.empty()) return w;
   static const std::set<std::string> ends = {".ini", ".cfg", ".config", ".xml", ".json", ".txt"};
   if (!ends.contains(to_lower(file.substr(std::min(file.rfind('.'), file.size()))))) return "only settings files can be changed (.ini .cfg .config .xml .json .txt)";
@@ -388,8 +402,20 @@ static fs::path kept(const fs::path& f) { return fs::path(f.wstring() + L".befor
 SetupResult apply_setup(const json& s, const Places& places, const std::string& token) {
   SetupResult r;
   if (r.error = wrong_setup(s); !r.error.empty()) return r;
-  const auto f = place_file(s["file"].get<std::string>(), places);
   std::error_code ec;
+  if (const auto* a = s["kind"] == "add_on" ? add_on(s) : nullptr) {
+    const auto app = places.find("app"), game = places.find("game");
+    if (game == places.end() || app == places.end()) { r.what = SetupResult::NotThere; return r; }
+    const auto ours = read_file(app->second / a->file);
+    const fs::path to = game->second / a->folder / a->file;
+    r.file = narrow(to.wstring());
+    if (!ours) { r.error = "the add-on isn't with the app"; return r; }
+    if (read_file(to) == ours) { r.what = SetupResult::Already; return r; }
+    fs::create_directory(game->second / a->folder, ec);
+    if (atomic_write(to, *ours, &r.error)) r.what = SetupResult::Done;  // not while the game has it open: the next time
+    return r;
+  }
+  const auto f = place_file(s["file"].get<std::string>(), places);
   if (!f) { r.what = SetupResult::NotThere; return r; }
   r.file = narrow(f->wstring());
   const auto now = read_file(*f);
@@ -410,6 +436,11 @@ SetupResult apply_setup(const json& s, const Places& places, const std::string& 
 
 void undo_setup(const json& s, const Places& places, const std::string& token) {
   if (!wrong_setup(s).empty()) return;
+  if (const auto* a = s["kind"] == "add_on" ? add_on(s) : nullptr) {
+    std::error_code ec;
+    if (const auto game = places.find("game"); game != places.end()) fs::remove(game->second / a->folder / a->file, ec);
+    return;
+  }
   const auto f = place_file(s["file"].get<std::string>(), places);
   const auto now = f ? read_file(*f) : std::nullopt;
   if (!now) return;

@@ -14,6 +14,11 @@
 #include "http.h"
 #include "pack_adapter.h"
 #include "pack_store.h"
+#include "paths.h"
+#include "scssdk_telemetry.h"
+#include "common/scssdk_telemetry_common_configs.h"
+#include "common/scssdk_telemetry_common_gameplay_events.h"
+#include "common/scssdk_telemetry_truck_common_channels.h"
 
 namespace gl {
 namespace {
@@ -26,18 +31,21 @@ constexpr const char* kPack = R"j({"schema": 2, "id": "test-game", "name": "Test
           "packets": {"kind": "udp", "port": 29343},
           "posts": {"kind": "http_in", "port": 29344},
           "memory": {"kind": "memory", "name": "Local\\LobbyTapesPackTest", "size": 64, "every_ms": 20},
-          "log": {"kind": "log", "files": ["{game}/Logs/*/game.log"]}},
+          "log": {"kind": "log", "files": ["{game}/Logs/*/game.log"]},
+          "replay": {"kind": "replay", "format": "tanks", "files": ["{game}/replays/*.wotreplay"]}},
  "vars": {"me": null},
  "reads": [{"as": "a", "of": "api", "take": {"kills": "/kills"}},
            {"as": "s", "of": "stream", "take": {"event": "/Event", "who": "/Data/Who"}},
            {"as": "u", "of": "packets", "least": 8, "take": {"id": ["u32", 0], "speed": ["f32", 4]}},
            {"as": "p", "of": "posts", "take": {"round": "/round"}},
+           {"as": "r", "of": "replay", "take": {"event": "/event", "map": "/map"}},
            {"as": "m", "of": "memory", "least": 8, "take": {"lap": ["i32", 4]}}],
  "rules": [{"on": "a", "when": "rose(a.kills)", "mark": {"label": "Kill {a.kills}", "high": true}},
            {"on": "s", "when": "s.event == 'Goal'", "mark": {"label": "Goal by {s.who}"}},
            {"on": "u", "when": "high(u.speed, 500) - u.speed > 20", "gap_ms": 5000, "mark": {"label": "Crash"}},
            {"on": "p", "when": "changed(p.round)", "mark": {"label": "Round {p.round}"}, "sync": "round {p.round}"},
            {"on": "m", "when": "rose(m.lap)", "mark": {"label": "Lap {m.lap}"}},
+           {"on": "r", "mark": {"label": "Battle {r.event}: {r.map}"}},
            {"on": "log", "has": "user", "old": true, "line": "user (\\w+)", "set": {"me": "$1"}},
            {"on": "log", "has": "died", "line": "%me% died", "mark": {"label": "Died"}}],
  "stats": {"kills": "a.kills"}})j";
@@ -67,6 +75,63 @@ SOCKET listener(int port) {
   at.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
   if (bind(s, (sockaddr*)&at, sizeof at) != 0 || listen(s, 4) != 0) { closesocket(s); return INVALID_SOCKET; }
   return s;
+}
+
+// The add-on for Euro Truck Simulator 2, with us as the game: it's loaded and told about a delivery and a crash.
+struct TruckGame {
+  std::map<scs_event_t, scs_telemetry_event_callback_t> events;
+  std::map<std::string, std::pair<scs_telemetry_channel_callback_t, scs_context_t>> channels;
+};
+TruckGame g_truck;
+SCSAPI_RESULT truck_event(const scs_event_t e, const scs_telemetry_event_callback_t f, const scs_context_t) { g_truck.events[e] = f; return SCS_RESULT_ok; }
+SCSAPI_RESULT truck_channel(const scs_string_t n, const scs_u32_t, const scs_value_type_t, const scs_u32_t, const scs_telemetry_channel_callback_t f, const scs_context_t c) {
+  g_truck.channels[n] = {f, c};
+  return SCS_RESULT_ok;
+}
+
+void check_truck(const std::function<void(bool, const std::string&, bool)>& check) {
+  const auto pack = packs::read_pack(std::string_view(R"j({"schema": 2, "id": "truck-test", "name": "Truck", "version": 1, "runs": ["truck.exe"],
+    "from": {"t": {"kind": "udp", "port": 29173, "json": true}},
+    "reads": [{"as": "e", "of": "t", "take": {"event": "/event", "money": "/revenue", "cargo": "/cargo", "speed": "/speed", "damage": "/damage"}}],
+    "rules": [{"on": "e", "when": "e.event == 'job.delivered'", "mark": {"label": "Delivered {e.cargo} for {e.money}"}},
+              {"on": "e", "when": "e.event == 'tick' and e.damage > 0.2", "gap_ms": 60000, "mark": {"label": "Tick {e.speed} {round(e.damage * 100)}"}}]})j"), nullptr);
+  const HMODULE dll = LoadLibraryW((paths::exe_dir() / L"LobbyTapesTruck.dll").c_str());
+  if (!pack || !dll) return check(false, std::format("the truck add-on loads (error {})", GetLastError()), true);
+  const auto init = reinterpret_cast<decltype(&scs_telemetry_init)>(reinterpret_cast<void*>(GetProcAddress(dll, "scs_telemetry_init")));
+  const auto stop = reinterpret_cast<decltype(&scs_telemetry_shutdown)>(reinterpret_cast<void*>(GetProcAddress(dll, "scs_telemetry_shutdown")));
+  std::mutex mu;
+  std::string got;
+  PackAdapter ad(*pack, {}, {}, "");
+  ad.start([] { return int64_t{0}; }, [&](const Marker& m) { std::lock_guard lk(mu); got += (got.empty() ? "" : ", ") + m.label; }, {});
+  Sleep(200);
+  scs_telemetry_init_params_v101_t p{};
+  p.register_for_event = truck_event;
+  p.register_for_channel = truck_channel;
+  const bool on = init && stop && init(SCS_TELEMETRY_VERSION_1_01, &p) == SCS_RESULT_ok && g_truck.events.contains(SCS_TELEMETRY_EVENT_gameplay) && g_truck.channels.size() == 5;
+  if (on) {
+    scs_value_t v{};
+    v.type = SCS_VALUE_TYPE_float;
+    for (auto& [name, c] : g_truck.channels) {
+      v.value_float.value = name == SCS_TELEMETRY_TRUCK_CHANNEL_speed ? -20.f : 0.25f;
+      c.first(name.c_str(), SCS_U32_NIL, &v, c.second);
+    }
+    scs_named_value_t a[4] = {};
+    a[0].name = "revenue"; a[0].index = SCS_U32_NIL; a[0].value.type = SCS_VALUE_TYPE_s64; a[0].value.value_s64.value = 9'000'000'000;
+    a[1].name = "cargo"; a[1].index = SCS_U32_NIL; a[1].value.type = SCS_VALUE_TYPE_string; a[1].value.value_string.value = "\"Milk\"";
+    a[2].name = "list"; a[2].index = 3;
+    const scs_telemetry_gameplay_event_t e{SCS_TELEMETRY_GAMEPLAY_EVENT_job_delivered, a};
+    g_truck.events[SCS_TELEMETRY_EVENT_gameplay](SCS_TELEMETRY_EVENT_gameplay, &e, nullptr);
+    g_truck.events[SCS_TELEMETRY_EVENT_frame_end](SCS_TELEMETRY_EVENT_frame_end, nullptr, nullptr);  // paused: nothing
+    Sleep(150);
+    g_truck.events[SCS_TELEMETRY_EVENT_started](SCS_TELEMETRY_EVENT_started, nullptr, nullptr);
+    g_truck.events[SCS_TELEMETRY_EVENT_frame_end](SCS_TELEMETRY_EVENT_frame_end, nullptr, nullptr);
+    for (int i = 0; i < 40; ++i) { { std::lock_guard lk(mu); if (got.find("Tick") != std::string::npos) break; } Sleep(50); }
+    stop();
+  }
+  ad.stop();
+  FreeLibrary(dll);
+  std::lock_guard lk(mu);
+  check(on && got == "Delivered \"Milk\" for 9000000000, Tick 20 25", "the truck add-on tells the app about jobs, speed and damage (" + got + ")", true);
 }
 
 }  // namespace
@@ -182,6 +247,24 @@ void check_packs(const fs::path& where, const std::function<void(bool, const std
   int died = 0;
   { std::lock_guard lk(mu); died = (int)std::count_if(got.begin(), got.end(), [](auto& m) { return m.label == "Died"; }); }
   say("a game's log, from the line where the recording started", "Died, once", ok && died == 1);
+  // A replay that the game saves after a match: what's in it goes back to when it was.
+  {
+    fs::create_directories(where / L"replays", ec);
+    SYSTEMTIME now;
+    GetLocalTime(&now);
+    const std::string about = std::format("{{\"mapDisplayName\": \"Testland\", \"dateTime\": \"{:02}.{:02}.{:04} {:02}:{:02}:{:02}\"}}", now.wDay, now.wMonth, now.wYear, now.wHour, now.wMinute, now.wSecond);
+    std::ofstream f(where / L"replays" / L"1.wotreplay", std::ios::binary);
+    for (uint32_t n : {0x11343212u, 1u, (uint32_t)about.size()}) f.write(reinterpret_cast<const char*>(&n), 4);
+    f << about;
+  }
+  const int64_t made = steady_ms() - t0;
+  bool replay = false;
+  for (int i = 0; i < 240 && !replay; ++i) { replay = has("Battle end: Testland"); Sleep(50); }
+  {
+    std::lock_guard lk(mu);
+    for (auto& m : got) if (m.label == "Battle end: Testland") replay = std::llabs(m.time_ms - made) < 1500;
+  }
+  say("a game's replay, saved after the match", "Battle end: Testland, where it was", replay);
   const std::string key = ad.match_key();
   check(ad.connected() && key.rfind("pk1|test-game|", 0) == 0, "game packs: a key for the crew's videos (" + key + ")", true);
   const int64_t s0 = steady_ms();
@@ -195,6 +278,7 @@ void check_packs(const fs::path& where, const std::function<void(bool, const std
   for (SOCKET s : {api, stream, out}) if (s != INVALID_SOCKET) closesocket(s);
   if (view) UnmapViewOfFile(view);
   if (mem) CloseHandle(mem);
+  check_truck(check);
   WSACleanup();
 
   // The store, for real: only a warning, this PC may be offline.

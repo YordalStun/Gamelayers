@@ -17,6 +17,8 @@ add_library(gl_common STATIC
   src/pack_expr.cpp
   src/pack_engine.cpp
   src/pack_io.cpp
+  src/pack_replay.cpp
+  src/unpack.cpp
   src/pack_index.cpp
   src/match.cpp
   src/util.cpp

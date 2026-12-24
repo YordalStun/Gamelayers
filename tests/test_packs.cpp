@@ -8,6 +8,8 @@
 #include "gl/pack_engine.h"
 #include "gl/pack_index.h"
 #include "gl/pack_io.h"
+#include "gl/pack_replay.h"
+#include "gl/unpack.h"
 #include "gl/util.h"
 #include "testing.h"
 
@@ -441,7 +443,76 @@ TEST("packs: switching things on in a game's own files, and back") {
   CHECK(apply_setup({{"kind", "xml"}, {"file", "{game}/no.xml"}, {"tag", {"udp"}}, {"set", {{"a", "1"}}}}, places, "T").what == SetupResult::NotThere);
   for (const char* f : {"{game}/x.exe", "{game}/x.dll", "{game}/x.bat", "{game}/x", "{game}/../x.ini", "C:/x.ini"})
     CHECK(apply_setup({{"kind", "file"}, {"file", f}, {"text", "x"}}, places, "T").what == SetupResult::Failed);
+  // An add-on of ours: copied from next to the app, taken away again, and only the ones there are.
+  std::filesystem::create_directories(d / "app");
+  std::ofstream(d / "app" / "LobbyTapesTruck.dll", std::ios::binary) << "MZ";
+  const json add = {{"kind", "add_on"}, {"name", "truck"}};
+  const Places with_app = {{"game", d / "cfg"}, {"app", d / "app"}};
+  CHECK(apply_setup(add, places, "T").what == SetupResult::NotThere);
+  CHECK(apply_setup(add, with_app, "T").what == SetupResult::Done);
+  CHECK(apply_setup(add, with_app, "T").what == SetupResult::Already);
+  CHECK_EQ(read_file(d / "cfg" / "plugins" / "LobbyTapesTruck.dll").value_or(""), "MZ");
+  undo_setup(add, with_app, "T");
+  CHECK(!std::filesystem::exists(d / "cfg" / "plugins" / "LobbyTapesTruck.dll"));
+  CHECK(!wrong_setup({{"kind", "add_on"}, {"name", "../x"}}).empty());
+  CHECK(!wrong_path("{app}/x.txt", false).empty());
   std::filesystem::remove_all(d);
+}
+
+// ---------------------------------------------------------------- replays
+
+namespace {
+std::string u32_text(uint32_t n) { return std::string(reinterpret_cast<const char*>(&n), 4); }
+std::string tanks_file(const std::vector<std::string>& parts) {
+  std::string f = u32_text(0x11343212) + u32_text((uint32_t)parts.size());
+  for (auto& p : parts) f += u32_text((uint32_t)p.size()) + p;
+  return f + "and then the battle itself";
+}
+std::string told(const std::vector<ReplayEvent>& v, int64_t end) {
+  std::string o;
+  for (auto& e : v) o += std::format("{} {} ", (e.unix_ms - end) / 1000, e.what.value("event", ""));
+  return o;
+}
+}  // namespace
+
+TEST("packs: a Heroes of the Storm replay (a made-up match)") {
+  const auto file = read_file(samples_dir() / "made-up.StormReplay");
+  CHECK(file.has_value());
+  if (!file) return;
+  const int64_t end = 1'766'577'600'000;
+  const auto r = read_replay("storm", *file, "C:\\Heroes of the Storm\\Accounts\\77\\2-Hero-1-1000\\Replays\\Multiplayer\\x.StormReplay", end, 0);
+  CHECK(r.has_value());
+  if (!r) return;
+  CHECK_EQ(told(*r, end), "-261 start -200 death -100 death 0 death 0 end ");
+  const json &kill = (*r)[1].what, &mine = (*r)[2].what, &other = (*r)[3].what;
+  CHECK(kill["by_me"] == true && kill["mine"] == false && kill["victim"] == "Ann" && kill["victim_hero"] == "Jaina" && kill["killers"] == 2);
+  CHECK(mine["mine"] == true && mine["by_me"] == false && other["by_me"] == false);
+  CHECK(r->back().what["won"] == true && r->back().what["map"] == "Cursed Hollow" && r->back().what["hero"] == "Muradin");
+  // Zoë, on her own PC: another view of the same match.
+  const auto z = read_replay("storm", *file, "/Accounts/78/2-Hero-1-1002/Replays/x", end + 1500, 0);
+  CHECK(z && (*z)[1].what["by_me"] == true && (*z)[3].what["by_me"] == true && (*z)[1].what["id"] == kill["id"] && (*z)[1].what["me"] == "Zo\xC3\xAB");
+  // Whoever it was: no guesses.
+  const auto n = read_replay("storm", *file, "x.StormReplay", end, 0);
+  CHECK(n && !(*n)[1].what.contains("by_me") && !n->back().what.contains("won"));
+  for (size_t cut : {0u, 3u, 500u, 1030u, 1100u, 1700u}) CHECK(!read_replay("storm", file->substr(0, cut), "x", end, 0));
+}
+
+TEST("packs: World of Tanks and World of Warships replays") {
+  const int64_t written = *parse_utc_iso("2026-12-24T19:20:00Z");
+  const std::string about = R"({"playerName": "Bob", "mapDisplayName": "Prokhorovka", "playerVehicle": "ussr-T-34", "dateTime": "24.12.2026 20:15:31"})";
+  const std::string result = R"([{"arenaUniqueID": 123456789012345678, "common": {"winnerTeam": 1, "duration": 200}, "personal": {"avatar": {"x": 1}, "1234": {"damageDealt": 2550, "kills": 4, "team": 1, "deathReason": -1}}}, {}, {}])";
+  const auto r = read_replay("tanks", tanks_file({about, result}), "x", written, 3600);  // their clock is an hour ahead of UTC
+  CHECK(r && r->size() == 2);
+  if (!r) return;
+  CHECK_EQ(told(*r, written), "-269 start -24 end ");
+  const json& e = (*r)[1].what;
+  CHECK(e["won"] == true && e["draw"] == false && e["kills"] == 4 && e["damage"] == 2550 && e["survived"] == true && e["id"] == "123456789012345678" && (*r)[0].what["map"] == "Prokhorovka");
+  const auto left = read_replay("tanks", tanks_file({about}), "x", written, 3600);  // left before it was over
+  CHECK(left && !(*left)[1].what.contains("won") && (*left)[1].unix_ms == written);
+  CHECK(!read_replay("tanks", tanks_file({"{}"}), "x", written, 0));
+  CHECK(!read_replay("tanks", tanks_file({about}).substr(0, 60), "x", written, 0));
+  CHECK(!read_replay("tanks", "", "x", written, 0));
+  CHECK(!read_replay("chess", "x", "x", written, 0));
 }
 
 // ---------------------------------------------------------------- the store's list

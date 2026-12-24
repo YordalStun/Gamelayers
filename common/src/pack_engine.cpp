@@ -1,5 +1,6 @@
 #include "gl/pack_engine.h"
 #include "gl/pack_io.h"
+#include "gl/pack_replay.h"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -230,6 +231,7 @@ static bool read_all(const json& j, Pack2& p, Reader& r) {
     // Only this PC is ever asked.
     if (kind == "http" && r.text(s, "url").rfind("http://127.0.0.1:", 0) != 0) return r.bad(name + " needs a \"url\" that starts with http://127.0.0.1:");
     if (kind == "memory" && (r.text(s, "name", 80).empty() || r.whole(s, "size", 0, 4'000'000) < 1)) return r.bad(name + " needs a \"name\" and a \"size\"");
+    if (kind == "replay" && !knows_replay(r.text(s, "format", 20))) return r.bad(name + ": nobody can read that \"format\" of replay");
     if (kind == "log" || kind == "replay") {
       if (!s.contains("files") || !s["files"].is_array() || s["files"].empty()) return r.bad(name + " needs \"files\"");
       for (auto& f : s["files"]) if (const auto w = f.is_string() ? wrong_path(f.get<std::string>(), true) : "a file is a text"; !w.empty()) return r.bad(name + ": " + w);
@@ -271,7 +273,7 @@ static bool read_all(const json& j, Pack2& p, Reader& r) {
     if (!p.from.contains(d.of)) return r.bad(d.as + " reads from \"" + d.of + "\", which isn't in \"from\"");
     if (!good_pointer(d.each) || !good_pointer(d.id)) return r.bad(d.as + ": \"each\" and \"id\" look like /this/there");
     const auto kind = p.from[d.of]["kind"].get<std::string>();
-    const bool raw = kind == "udp" || kind == "memory";
+    const bool raw = (kind == "udp" && !p.from[d.of].value("json", false)) || kind == "memory";
     const json take = x.value("take", json::object());
     if (!take.is_object() || take.empty()) return r.bad(d.as + " takes nothing");
     for (auto& [name, how] : take.items()) {

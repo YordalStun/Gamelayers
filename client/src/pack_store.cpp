@@ -8,6 +8,7 @@
 #include "guard.h"
 #include "http.h"
 #include "pack_adapter.h"
+#include "paths.h"
 #include "server_link.h"
 #include "update_fetch.h"
 
@@ -44,6 +45,7 @@ std::string trouble(int status) {
 }  // namespace
 
 PackStore::PackStore(fs::path folder, const fs::path& test_packs) : dir_(std::move(folder)), user_(user_places()) {
+  user_["app"] = paths::exe_dir();  // our own add-ons are here; packs can't name this place
   load();
   if (!test_packs.empty())
     if (const auto x = packs::read_index(read_file(test_packs / L"index.json").value_or(""))) index_ = *x;
@@ -304,7 +306,7 @@ void PackStore::seen(const std::string& id, const std::wstring& exe) {
 bool PackStore::waits_for_game(const packs::Pack2& p) const {
   std::lock_guard lk(mu_);
   const bool known = state_.contains("exe") && state_["exe"].is_object() && state_["exe"].contains(p.id);
-  return !known && std::any_of(p.setup.begin(), p.setup.end(), [](auto& s) { return s.value("file", "").rfind("{game", 0) == 0; });
+  return !known && std::any_of(p.setup.begin(), p.setup.end(), [](auto& s) { return s.value("file", "").rfind("{game", 0) == 0 || s.value("kind", "") == "add_on"; });
 }
 
 bool PackStore::switch_on(const packs::Pack2& p) {

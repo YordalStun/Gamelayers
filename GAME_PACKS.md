@@ -45,6 +45,9 @@ reaches everyone without an app update. The ones on a PC update themselves.
 | `memory` | Shared memory by `name` and `size`; `make` when the game waits for somebody to make it |
 | `irsdk` | iRacing's memory, which describes itself |
 | `log` | `files` that the game writes. `time`: a pattern with hours, minutes, seconds (and a fraction) at the start of a line; `utc`; `running` when it's seconds since the start. `json`: lines that are JSON are read too |
+| `replay` | `files` that the game saves after a match, in a `format` the app can read: `storm` (Heroes of the Storm) or `tanks` (World of Tanks, World of Warships). What they tell is in `common/include/gl/pack_replay.h` |
+
+`udp` with `json`: the packets are JSON.
 
 Files start with a place: `{game}` (the folder of the program), `{game1}`..`{game3}` (that many folders up), `{documents}`,
 `{local}`, `{locallow}`, `{roaming}`. `*` and `?` work in files that are read, never in files that are changed, and no path leaves its place.
@@ -78,6 +81,9 @@ What can be in `when` and between `{ }` is in `common/include/gl/pack_expr.h`. W
 {"kind": "xml", "file": "{documents}/My Games/Game/config.xml", "tag": ["udp"], "set": {"enabled": "true"}}
 {"kind": "file", "file": "{game}/cfg/our.cfg", "text": "... {token} ..."}
 ```
+
+`{"kind": "add_on", "name": "truck"}` puts one of the app's own add-ons in the game's folder: the one for Euro Truck Simulator 2
+(`client/truck/plugin.cpp`, made with the game's official kit). A pack can only name add-ons that come with the app.
 
 Only `.ini .cfg .config .xml .json .txt`, only in those places. A copy of a changed file stays next to it, and removing the pack puts it back.
 

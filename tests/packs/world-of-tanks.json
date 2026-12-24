@@ -1,0 +1,27 @@
+{
+  "feed": [
+    {"t": 10000, "json": "replay", "data": {"event": "start", "map": "Prokhorovka", "me": "Bob", "vehicle": "ussr-T-34", "id": "77"}},
+    {
+      "t": 400000,
+      "json": "replay",
+      "data": {
+        "event": "end",
+        "map": "Prokhorovka",
+        "me": "Bob",
+        "vehicle": "ussr-T-34",
+        "id": "77",
+        "won": true,
+        "draw": false,
+        "kills": 4,
+        "damage": 2550,
+        "survived": true
+      }
+    },
+    {"t": 500000, "json": "replay", "data": {"event": "start", "map": "Prokhorovka", "me": "Bob", "vehicle": "ussr-T-34"}},
+    {"t": 700000, "json": "replay", "data": {"event": "end", "map": "Prokhorovka", "me": "Bob", "vehicle": "ussr-T-34"}}
+  ],
+  "marks": ["0:10.0 Battle: Prokhorovka", "6:40.0 Won: 4 kills, 2550 damage !", "8:20.0 Battle: Prokhorovka", "11:40.0 Battle over"],
+  "stats": {"battles": 2, "wins": 1, "kills": 4, "damage": 2550},
+  "shared": 2,
+  "match": "77"
+}

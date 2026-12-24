@@ -4,8 +4,11 @@
 #include <windows.h>
 #include <shlobj.h>
 #include <algorithm>
+#include <chrono>
+#include <map>
 #include <ctime>
 #include "gl/log.h"
+#include "gl/pack_replay.h"
 #include "gl/util.h"
 #include "guard.h"
 #include "http.h"
@@ -126,6 +129,7 @@ void PackAdapter::listen(const std::string& source, const json& how) {
   else if (kind == "memory" || kind == "irsdk") memory(source, how, kind == "irsdk");
   else if (kind == "log") log(source, how);
   else if (kind == "http_in") posts(source, how);
+  else if (kind == "replay") replay(source, how);
   if (net) WSACleanup();
 }
 
@@ -183,6 +187,7 @@ void PackAdapter::tcp(const std::string& source, const json& how) {
 
 void PackAdapter::udp(const std::string& source, const json& how) {
   const int port = how.value("port", 0);
+  const bool text = how.value("json", false);
   bool told = false;
   while (!stop_) {
     SOCKET s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
@@ -203,6 +208,11 @@ void PackAdapter::udp(const std::string& source, const json& how) {
     while (!stop_) {
       const int n = recv(s, (char*)buf.data(), (int)buf.size(), 0);
       if (n <= 0) continue;
+      if (text) {
+        const auto j = json::parse(std::string_view((const char*)buf.data(), (size_t)n), nullptr, false);
+        if (!j.is_discarded()) feed([&](packs::Engine& e, int64_t rec, int64_t unix) { e.json(source, j, rec, unix); });
+        continue;
+      }
       feed([&](packs::Engine& e, int64_t rec, int64_t unix) { e.bytes(source, {buf.data(), (size_t)n}, rec, unix); });
     }
     closesocket(s);
@@ -248,6 +258,40 @@ void PackAdapter::log(const std::string& source, const json& how) {
       log_info("pack {}: reading {}", pack_.id, narrow(said.filename().wstring()));
     }
     nap(200);
+  }
+}
+
+// Games that save a replay after a match: it says what happened, and when. The recording is still running
+// then, or has just stopped, so the moments go back to where they belong.
+void PackAdapter::replay(const std::string& source, const json& how) {
+  const auto files = how["files"].get<std::vector<std::string>>();
+  const std::string format = how.value("format", "");
+  std::map<fs::path, fs::file_time_type> done;  // read, or from before
+  for (auto& [f, t] : packs::matching_files(files, places_)) done[f] = t;
+  std::map<fs::path, std::pair<fs::file_time_type, uintmax_t>> growing;
+  for (bool last = false; !last;) {
+    nap(3000);
+    last = stop_;  // one more look: the game was closed right after the match
+    for (auto& [f, t] : packs::matching_files(files, places_)) {
+      if (const auto d = done.find(f); d != done.end() && d->second == t) continue;
+      std::error_code ec;
+      const auto size = fs::file_size(f, ec);
+      if (ec || size > 200'000'000) continue;
+      auto& g = growing[f];
+      const bool still = g == std::pair{t, size};
+      g = {t, size};
+      if (!still && !last) continue;  // being written
+      const auto text = read_file(f);
+      const int64_t written = unix_ms() - (int64_t)std::chrono::duration_cast<std::chrono::milliseconds>(fs::file_time_type::clock::now() - t).count();
+      const auto events = text ? packs::read_replay(format, *text, narrow(f.wstring()), written, utc_offset_s()) : std::nullopt;
+      done[f] = t;
+      log_info("pack {}: {} {}", pack_.id, narrow(f.filename().wstring()), events ? std::format("has {} events", events->size()) : "can't be read");
+      if (!events) continue;
+      for (auto& e : *events) {
+        const int64_t late = unix_ms() - e.unix_ms, here = elapsed_ ? elapsed_() : 0;
+        feed([&](packs::Engine& x, int64_t rec, int64_t unix) { x.json(source, e.what, rec, unix, late > here); }, std::max<int64_t>(0, late));
+      }
+    }
   }
 }
 

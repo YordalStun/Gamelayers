@@ -90,6 +90,16 @@ target_link_libraries(LobbyTapes PRIVATE gl_common gl_ffmpeg
   mmdevapi ole32 oleaut32 uuid avrt ksuser winmm
   winhttp bcrypt ncrypt version psapi mfplat mfplay mfreadwrite mfuuid propsys crypt32 comctl32 comdlg32 uxtheme dwmapi shcore shell32 user32 gdi32 advapi32 iphlpapi ws2_32)
 
+# The add-on for Euro Truck Simulator 2 (see truck/plugin.cpp). It's on its own: the game loads it.
+add_library(LobbyTapesTruck MODULE truck/plugin.cpp)
+set_target_properties(LobbyTapesTruck PROPERTIES PREFIX "" OUTPUT_NAME LobbyTapesTruck)
+target_include_directories(LobbyTapesTruck SYSTEM PRIVATE "${CMAKE_SOURCE_DIR}/third_party/scs-sdk/include")
+target_compile_options(LobbyTapesTruck PRIVATE -Wall -Wextra -Os)
+target_link_options(LobbyTapesTruck PRIVATE -s)
+target_link_libraries(LobbyTapesTruck PRIVATE ws2_32)
+add_dependencies(LobbyTapes LobbyTapesTruck)
+target_include_directories(LobbyTapes SYSTEM PRIVATE "${CMAKE_SOURCE_DIR}/third_party/scs-sdk/include")  # the self-test plays the game
+
 # FFmpeg DLLs next to the exe, so it runs straight from the build folder.
 add_custom_command(TARGET LobbyTapes POST_BUILD
   COMMAND ${CMAKE_COMMAND} -E copy_if_different ${GL_FFMPEG_DIR}/bin/avcodec-62.dll ${GL_FFMPEG_DIR}/bin/avformat-62.dll
