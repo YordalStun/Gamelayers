@@ -82,6 +82,7 @@ if [ "$PLATFORM" = "win64" ]; then
   check_deps "$D"
   (cd "$OUT" && zip -qr "LobbyTapesServer-$LABEL-win64.zip" "LobbyTapesServer-$LABEL-win64")
   mkdir -p "$OUT/tests" && cp "$BUILD/tests/gl_tests.exe" "$OUT/tests/"
+  cp -r "$ROOT/packs" "$OUT/tests/packs" && cp -r "$ROOT/tests/packs" "$OUT/tests/samples"
 else
   D="$OUT/LobbyTapesServer-$LABEL-$PLATFORM"; rm -rf "$D"; mkdir -p "$D"
   cp "$BUILD/server/gl_server" "$D/"

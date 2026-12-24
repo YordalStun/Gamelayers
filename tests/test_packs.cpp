@@ -282,10 +282,14 @@ std::vector<uint8_t> unhex(const std::string& s) {
   for (size_t i = 0; i + 1 < s.size(); i += 2) b.push_back((uint8_t)std::stoi(s.substr(i, 2), nullptr, 16));
   return b;
 }
+// Where the packs and their samples are: in the source, or next to the tests when they run on another PC.
+std::filesystem::path near_tests(const char* in_source, const char* here) { std::error_code ec; return std::filesystem::is_directory(in_source, ec) ? in_source : here; }
+std::filesystem::path packs_dir() { return near_tests(GL_PACKS_DIR, "tests/packs"); }
+std::filesystem::path samples_dir() { return near_tests(GL_PACK_SAMPLES_DIR, "tests/samples"); }
 std::vector<std::filesystem::path> pack_dirs() {
   std::vector<std::filesystem::path> v;
   std::error_code ec;
-  for (auto& e : std::filesystem::directory_iterator(GL_PACKS_DIR, ec)) if (e.is_directory()) v.push_back(e.path());
+  for (auto& e : std::filesystem::directory_iterator(packs_dir(), ec)) if (e.is_directory()) v.push_back(e.path());
   std::sort(v.begin(), v.end());
   return v;
 }
@@ -301,7 +305,7 @@ TEST("packs: every pack in the store finds the moments in its sample") {
     const auto p = text ? read_pack(std::string_view(*text), &why) : std::nullopt;
     if (!p) { gltest::fail(__FILE__, __LINE__, id + ": " + why); continue; }
     if (p->id != id) gltest::fail(__FILE__, __LINE__, id + " calls itself " + p->id);
-    const auto sample = read_file(std::filesystem::path(GL_PACK_SAMPLES_DIR) / (id + ".json"));
+    const auto sample = read_file(samples_dir() / (id + ".json"));
     if (!sample) { gltest::fail(__FILE__, __LINE__, id + " has no sample"); continue; }
     const auto s = json::parse(*sample, nullptr, false);
     if (s.is_discarded()) { gltest::fail(__FILE__, __LINE__, id + ": the sample is wrong"); continue; }
@@ -443,13 +447,13 @@ TEST("packs: switching things on in a game's own files, and back") {
 // ---------------------------------------------------------------- the store's list
 
 TEST("packs: the store's list has every pack, and finds them") {
-  const auto text = read_file(std::filesystem::path(GL_PACKS_DIR) / "index.json");
+  const auto text = read_file(packs_dir() / "index.json");
   const auto x = read_index(text.value_or(""));
   CHECK(x.has_value());
   if (!x) return;
   CHECK_EQ(x->packs.size(), pack_dirs().size());  // else: tools/make-pack-index.py
   for (auto& p : x->packs) {
-    const auto f = read_file(std::filesystem::path(GL_PACKS_DIR) / p.id / "pack.json").value_or("");
+    const auto f = read_file(packs_dir() / p.id / "pack.json").value_or("");
     const auto full = read_pack(std::string_view(f), nullptr);
     if ((int64_t)f.size() != p.size || !full || full->version != p.version || full->name != p.name) gltest::fail(__FILE__, __LINE__, p.id + ": run tools/make-pack-index.py");
     if (full && (p.needs == StorePack::Steps) != !full->guide.empty()) gltest::fail(__FILE__, __LINE__, p.id + ": the guide");
