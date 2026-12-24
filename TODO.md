@@ -283,6 +283,9 @@ For a LAN party: the owner switches it on for a day under Crew > Admin > LAN Mod
   - **Forest**, the default.
   - **Deep Sea** (6.4).
   - **Low performance mode**: the look the app has today, with today's splash and badge. No moving backgrounds, page changes or theme sounds, so it is the lightest on the PC.
+- [ ] **Theme picker right after the first setup (approved 24 Dec 2026).** Built after the first release with the 4K film. Draft: https://claude.ai/artifact/1zdu6ZRYnsogvz12aCaA3M (private to the owner).
+  - Forest is selected from the start. A PC that did badly in the test starts on low performance; it can still be changed.
+  - Changing theme is worked out live from the two pictures: the light in the old one swells into beams, and the new one comes in through them, bright parts first. About 2 seconds. Nothing is rendered for it, so it works with every pack, also ones the app has never seen.
 - [ ] Each theme sets the page backgrounds, the page transitions, the splash and the in-game badge.
 - [ ] **The new clip screens get a Forest and a Deep Sea version too** (user, 24 Dec 2026): the clip editor, the sound mixer, the crew timeline, full screen and the Save clip window. Build them so colours, panels and pictures come from the theme. Drafts of the themed looks first.
 - [ ] The same goes for screens made after the theme drafts: the crew panel, multicam and the LAN Mode page.
@@ -333,6 +336,13 @@ For a LAN party: the owner switches it on for a day under Crew > Admin > LAN Mod
 - Approval page: https://claude.ai/artifact/KMJjtSWiXknN9KmKjSHz53 (private to the owner).
 - [ ] Full-quality render: go-ahead given on 22 December 2026. Backgrounds and moving water first, then the final videos.
 - [ ] Forest and Deep Sea final videos go on their approval pages.
+
+### 6.4b Third theme pack: Cabin (wanted, after the first release)
+- Asked for on 24 December 2026, after seeing the cabin in the theme picker draft.
+- The cosy hut from the first setup: log walls, a stone fireplace, lanterns, candles and the forest outside the window. The 4K walk already shows it from the door to the fire.
+- Realistic, like the other two. The fire keeps its agreed sound: a soft low roar with a few soft pops, no crackle and no hiss.
+- [ ] Drafts first, for approval: every main page, each page change different, splash, in-game badge with the big moments, sounds, and the clip screens.
+- [ ] Then the full-quality render, and a theme pack like Forest and Deep Sea.
 
 ### 6.5 First setup (built, with draft videos)
 The three old welcome pages are gone. The new setup is in the app: `client/src/ui/setup.*`, drawn over a film of one walk through the forest. The film is separate from the app (see `docs/RELEASES.md`), so better pictures can come later without a new app. Without the film, or in low performance mode, the same screens fade into each other.
