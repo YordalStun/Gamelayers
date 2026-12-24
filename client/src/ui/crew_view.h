@@ -36,6 +36,7 @@ class CrewView {
 
   void create(HINSTANCE inst, HWND parent, CrewHub* hub);
   HWND hwnd() const { return hwnd_; }
+  void picture_moved() { cv_.picture_soon(); }  // the theme's picture behind it is another one
   void visible(bool on);                                      // shown or hidden: starts and stops asking the server
   void open(Page p);
   Page page() const { return page_; }

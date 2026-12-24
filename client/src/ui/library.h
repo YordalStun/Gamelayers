@@ -65,6 +65,24 @@ class LibraryWindow {
   void offer_pack(const std::string& id, const std::wstring& name, const std::wstring& tells) { offer_ = {id, name, tells}; if (hwnd_) InvalidateRect(hwnd_, nullptr, FALSE); }
   std::function<void(const std::string& id, bool yes)> on_offer;
   void close_settings_page();
+  // Picking a theme (look_picker.cpp). first: right after the first setup, or the first time this app has themes.
+  struct ThemeCard {
+    std::string id;
+    std::wstring name, line;
+    std::filesystem::path picture;       // empty: the app's own look
+    bool here = false, busy = false, needs_app = false;
+    int percent = 0;
+    std::wstring trouble;
+  };
+  void set_themes(std::vector<ThemeCard> cards) { themes_ = std::move(cards); if (page_ == Page::Look && hwnd_) InvalidateRect(hwnd_, nullptr, FALSE); }
+  void pick_look(bool first, bool slow, const std::string& now);
+  bool picking() const { return page_ == Page::Look; }
+  bool at_home() const { return page_ == Page::Home; }
+  std::function<void(const std::string& id)> on_try_theme;   // it's clicked: show it
+  std::function<void(const std::string& id)> on_take_theme;  // "Start with Forest", "Done"
+  void picture_moved();                  // the theme's picture is another one now
+  std::function<void()> on_settings_picture;
+  void set_in_game(bool on) { if (in_game_ != on) in_game_ = on, picture_rest(); }
   // What's known about the crew, and the page that shows it.
   void set_crew(CrewHub* hub, CrewView* view);
   // Where clips go and what they were last saved as; `on_clip_choices` when that changes.
@@ -90,7 +108,7 @@ class LibraryWindow {
   void show_crew_tab() { tab_ = 2; InvalidateRect(hwnd_, nullptr, FALSE); }
 
  private:
-  enum class Page { Home, Game, Match, Crew, Packs, Settings };
+  enum class Page { Home, Game, Match, Crew, Packs, Settings, Look };
   struct Angle {           // a friend's view of the open match
     int video = -1;        // into the crew's videos
     std::wstring name;
@@ -147,6 +165,13 @@ class LibraryWindow {
   LRESULT handle(UINT, WPARAM, LPARAM);
   void paint();
   void place_child();                  // the Crew or Settings page, below the header
+  void paint_look();
+  void wear_caption();                   // the window's own bar, in the theme's colour
+  bool look_click(int id, int arg);
+  bool look_key(WPARAM key);
+  void take_look();
+  void try_look(const std::string& id);
+  void picture_rest();                   // moves or stands still, and which place it shows
   void watch(const CrewVideo& v);
   void share_clip(int clip);
   std::wstring share_state(const nlohmann::json& clip) const;  // "Shared", "Sending…" or nothing
@@ -304,6 +329,9 @@ class LibraryWindow {
   HWND hwnd_ = nullptr;
   RECT born_{};  // where it was made: still there when it is first shown? Then it goes to the middle of the screen
   HWND settings_view_ = nullptr;
+  std::vector<ThemeCard> themes_;
+  struct { bool first = false, slow = false; std::string id; Page back = Page::Home; } look_;
+  bool active_ = false, in_game_ = false;
   PacksView* packs_view_ = nullptr;
   struct { std::string id; std::wstring name, tells; } offer_;
   void paint_offer();

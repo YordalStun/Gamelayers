@@ -24,7 +24,9 @@ class SettingsWindow {
   std::function<void(const Config&)> on_changed;
   std::function<void()> on_open_crew;      // the Crew page: connecting, your name, password, PCs
   std::function<void()> on_selftest;       // run the self-test, show the result
-  std::function<void()> on_first_setup;    // go through the first setup again
+  std::function<void()> on_first_setup;
+  std::function<void()> on_theme;      // "Change theme"
+  void set_theme_text(const std::wstring& t) { if (theme_text_ != t) { theme_text_ = t; if (hwnd_) InvalidateRect(hwnd_, nullptr, FALSE); } }    // go through the first setup again
   std::function<void()> on_update;         // look for a new version, or restart into the one that's ready
 
   std::function<void()> on_bench_start;    // the user said yes to the PC test
@@ -39,6 +41,7 @@ class SettingsWindow {
   void set_cfg(const Config& c) { cfg_ = c; if (hwnd_) InvalidateRect(hwnd_, nullptr, FALSE); }
   void set_bench(const BenchView& v) { bench_ = v; if (hwnd_) InvalidateRect(hwnd_, nullptr, FALSE); }
   HWND hwnd() const { return hwnd_; }
+  void picture_moved() { cv_.picture_soon(); }  // the theme's picture behind it is another one
 
  private:
   static LRESULT CALLBACK proc(HWND, UINT, WPARAM, LPARAM);
@@ -54,7 +57,7 @@ class SettingsWindow {
   bool child_ = false;
   Canvas cv_;
   Config cfg_;
-  std::wstring build_, server_text_, update_text_;
+  std::wstring build_, server_text_, update_text_, theme_text_;
   bool update_ready_ = false, update_busy_ = false;
   bool server_configured_ = false;
   int page_ = 0;

@@ -21,7 +21,8 @@ class FilmClip {
  public:
   using Frame = std::shared_ptr<AVFrame>;
   // Starts decoding at once, so it can be opened before it's needed. A loop goes on for ever.
-  FilmClip(const GpuDevice* gpu, fs::path file, bool loop);
+  // Without a card, `threads` of the processor do it (0: as many as it likes).
+  FilmClip(const GpuDevice* gpu, fs::path file, bool loop, int threads = 0);
   ~FilmClip();
   FilmClip(const FilmClip&) = delete;
   FilmClip& operator=(const FilmClip&) = delete;
@@ -41,6 +42,7 @@ class FilmClip {
 
   fs::path file_;
   bool loop_;
+  int threads_;
   std::atomic<int64_t> frames_{0};
   std::atomic<double> fps_{30};
   std::atomic<bool> failed_{false}, stop_{false};

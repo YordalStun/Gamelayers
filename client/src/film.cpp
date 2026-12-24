@@ -72,7 +72,7 @@ struct Input {
     av_buffer_unref(&hw);
     avformat_close_input(&in);
   }
-  bool open(const fs::path& file, AVMediaType type, const GpuDevice* gpu, std::string* err) {
+  bool open(const fs::path& file, AVMediaType type, const GpuDevice* gpu, std::string* err, int threads = 0) {
     const AVCodec* codec = nullptr;
     int r = avformat_open_input(&in, u8(file).c_str(), nullptr, nullptr);
     if (r >= 0) r = avformat_find_stream_info(in, nullptr);
@@ -89,7 +89,7 @@ struct Input {
         dec->get_format = on_the_card;
         dec->extra_hw_frames = (int)kAhead + 3;
       } else {
-        dec->thread_count = 0;
+        dec->thread_count = threads;
       }
     }
     if ((r = avcodec_open2(dec, codec, nullptr)) < 0) { *err = av_err(r); return false; }
@@ -99,7 +99,7 @@ struct Input {
 
 }  // namespace
 
-FilmClip::FilmClip(const GpuDevice* gpu, fs::path file, bool loop) : file_(std::move(file)), loop_(loop) {
+FilmClip::FilmClip(const GpuDevice* gpu, fs::path file, bool loop, int threads) : file_(std::move(file)), loop_(loop), threads_(threads) {
   th_ = std::thread([this, gpu] {
     guarded("playing a clip", [&] { run(gpu); });
     if (frames_ == 0) failed_ = true;
@@ -146,7 +146,7 @@ bool FilmClip::put(Frame f, int64_t index) {
 void FilmClip::run(const GpuDevice* gpu) {
   Input v;
   std::string err;
-  if (!v.open(file_, AVMEDIA_TYPE_VIDEO, gpu, &err)) {
+  if (!v.open(file_, AVMEDIA_TYPE_VIDEO, gpu, &err, threads_)) {
     log_warn("film: {} can't be played: {}", narrow(file_.filename().wstring()), err);
     return;
   }

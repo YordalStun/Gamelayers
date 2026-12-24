@@ -26,6 +26,8 @@ jobs:
         with:
           fetch-depth: 0   # full history: the build number is the commit count
 
+      - name: The list of themes fits the files
+        run: python3 tools/make-theme-index.py --check
       - name: Install MinGW-w64
         run: |
           # The download server hung for 20 minutes once: give up sooner and try again.
@@ -401,6 +403,17 @@ jobs:
           $p = Start-Process ./client/LobbyTapes.exe -ArgumentList "--screenshots","$env:RUNNER_TEMP\shots" -Wait -PassThru -NoNewWindow
           Get-Content "$env:LOCALAPPDATA\LobbyTapes\logs\screenshots.log" -ErrorAction SilentlyContinue
           Get-ChildItem "$env:RUNNER_TEMP\shots" -ErrorAction SilentlyContinue | Out-Host
+          if ($p.ExitCode -ne 0) { throw "screenshots failed ($($p.ExitCode))" }
+
+      - name: The same pages in the Forest theme, and the theme picker
+        if: success() || failure()
+        shell: pwsh
+        run: |
+          if (-not (Test-Path ./client/LobbyTapes.exe)) { Write-Host "Client not built yet"; exit 0 }
+          $env:PATH = "$env:SystemRoot\system32;$env:SystemRoot;$env:SystemRoot\System32\Wbem"
+          $env:LOBBYTAPES_LOOK = (Resolve-Path src/themes/forest).Path
+          $p = Start-Process ./client/LobbyTapes.exe -ArgumentList "--screenshots","$env:RUNNER_TEMP\shots\forest" -Wait -PassThru -NoNewWindow
+          Select-String -Path "$env:LOCALAPPDATA\LobbyTapes\logs\screenshots.log" -Pattern "ERROR|FAILED|theme|t\d-" -ErrorAction SilentlyContinue
           if ($p.ExitCode -ne 0) { throw "screenshots failed ($($p.ExitCode))" }
 
       - name: Upload screenshots

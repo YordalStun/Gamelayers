@@ -71,7 +71,7 @@ void apply_safe(Config& c, bool good_graphics) {
   c.live_codec = "h264";
   c.encoder = "auto";
   c.archive_enabled = false;  // whether this PC can shrink and play them isn't known without the test
-  c.theme = good_graphics ? "forest" : "low";
+  if (!c.theme_picked) c.theme = good_graphics ? "forest" : "low";
 }
 
 std::string archive_takes(double speed) {

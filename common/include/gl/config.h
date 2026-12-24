@@ -63,7 +63,8 @@ struct Config {
 
   // General
   bool start_with_windows = false;
-  std::string theme = "forest";      // forest | low (no moving pictures)
+  std::string theme = "forest";      // the folder of a theme, or low: the app's own look, nothing moves
+  bool theme_picked = false;         // it was chosen: until then the app asks
   bool animations = true;
   bool welcome_done = false;         // the first setup was finished or skipped
   int64_t lan_told = 0;              // the LAN party this PC has already said hello to

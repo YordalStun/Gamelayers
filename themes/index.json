@@ -1,0 +1,127 @@
+{
+ "schema": 1,
+ "serial": 1,
+ "themes": [
+  {
+   "id": "forest",
+   "name": "Forest",
+   "line": "Morning light between the trees",
+   "version": 1,
+   "min_build": 205,
+   "colours": {
+    "night": "#0a100b",
+    "panel": "#121b13",
+    "panel2": "#26331f",
+    "text": "#f4f5ea",
+    "muted": "#bcc7ad",
+    "accent": "#c3dc4e",
+    "accent2": "#f2b54b",
+    "from": "#b5d63f",
+    "to": "#f2b54b",
+    "edge": "#3f5130",
+    "well": "#060a06",
+    "notch": "#5d4526"
+   },
+   "files": [
+    {
+     "name": "library.jpg",
+     "size": 126933,
+     "sha256": "033d6f2a2e414c5c6ae01b51ae306b2edd8c0e7676111030ba1a67dbfd647527"
+    },
+    {
+     "name": "game.jpg",
+     "size": 122263,
+     "sha256": "fca7b5046a9c25a3e47a0f051be66692283d8ef1870e161783dcc2096f0bbf76"
+    },
+    {
+     "name": "match.jpg",
+     "size": 31745,
+     "sha256": "0a26ec65d6a64ac8cde06b2c112b34e2a4406db27ff558f2c0893fc337183370"
+    },
+    {
+     "name": "crew.jpg",
+     "size": 138004,
+     "sha256": "58dad5637d4ff2d423f20467bc04768b8fe41168d2cface809395d890fb981bf"
+    },
+    {
+     "name": "settings.jpg",
+     "size": 120581,
+     "sha256": "2f2157de1e5d64974e7c760e3075a390204e8949580377e13a287c89da29b7ca"
+    }
+   ]
+  },
+  {
+   "id": "deep-sea",
+   "name": "Deep Sea",
+   "line": "Sunbeams through clear water",
+   "version": 1,
+   "min_build": 205,
+   "colours": {
+    "night": "#03141c",
+    "panel": "#06212c",
+    "panel2": "#0d3a49",
+    "text": "#eefafc",
+    "muted": "#a7ced8",
+    "accent": "#4fe3e6",
+    "accent2": "#ff8f6b",
+    "from": "#4fe3e6",
+    "to": "#8cf0c6",
+    "edge": "#1b5c70",
+    "well": "#010c12",
+    "notch": "#1f6476"
+   },
+   "files": [
+    {
+     "name": "library.jpg",
+     "size": 57721,
+     "sha256": "d1f557510a125b3bd62f349be678cbefd02c180ee43271f5f582de23133e97e7"
+    },
+    {
+     "name": "library.mp4",
+     "size": 2133090,
+     "sha256": "0dea0c35e8f3b63c88cb8d83ab88bc4d6333712f15956d01fd565b5b98a9c2bb"
+    },
+    {
+     "name": "game.jpg",
+     "size": 134461,
+     "sha256": "fae0cd0096ddd5cdffdf46ffebbeb4544834f0732c66e57979ffd74c2880f4a1"
+    },
+    {
+     "name": "game.mp4",
+     "size": 5384517,
+     "sha256": "1edebc5f09bd2fd4afb3b0f1039282546991bddf4389b4eecb4b0f21b8f5bc7b"
+    },
+    {
+     "name": "match.jpg",
+     "size": 53124,
+     "sha256": "43601f5bdb7d87c47ccb1e94e6b01d5a398e40dabc3c8c481fc6c7edd9dcabc2"
+    },
+    {
+     "name": "match.mp4",
+     "size": 1276547,
+     "sha256": "d5dfe6daed176515bbe8705cda23dbce7589b1d867f8231666db27cb7e194aef"
+    },
+    {
+     "name": "crew.jpg",
+     "size": 82853,
+     "sha256": "5f06754fa3817e64702aec5a41e8c07aeb2f2c7b603cfa0a63fa1983a5277490"
+    },
+    {
+     "name": "crew.mp4",
+     "size": 356091,
+     "sha256": "6f8b77c36411357497eaee7032e325052d694f8f60041b2bd48f8318d400ee8d"
+    },
+    {
+     "name": "settings.jpg",
+     "size": 112107,
+     "sha256": "9ea91e1ebfb590b105a5edcac729c1119890fa82f34aa6b337452037134b3c97"
+    },
+    {
+     "name": "settings.mp4",
+     "size": 3183590,
+     "sha256": "bbce6027aa3c297b69c5148a3752c48ee6a0bf934c75fcee5f0f4fcfc63c51a0"
+    }
+   ]
+  }
+ ]
+}

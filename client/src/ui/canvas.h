@@ -1,6 +1,6 @@
 #pragma once
 #include <windows.h>
-#include <d2d1.h>
+#include <d2d1_1.h>
 #include <dwrite.h>
 #include <wincodec.h>
 #include <wrl/client.h>
@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 #include "ui/gfx.h"
+#include "ui/look.h"
 
 namespace gl::ui {
 
@@ -25,6 +26,13 @@ class Canvas {
 
   bool begin(HWND hwnd);  // false if there's nothing to draw on
   void end();             // recreates the target next time if the device was lost
+  // With a theme, what's drawn lies on a sheet of its own in front of the theme's picture. A new picture then only
+  // needs this, not everything drawn again. Nothing happens without a theme.
+  void show_picture();
+  // The same as soon as there's nothing better to do: Windows hands out the mouse and the keyboard before drawing.
+  // Start WM_PAINT with "if (cv_.painted_picture()) return 0;": true when only the picture had to be drawn.
+  void picture_soon();
+  bool painted_picture();
   // Draw on something else that is already being drawn on, w x h large. forget() before it goes away.
   void begin_on(ID2D1RenderTarget* rt, float w, float h);
   void end_on();
@@ -36,12 +44,14 @@ class Canvas {
   ID2D1RenderTarget* rt() { return rt_.Get(); }
 
   void clear(UINT32 c);
+  // With a theme, the app's own colours become the theme's, and a solid box shows its picture a little: never what's under it.
   void fill(D2D1_RECT_F r, UINT32 c, float a = 1.f, float radius = 0);
   void stroke(D2D1_RECT_F r, UINT32 c, float a = 1.f, float radius = 0, float width = 1.f);
   void line(D2D1_POINT_2F p0, D2D1_POINT_2F p1, UINT32 c, float a = 1.f, float width = 1.f);
   void circle(D2D1_POINT_2F c, float r, UINT32 col, float a = 1.f);
   // Vertical fade from `top_a` to `bottom_a` of colour c (for text over pictures).
-  void fade(D2D1_RECT_F r, UINT32 c, float top_a, float bottom_a);
+  // radius: its lower corners are round, like the picture it lies on.
+  void fade(D2D1_RECT_F r, UINT32 c, float top_a, float bottom_a, float radius = 0);
   void hgrad(D2D1_RECT_F r, UINT32 a, UINT32 b, float alpha = 1.f, float radius = 0);
   // One line, trimmed with an ellipsis, vertically centred in r.
   void text(const std::wstring& s, D2D1_RECT_F r, float size, UINT32 c, float a = 1.f,
@@ -74,10 +84,20 @@ class Canvas {
 
  private:
   ID2D1Bitmap* load(const std::filesystem::path& file);
+  ID2D1SolidColorBrush* ink(UINT32 c, float a);  // exactly this colour
+  UINT32 of_theme(UINT32 c, Paint what) const { return layered_ ? themed(c, what) : c; }  // the first setup always keeps its own colours
+  void plain_fill(D2D1_RECT_F r, ID2D1Brush* b, float radius);
   bool cover(ID2D1Bitmap* b, D2D1_RECT_F r, float radius, float opacity, const D2D1_RECT_F* piece = nullptr);
 
   HWND hwnd_ = nullptr;
   Microsoft::WRL::ComPtr<ID2D1HwndRenderTarget> win_;  // the window's own
+  Microsoft::WRL::ComPtr<ID2D1BitmapRenderTarget> sheet_;  // with a theme: the page, without what's behind it
+  Microsoft::WRL::ComPtr<ID2D1DeviceContext> glass_;       // the same one, for boxes that cover
+  Microsoft::WRL::ComPtr<ID2D1Bitmap> sharp_, soft_;       // the theme's picture on this window's device
+  unsigned long long picture_ = 0;
+  int64_t began_us_ = 0;     // drawing
+  bool at_once_ = false;
+  bool layered_ = false;
   Microsoft::WRL::ComPtr<ID2D1RenderTarget> rt_;       // what's drawn on now
   std::wstring family_ = L"Segoe UI";
   Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> brush_;

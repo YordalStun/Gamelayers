@@ -26,10 +26,11 @@ enum Key {
   K_NONE, K_QUALITY, K_FPS, K_ENCODER, K_CODEC, K_BITRATE, K_MIC, K_DISCORD, K_MIC_MONO, K_AAC, K_HK_MARK, K_HK_TOGGLE,
   K_HK_LIB, K_BADGE, K_SOUND, K_PRE, K_POST, K_OTHER_GAMES, K_DIR, K_CAP, K_ARCH_DIR, K_ARCH_CAP, K_RETENTION, K_ARCHIVE_ON,
   K_ARCHIVE_CODEC, K_ARCHIVE_WINDOW, K_START_WIN, K_SERVER_OPEN, K_SELFTEST, K_FIRST_SETUP,
-  K_OPEN_LOGS, K_OPEN_DATA, K_RES, K_BENCH_ASK, K_BENCH_YES, K_BENCH_NO, K_BENCH_STOP, K_BENCH_USE, K_UPDATE, K_AUTO_UPDATE
+  K_OPEN_LOGS, K_OPEN_DATA, K_RES, K_BENCH_ASK, K_BENCH_YES, K_BENCH_NO, K_BENCH_STOP, K_BENCH_USE, K_UPDATE, K_AUTO_UPDATE, K_THEME, K_MOVING
 };
-const wchar_t* kPages[] = {L"Recording", L"Audio", L"Hotkeys & markers", L"Games", L"Storage", L"Crew Clips", L"About"};
-constexpr int kPageCount = 7;
+const wchar_t* kPages[] = {L"Recording", L"Audio", L"Hotkeys & markers", L"Games", L"Storage", L"Crew Clips", L"About", L"Look"};
+constexpr int kPageCount = 8;
+constexpr int kOrder[kPageCount] = {0, 1, 2, 3, 4, 5, 7, 6};  // About stays last
 
 std::wstring w(const std::string& s) { return widen(s); }
 
@@ -267,6 +268,7 @@ LRESULT SettingsWindow::handle(UINT m, WPARAM wp, LPARAM lp) {
     case WM_SIZE: cv_.resize(LOWORD(lp), HIWORD(lp)); InvalidateRect(hwnd_, nullptr, FALSE); return 0;
     case WM_GETMINMAXINFO: reinterpret_cast<MINMAXINFO*>(lp)->ptMinTrackSize = {820, 560}; return 0;
     case WM_PAINT: {
+      if (cv_.painted_picture()) return 0;
       PAINTSTRUCT ps;
       BeginPaint(hwnd_, &ps);
       paint();
@@ -384,6 +386,7 @@ void SettingsWindow::click(float x, float y) {
         case K_OTHER_GAMES: cfg_.record_other_games = !cfg_.record_other_games; break;
         case K_ARCHIVE_ON: cfg_.archive_enabled = !cfg_.archive_enabled; break;
         case K_AUTO_UPDATE: cfg_.auto_update = !cfg_.auto_update; break;
+        case K_MOVING: cfg_.animations = !cfg_.animations; break;
         case K_START_WIN: {
           std::string err;
           if (set_start_with_windows(!cfg_.start_with_windows, &err)) cfg_.start_with_windows = !cfg_.start_with_windows;
@@ -442,6 +445,7 @@ void SettingsWindow::click(float x, float y) {
         case K_SERVER_OPEN: if (on_open_crew) on_open_crew(); break;
         case K_SELFTEST: if (on_selftest) on_selftest(); break;
         case K_FIRST_SETUP: if (on_first_setup) on_first_setup(); break;
+        case K_THEME: if (on_theme) on_theme(); break;
         case K_UPDATE: if (on_update && !update_busy_) on_update(); break;
         case K_BENCH_ASK: bench_.state = BenchView::Ask; break;
         case K_BENCH_NO: bench_.state = BenchView::Idle; break;
@@ -748,6 +752,10 @@ void SettingsWindow::paint() {
       button(K_OPEN_LOGS, L"Logs", L"lobbytapes.log and crash.log, if something went wrong.", L"Open logs");
       button(K_OPEN_DATA, L"Settings and app data", w(narrow(paths::app_data().wstring())), L"Open folder");
       break;
+    case 7:  // Look
+      button(K_THEME, L"Theme", theme_text_.empty() ? L"Low performance: nothing moves, your PC keeps its power for the game." : theme_text_, L"Change theme", true);
+      toggle(H_TOGGLE, K_MOVING, L"Moving pictures", L"The theme moves while you use this window. During a game it always stands still.", cfg_.animations);
+      break;
   }
   content_h_ = y + scroll_ + 30;
 
@@ -755,8 +763,9 @@ void SettingsWindow::paint() {
   cv_.fill({0, 0, kNav, H}, kPanel);
   draw_mark(cv_.rt(), {22, 22, 62, 62});
   cv_.text(L"Settings", {70, 26, kNav - 10, 58}, 19, kText, 1, DWRITE_FONT_WEIGHT_SEMI_BOLD);
-  for (int i = 0; i < kPageCount; ++i) {
-    D2D1_RECT_F r{12, 88.f + i * 44, kNav - 12, 88.f + i * 44 + 38};
+  for (int at = 0; at < kPageCount; ++at) {
+    const int i = kOrder[at];
+    D2D1_RECT_F r{12, 88.f + at * 44, kNav - 12, 88.f + at * 44 + 38};
     const bool on = page_ == i, hov = hover_id_ == H_NAV && hover_arg_ == i;
     if (on) cv_.fill(r, kPanel2, 1, 8);
     else if (hov) cv_.fill(r, kPanel2, 0.6f, 8);

@@ -19,7 +19,7 @@ add_library(gl_common STATIC
   src/pack_io.cpp
   src/pack_replay.cpp
   src/unpack.cpp
-  src/pack_index.cpp src/look_change.cpp
+  src/pack_index.cpp src/look_change.cpp src/themes.cpp
   src/match.cpp
   src/util.cpp
   src/background.cpp

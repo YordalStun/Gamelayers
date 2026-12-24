@@ -1,4 +1,5 @@
 #include "ui/library.h"
+#include "ui/backdrop.h"
 #include "ui/library_parts.h"
 #include <dwmapi.h>
 #include <shellapi.h>
@@ -215,12 +216,16 @@ LRESULT LibraryWindow::handle(UINT m, WPARAM wp, LPARAM lp) {
     case WM_CREATE: {
       BOOL dark = TRUE;
       DwmSetWindowAttribute(hwnd_, 20 /*DWMWA_USE_IMMERSIVE_DARK_MODE*/, &dark, sizeof dark);
-      COLORREF cap = RGB(0x0D, 0x0B, 0x1C);
-      DwmSetWindowAttribute(hwnd_, 35 /*DWMWA_CAPTION_COLOR*/, &cap, sizeof cap);
+      wear_caption();
       return 0;
     }
+    case WM_ACTIVATE:
+      active_ = LOWORD(wp) != WA_INACTIVE;
+      picture_rest();
+      break;
     case WM_SIZE:
       cv_.resize(LOWORD(lp), HIWORD(lp));
+      if (wp != SIZE_MINIMIZED) backdrop().shape(LOWORD(lp), HIWORD(lp));
       if (page_ == Page::Settings || page_ == Page::Crew || page_ == Page::Packs) place_child();
       InvalidateRect(hwnd_, nullptr, FALSE);
       return 0;
@@ -235,6 +240,7 @@ LRESULT LibraryWindow::handle(UINT m, WPARAM wp, LPARAM lp) {
       return 0;
     }
     case WM_PAINT: {
+      if (cv_.painted_picture()) return 0;
       PAINTSTRUCT ps;
       BeginPaint(hwnd_, &ps);
       paint();
@@ -315,12 +321,13 @@ LRESULT LibraryWindow::handle(UINT m, WPARAM wp, LPARAM lp) {
       if (save_.open) close_save();
       else if (full_) go_full(false);
       else if (clip_.on) stop_clip_mode();
+      else if (page_ == Page::Look) take_look();
       else if (page_ != Page::Home) go(page_ == Page::Match ? Page::Game : Page::Home);
       return TRUE;
     case WM_MOUSEWHEEL: scroll(-GET_WHEEL_DELTA_WPARAM(wp) / 120.f * 90.f); return 0;
     case WM_KEYDOWN:
       if (full_) wake();
-      if (save_key(wp) || clip_key(wp)) {
+      if (save_key(wp) || clip_key(wp) || look_key(wp)) {
         InvalidateRect(hwnd_, nullptr, FALSE);
         return 0;
       }
@@ -447,6 +454,7 @@ void LibraryWindow::go(Page p) {
   crew_scroll_ = 0;
   hover_id_ = 0;
   place_child();
+  picture_rest();
   ask_who_played(false);
   InvalidateRect(hwnd_, nullptr, FALSE);
 }
@@ -481,7 +489,7 @@ void LibraryWindow::click(Canvas& c, float x, float y) {
   if (!found) return;
   const Canvas::Hit at = *found;  // drawing makes a new list
   const auto* h = &at;
-  if (save_click(h->id, h->arg) || clip_click(h->id, h->arg)) return InvalidateRect(hwnd_, nullptr, FALSE), void();
+  if (save_click(h->id, h->arg) || clip_click(h->id, h->arg) || look_click(h->id, h->arg)) return InvalidateRect(hwnd_, nullptr, FALSE), void();
   switch (h->id) {
     case H_BACK: go(page_ == Page::Match ? Page::Game : Page::Home); break;
     case H_GAME:
@@ -971,9 +979,10 @@ void LibraryWindow::paint() {
     case Page::Crew:
     case Page::Packs:
     case Page::Settings: break;  // these draw themselves below the header
+    case Page::Look: paint_look(); break;
   }
   if (!offer_.id.empty() && (page_ == Page::Home || page_ == Page::Game)) paint_offer();
-  if (!full_) paint_header();  // last: on top of scrolled content
+  if (!full_ && page_ != Page::Look) paint_header();  // last: on top of scrolled content
   if (save_.open) paint_save();
   if (!toast_.empty() && (!full_ || save_.open)) {
     const float tw = cv_.text_width(toast_, 14) + 36, W = cv_.width(), H = cv_.height();
@@ -1100,7 +1109,7 @@ void LibraryWindow::paint_home() {
     for (int i : gr.idx)
       if (!pic) pic = cv_.picture(thumb_of(entries_[i].folder, entries_[i].s), r, 16, hov ? 1.f : 0.85f);
     if (!pic) cv_.hgrad(r, 0x1C1836, 0x2A1F4F, 1, 16);
-    cv_.fade({r.left, r.top + th * 0.35f, r.right, r.bottom}, kNight, 0, 0.92f);
+    cv_.fade({r.left, r.top + th * 0.35f, r.right, r.bottom}, kNight, 0, 0.92f, 16);
     cv_.stroke(r, hov ? kCyan : 0xFFFFFF, hov ? 0.8f : 0.08f, 16, hov ? 2.f : 1.f);
 
     // League: win rate chip.
@@ -1161,7 +1170,7 @@ void LibraryWindow::paint_game() {
   cv_.fill(ban, kPanel, 1, 18);
   if (!cv_.picture(thumb_of(entries_[g->idx.front()].folder, entries_[g->idx.front()].s), ban, 18, 0.55f))
     cv_.hgrad(ban, 0x1C1836, 0x2A1F4F, 1, 18);
-  cv_.fade(ban, kNight, 0.1f, 0.9f);
+  cv_.fade(ban, kNight, 0.1f, 0.9f, 18);
   cv_.text(g->name, {ban.left + 26, ban.top + 22, ban.right - 26, ban.top + 64}, 32, kText, 1, DWRITE_FONT_WEIGHT_BOLD);
 
   // Stats chips across the banner.

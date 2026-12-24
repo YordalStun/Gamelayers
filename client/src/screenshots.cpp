@@ -8,12 +8,16 @@
 #include <wrl/client.h>
 #include <cmath>
 #include <format>
+#include <optional>
 #include <random>
 #include "gl/log.h"
 #include "gl/session.h"
 #include "gl/highlights.h"
 #include "gl/version.h"
 #include "thumbs.h"
+#include "gl/themes.h"
+#include "ui/backdrop.h"
+#include "ui/look.h"
 #include "ui/gfx.h"
 #include "crew_hub.h"
 #include "demo_crew.h"
@@ -64,6 +68,7 @@ void noted(const std::string& name, bool saved) {
 }
 
 bool shoot(HWND hwnd, const fs::path& file) {
+  ui::look_moves();  // the theme's picture is there, and its colours
   RedrawWindow(hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW | RDW_ALLCHILDREN);
   pump(400);
   RECT r;
@@ -313,6 +318,52 @@ int run_setup_clicks(HINSTANCE inst, const fs::path& media) {
   return bad;
 }
 
+// LOBBYTAPES_LOOK: a theme's folder. Every picture is taken with that theme then, and the picker gets some of its own.
+static std::optional<ui::Wear> look_for_tests() {
+  wchar_t b[MAX_PATH]{};
+  if (!GetEnvironmentVariableW(L"LOBBYTAPES_LOOK", b, MAX_PATH)) return std::nullopt;
+  const fs::path dir = b;
+  const auto x = themes::read_index(read_file(dir.parent_path() / L"index.json").value_or(""));
+  if (x) for (auto& t : x->themes) if (widen(t.id) == dir.filename().wstring()) return ui::Wear{t.id, dir, t.colours};
+  log_warn("no theme in {}", narrow(dir.wstring()));
+  return std::nullopt;
+}
+
+static int shoot_picker(ui::LibraryWindow& lib, const ui::Wear& w, const fs::path& out) {
+  const auto root = w.folder.parent_path();
+  const auto x = themes::read_index(read_file(root / L"index.json").value_or(""));
+  std::vector<ui::LibraryWindow::ThemeCard> cards;
+  auto wear = [&](const std::string& id) {
+    for (auto& t : x->themes) if (t.id == id) return ui::wear({t.id, root / widen(t.id), t.colours}, true);
+    ui::wear({}, true);
+  };
+  for (auto& t : x->themes) cards.push_back({t.id, widen(t.name), widen(t.line), root / widen(t.id) / L"library.jpg", t.id != "deep-sea", t.id == "deep-sea", false, 62, {}});
+  cards.push_back({"low", L"Low performance", L"Nothing moves, all power for your game", {}, true, false, false, 100, {}});
+  std::string taken;
+  lib.on_try_theme = wear;
+  lib.on_take_theme = [&](const std::string& id) { taken = id; };
+  lib.set_themes(cards);
+  auto wait = [&](int ms) { for (const DWORD end = GetTickCount() + ms; GetTickCount() < end;) { pump(30); lib.picture_moved(); } };
+  int n = 0;
+  lib.pick_look(true, false, "low");
+  wait(3500);
+  n += shoot(lib.hwnd(), out / L"t1-pick-a-theme.png");
+  PostMessageW(lib.hwnd(), WM_KEYDOWN, VK_RIGHT, 0);
+  wait(900);
+  n += shoot(lib.hwnd(), out / L"t2-on-the-way.png");
+  wait(3000);
+  n += shoot(lib.hwnd(), out / L"t3-the-other-one.png");
+  lib.pick_look(true, true, "low");
+  wait(3500);
+  n += shoot(lib.hwnd(), out / L"t4-slow-pc.png");
+  PostMessageW(lib.hwnd(), WM_KEYDOWN, VK_RETURN, 0);
+  wait(300);
+  if (taken != "low" || lib.picking()) { log_error("picking a theme with the keyboard didn't work ({})", taken); --n; }
+  lib.on_try_theme = nullptr;
+  lib.on_take_theme = nullptr;
+  return n;
+}
+
 int run_screenshots(HINSTANCE inst, const fs::path& out) {
   std::error_code ec;
   fs::create_directories(out, ec);
@@ -345,8 +396,16 @@ int run_screenshots(HINSTANCE inst, const fs::path& out) {
   st.server = L"Crew Clips: in sync (both " + widen(build_label()) + L")";
   lib.set_status(st);
   SetWindowPos(lib.hwnd(), HWND_TOP, 40, 40, 1400, 900, SWP_SHOWWINDOW);
+  const auto look = look_for_tests();
+  if (look) ui::backdrop().start(nullptr, 0);
   lib.show();
   pump(800);
+  if (look) {
+    saved += shoot_picker(lib, *look, out);
+    ui::wear(*look, false);
+    pump(1200);
+    ui::look_moves();
+  }
   saved += shoot(lib.hwnd(), out / L"1-library-home.png");
   lib.show_game("cs2");
   saved += shoot(lib.hwnd(), out / L"2b-library-cs2.png");
@@ -579,8 +638,8 @@ int run_screenshots(HINSTANCE inst, const fs::path& out) {
   set.set_update(L"Build 140 is ready. It takes a few seconds.", true, false);
   const wchar_t* names[] = {L"4-settings-recording.png", L"5-settings-audio.png", L"6-settings-hotkeys.png",
                             L"7-settings-games.png", L"8-settings-storage.png", L"9-settings-server.png",
-                            L"10-settings-about.png"};
-  for (int p = 0; p < 7; ++p) {
+                            L"10-settings-about.png", L"11-settings-look.png"};
+  for (int p = 0; p < 8; ++p) {
     set.show(cfg, p);
     saved += shoot(set.hwnd(), out / names[p]);
   }
@@ -606,6 +665,7 @@ int run_screenshots(HINSTANCE inst, const fs::path& out) {
     saved += shoot(set.hwnd(), out / L"4d-settings-pc-test-result.png");
   }
   ShowWindow(set.hwnd(), SW_HIDE);
+  if (look) ui::wear({}, false), pump(700), ui::look_moves();  // the first setup has a look of its own
 
   saved += shoot_setup(inst, out, cfg, L"");  // without the film: that one is shot on its own
   fs::remove_all(root, ec);

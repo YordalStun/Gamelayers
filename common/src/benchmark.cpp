@@ -111,7 +111,7 @@ void apply_recommended(Config& c, const BenchResult& r, bool first_setup) {
   c.live_codec = "h264";  // plays everywhere, and it's what was tested
   c.encoder = "auto";
   c.storage_cap_gb = r.storage_cap_gb;
-  c.theme = r.theme;
+  if (!c.theme_picked) c.theme = r.theme;  // what you chose yourself stays
 }
 
 std::string bench_headline(const BenchResult& r) {

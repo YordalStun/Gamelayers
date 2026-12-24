@@ -276,23 +276,23 @@ For a LAN party: the owner switches it on for a day under Crew > Admin > LAN Mod
 - [ ] The crew server updating itself.
 
 ### 6.3 Themes (to build)
-**The Forest theme pack design is approved** (22 Dec 2026): page transitions, splash, in-game badge, Quadra kill, Pentakill, Ace, and the sounds. Nothing below is built in the app yet.
+**The Forest theme pack design is approved** (22 Dec 2026): page transitions, splash, in-game badge, Quadra kill, Pentakill, Ace, and the sounds. The first part is in the app: the picker, moving backgrounds, colours, and changing theme through the light. How it works: `docs/THEMES.md`.
 
-- [ ] New **Themes** page in Settings. The theme picker and the **animations on/off** switch both live there.
+- [x] New page in Settings (it's called **Look**). The theme picker and the **animations on/off** switch both live there.
 - [ ] Three themes to start with:
   - **Forest**, the default.
   - **Deep Sea** (6.4).
   - **Low performance mode**: the look the app has today, with today's splash and badge. No moving backgrounds, page changes or theme sounds, so it is the lightest on the PC.
-- [ ] **Theme picker right after the first setup (approved 24 Dec 2026).** Built after the first release with the 4K film. Draft: https://claude.ai/artifact/1zdu6ZRYnsogvz12aCaA3M (private to the owner).
+- [x] **Theme picker right after the first setup (approved 24 Dec 2026).** Somebody who already had the app gets it once. Draft: https://claude.ai/artifact/1zdu6ZRYnsogvz12aCaA3M (private to the owner).
   - Forest is selected from the start. A PC that did badly in the test starts on low performance; it can still be changed.
   - Changing theme is worked out live from the two pictures: the light in the old one swells into beams, and the new one comes in through them, bright parts first. About 2 seconds. Nothing is rendered for it, so it works with every pack, also ones the app has never seen.
-- [ ] **Theme packs come from a folder in our GitHub project, like the game packs** (user, 24 Dec 2026): a new theme shows up in the app without an app update.
+- [x] **Theme packs come from a folder in our GitHub project, like the game packs** (user, 24 Dec 2026): a new theme shows up in the app without an app update.
   - `themes/<name>/theme.json` holds the small things: name, colours, a preview picture, and the list of its videos and sounds with size and fingerprint.
-  - The videos and sounds themselves go in a release per theme version, like the 4K film. In the folder they would stay in the project for good, with every new version on top.
+  - The backgrounds are small enough to sit in the folder itself (a few MB each). Bigger things, like the page changes, go in a release per theme version, like the 4K film.
   - The app reads the list, shows every theme with its picture and size, and downloads one only when it's picked. Forest comes with the first setup, low performance is built in.
-- [ ] Each theme sets the page backgrounds, the page transitions, the splash and the in-game badge.
-- [ ] **The new clip screens get a Forest and a Deep Sea version too** (user, 24 Dec 2026): the clip editor, the sound mixer, the crew timeline, full screen and the Save clip window. Build them so colours, panels and pictures come from the theme. Drafts of the themed looks first.
-- [ ] The same goes for screens made after the theme drafts: the crew panel, multicam and the LAN Mode page.
+- [ ] Each theme sets the page backgrounds (done), the page transitions, the splash and the in-game badge.
+- [x] **The new clip screens get a Forest and a Deep Sea version too** (user, 24 Dec 2026): the clip editor, the sound mixer, the crew timeline, full screen and the Save clip window. Build them so colours, panels and pictures come from the theme. Drafts of the themed looks first.
+- [x] The same goes for screens made after the theme drafts: the crew panel, multicam and the LAN Mode page.
 - [ ] Forest transitions between all main pages, each one different. Drafts and list: `docs/mockups/forest/SCREENS.md`.
 - [ ] Settings pages all stay at the same spot in the forest: no camera move between them.
 - [ ] Forest splash. The current splash stays for low performance mode and any theme without its own.
@@ -363,7 +363,7 @@ The three old welcome pages are gone. The new setup is in the app: `client/src/u
   7. **Want to join a crew?** A cosy hut stands in the glade, its windows glowing. No goes to the main screen. Yes: the door opens and the camera walks in, to a fire.
   8. **In the hut:** everything needed to join the crew, then the main screen. What the app and server still need: `docs/CREW_JOIN.md`.
 - [x] **Custom route:** the same walk without the test. The first stop asks for the video quality, the second what happens to old matches and which look you want. Not seen by the user yet.
-- [ ] The look (Forest or low performance) is left out of the setup until the themes are in the app (6.3): turn on `kThemes` in `client/src/ui/setup.cpp` then.
+- [x] The look is picked right after the setup, on a page of its own (6.3), so it stays out of the setup itself (`kThemes` in `client/src/ui/setup.cpp`).
 - [x] It can be opened again: Settings, About, "First setup".
 - [x] Swap the draft videos for the final 4K ones (24 Dec 2026): rendered on the user's PC, 19 clips, 203 MB, release `media-2`.
 - [x] Tried on a real gaming PC (24 Dec 2026, build 204): updated from build 174 by itself, and the 4K film runs smoothly.

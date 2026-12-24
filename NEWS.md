@@ -5,6 +5,14 @@ Plain words, one line each, the biggest first.
 
 ## Next
 
+- Themes: Forest and Deep Sea, with moving backgrounds on every page. Pick one right after the first setup, or any time in Settings, Look.
+- Changing theme goes through the light: beams grow out of the old picture and the new one comes in through them.
+- "Low performance" keeps the look you know: nothing moves, all power for your game. Themes always stand still while you play.
+- New themes come by themselves, without an app update.
+- Windows open in the middle of the screen.
+
+## Build 204
+
 - The walk through the forest in the first setup is in 4K now, down to every leaf, with the finished hut and fire. See it again in Settings, About, First setup.
 - Recordings are ready to watch the moment a game ends, however long it was. Click the "Saved" message to go straight to it.
 - A new clip screen: set the start and the end while it plays, mix each sound with its own slider, and watch the clip before you save it.

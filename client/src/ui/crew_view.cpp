@@ -158,6 +158,7 @@ LRESULT CrewView::handle(UINT m, WPARAM wp, LPARAM lp) {
       redraw();
       return 0;
     case WM_PAINT: {
+      if (cv_.painted_picture()) return 0;
       PAINTSTRUCT ps;
       BeginPaint(hwnd_, &ps);
       paint();
@@ -167,9 +168,9 @@ LRESULT CrewView::handle(UINT m, WPARAM wp, LPARAM lp) {
     }
     case WM_ERASEBKGND: return 1;
     case WM_CTLCOLOREDIT:
-      SetTextColor((HDC)wp, cr(kText));
-      SetBkColor((HDC)wp, cr(kPanel2));
-      return (LRESULT)box_brush_;
+      SetTextColor((HDC)wp, box_text());
+      SetBkColor((HDC)wp, box_colour());
+      return (LRESULT)box_brush();
     case WM_COMMAND:
       if (HIWORD(wp) == EN_CHANGE && !form_bad_.empty()) { form_bad_.clear(); redraw(); }  // fixing it
       if (HIWORD(wp) == EN_SETFOCUS || HIWORD(wp) == EN_KILLFOCUS) redraw();

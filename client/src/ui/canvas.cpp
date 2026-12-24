@@ -1,10 +1,14 @@
 #include "ui/canvas.h"
 #include <objbase.h>
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <format>
+#include "ui/backdrop.h"
 
 namespace gl::ui {
+
+static int64_t steady_us() { return std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 using Microsoft::WRL::ComPtr;
 
 bool Canvas::begin(HWND hwnd) {
@@ -12,22 +16,53 @@ bool Canvas::begin(HWND hwnd) {
   RECT rc;
   GetClientRect(hwnd, &rc);
   if (rc.right <= 0 || rc.bottom <= 0) return false;
+  if (win_ && at_once_ != palette().glass) win_.Reset();
   if (!win_) {
+    // A moving picture is handed over at once: waiting for the screen each time, for every page in the window, would hold up the mouse.
+    at_once_ = palette().glass;
     D2D1_RENDER_TARGET_PROPERTIES p = D2D1::RenderTargetProperties();
-    if (FAILED(d2d()->CreateHwndRenderTarget(p, D2D1::HwndRenderTargetProperties(hwnd, {(UINT)rc.right, (UINT)rc.bottom}), &win_)))
+    if (FAILED(d2d()->CreateHwndRenderTarget(p, D2D1::HwndRenderTargetProperties(hwnd, {(UINT)rc.right, (UINT)rc.bottom}, at_once_ ? D2D1_PRESENT_OPTIONS_IMMEDIATELY : D2D1_PRESENT_OPTIONS_NONE), &win_)))
       return false;
-    rt_ = win_;
-    rt_->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+    win_->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
     pics_.clear();
     mem_.clear();
     brush_.Reset();
+    sheet_.Reset();
+    glass_.Reset();
+    sharp_.Reset();
+    soft_.Reset();
+    picture_ = 0;
   }
   const UINT dpi = GetDpiForWindow(hwnd);
-  rt_->SetDpi((float)dpi, (float)dpi);
-  auto sz = rt_->GetSize();
+  win_->SetDpi((float)dpi, (float)dpi);
+  auto sz = win_->GetSize();
   w_ = sz.width;
   h_ = sz.height;
+  rt_ = win_;
+  layered_ = palette().glass;
+  if (layered_) {
+    const D2D1_SIZE_U px = win_->GetPixelSize(), was = sheet_ ? sheet_->GetPixelSize() : D2D1_SIZE_U{};
+    float dx = 0, dy = 0;
+    if (sheet_) sheet_->GetDpi(&dx, &dy);
+    if (!sheet_ || px.width != was.width || px.height != was.height || std::fabs(dx - (float)dpi) > 0.5f) {
+      const D2D1_PIXEL_FORMAT see_through = D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED);
+      sheet_.Reset();
+      glass_.Reset();
+      if (SUCCEEDED(win_->CreateCompatibleRenderTarget(&sz, &px, &see_through, D2D1_COMPATIBLE_RENDER_TARGET_OPTIONS_NONE, &sheet_))) {
+        sheet_->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+        sheet_.As(&glass_);
+      }
+    }
+    if (sheet_) rt_ = sheet_;
+    else layered_ = false;
+  } else {
+    sheet_.Reset();
+    glass_.Reset();
+    sharp_.Reset();
+    soft_.Reset();
+  }
   hits_.clear();
+  began_us_ = steady_us();
   rt_->BeginDraw();
   rt_->SetTransform(D2D1::Matrix3x2F::Identity());
   return true;
@@ -38,8 +73,96 @@ void Canvas::end() {
   if (clipped_) pop_clip();
   if (rt_->EndDraw() == (HRESULT)D2DERR_RECREATE_TARGET) {
     win_.Reset();
+    sheet_.Reset();
+    glass_.Reset();
+    layered_ = false;
     forget();
+    return;
   }
+  if (layered_) show_picture();
+}
+
+// One dot in the corner that has to be drawn again stands for "only the picture".
+constexpr RECT kDot{0, 0, 1, 1};
+
+void Canvas::picture_soon() {
+  if (layered_ && hwnd_) InvalidateRect(hwnd_, &kDot, FALSE);
+}
+
+bool Canvas::painted_picture() {
+  RECT r;
+  if (!layered_ || !sheet_ || !win_ || !GetUpdateRect(hwnd_, &r, FALSE) || !EqualRect(&r, &kDot)) return false;
+  ValidateRect(hwnd_, nullptr);
+  began_us_ = steady_us();
+  show_picture();
+  return true;
+}
+
+void Canvas::show_picture() {
+  if (!layered_ || !win_ || !sheet_) return;
+  const auto v = backdrop().view();
+  if (v.sharp && v.id != picture_) {
+    auto give = [&](const look::Picture& p, ComPtr<ID2D1Bitmap>& to) {
+      const D2D1_SIZE_U s{(UINT32)p.w, (UINT32)p.h}, had = to ? to->GetPixelSize() : D2D1_SIZE_U{};
+      if (!to || had.width != s.width || had.height != s.height) {
+        to.Reset();
+        win_->CreateBitmap(s, p.px.data(), (UINT32)p.w * 4, D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE)), &to);
+      } else {
+        to->CopyFromMemory(nullptr, p.px.data(), (UINT32)p.w * 4);
+      }
+    };
+    give(*v.sharp, sharp_);
+    if (v.soft) give(*v.soft, soft_);
+    picture_ = v.id;
+  }
+  ComPtr<ID2D1Bitmap> sheet;
+  if (FAILED(sheet_->GetBitmap(&sheet))) return;
+
+  // The picture belongs to the whole window; a page inside it shows its own part.
+  const HWND top = GetAncestor(hwnd_, GA_ROOT);
+  RECT all{};
+  POINT at{};
+  GetClientRect(top, &all);
+  if (top != hwnd_) MapWindowPoints(hwnd_, top, &at, 1);
+  const float k = 96.f / (float)GetDpiForWindow(hwnd_), W = all.right * k, H = all.bottom * k, ox = -at.x * k, oy = -at.y * k;
+  const D2D1_RECT_F window{ox, oy, ox + W, oy + H};
+  win_->BeginDraw();
+  win_->SetTransform(D2D1::Matrix3x2F::Identity());
+  win_->Clear(rgb(palette().c.night));
+  auto put = [&](ID2D1Bitmap* b, float a) {
+    if (!b || a <= 0) return;
+    D2D1_RECT_F r = window;
+    if (!v.cut) {  // it fills the window, never stretched
+      const auto s = b->GetSize();
+      const float z = std::max(W / s.width, H / s.height), w = s.width * z, h = s.height * z;
+      r = {ox + (W - w) / 2, oy + (H - h) / 2, ox + (W + w) / 2, oy + (H + h) / 2};
+    }
+    win_->DrawBitmap(b, r, a, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+  };
+  put(sharp_.Get(), 1);
+  put(soft_.Get(), 0.45f * (1 - v.lit));  // calmer behind words
+  auto veil = [&](std::initializer_list<D2D1_GRADIENT_STOP> st, float a) {  // the night colour over it, more towards the bottom
+    if (a <= 0) return;
+    std::vector<D2D1_GRADIENT_STOP> s(st);
+    for (auto& x : s) x.color = rgb(palette().c.night, x.color.a * a);
+    ComPtr<ID2D1GradientStopCollection> coll;
+    ComPtr<ID2D1LinearGradientBrush> br;
+    if (FAILED(win_->CreateGradientStopCollection(s.data(), (UINT32)s.size(), &coll)) ||
+        FAILED(win_->CreateLinearGradientBrush({{0, oy}, {0, oy + H}}, coll.Get(), &br))) return;
+    win_->FillRectangle(window, br.Get());
+  };
+  veil({{0.f, {0, 0, 0, 0.50f}}, {0.45f, {0, 0, 0, 0.58f}}, {1.f, {0, 0, 0, 0.88f}}}, 1 - v.lit);
+  veil({{0.f, {0, 0, 0, 0.f}}, {0.32f, {0, 0, 0, 0.f}}, {0.64f, {0, 0, 0, 0.62f}}, {1.f, {0, 0, 0, 0.92f}}}, v.lit);
+  win_->DrawBitmap(sheet.Get(), D2D1_RECT_F{0, 0, w_, h_}, 1, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR);
+  if (win_->EndDraw() == (HRESULT)D2DERR_RECREATE_TARGET) {
+    win_.Reset();
+    sheet_.Reset();
+    glass_.Reset();
+    layered_ = false;
+    forget();
+    InvalidateRect(hwnd_, nullptr, FALSE);
+  }
+  backdrop().drawn((double)(steady_us() - began_us_) / 1e6);
 }
 
 void Canvas::begin_on(ID2D1RenderTarget* rt, float w, float h) {
@@ -67,17 +190,31 @@ void Canvas::resize(UINT w, UINT h) {
   if (win_) win_->Resize({w, h});
 }
 
-ID2D1SolidColorBrush* Canvas::brush(UINT32 c, float a) {
+ID2D1SolidColorBrush* Canvas::brush(UINT32 c, float a) { return ink(of_theme(c, Paint::Text), a); }
+
+ID2D1SolidColorBrush* Canvas::ink(UINT32 c, float a) {
   if (!brush_) rt_->CreateSolidColorBrush(rgb(c, a), &brush_);
   brush_->SetColor(rgb(c, a));
   return brush_.Get();
 }
 
-void Canvas::clear(UINT32 c) { rt_->Clear(rgb(c)); }
+void Canvas::clear(UINT32 c) { rt_->Clear(layered_ ? D2D1::ColorF(0, 0, 0, 0) : rgb(c)); }
 
 void Canvas::fill(D2D1_RECT_F r, UINT32 c, float a, float radius) {
-  if (radius > 0) rt_->FillRoundedRectangle({r, radius, radius}, brush(c, a));
-  else rt_->FillRectangle(r, brush(c, a));
+  const float s = layered_ && a > 0.94f && glass_ ? (a > 1 ? 1 : solid(c)) : 0;  // more than 1: nothing shines through, for Windows' own text boxes on it
+  a = std::min(a, 1.f);
+  if (s > 0) {  // instead of what was there, not on top of it: words underneath never shine through
+    glass_->SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_COPY);
+    plain_fill(r, ink(of_theme(c, Paint::Fill), s * a), radius);
+    glass_->SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_SOURCE_OVER);
+    return;
+  }
+  plain_fill(r, ink(of_theme(c, Paint::Fill), a), radius);
+}
+
+void Canvas::plain_fill(D2D1_RECT_F r, ID2D1Brush* b, float radius) {
+  if (radius > 0) rt_->FillRoundedRectangle({r, radius, radius}, b);
+  else rt_->FillRectangle(r, b);
 }
 
 void Canvas::stroke(D2D1_RECT_F r, UINT32 c, float a, float radius, float width) {
@@ -88,21 +225,27 @@ void Canvas::stroke(D2D1_RECT_F r, UINT32 c, float a, float radius, float width)
 }
 
 void Canvas::line(D2D1_POINT_2F p0, D2D1_POINT_2F p1, UINT32 c, float a, float width) {
-  rt_->DrawLine(p0, p1, brush(c, a), width);
+  rt_->DrawLine(p0, p1, ink(of_theme(c, Paint::Line), a), width);
 }
 
-void Canvas::circle(D2D1_POINT_2F c, float r, UINT32 col, float a) { rt_->FillEllipse({c, r, r}, brush(col, a)); }
+void Canvas::circle(D2D1_POINT_2F c, float r, UINT32 col, float a) { rt_->FillEllipse({c, r, r}, ink(of_theme(col, Paint::Dot), a)); }
 
-void Canvas::fade(D2D1_RECT_F r, UINT32 c, float top_a, float bottom_a) {
+void Canvas::fade(D2D1_RECT_F r, UINT32 c, float top_a, float bottom_a, float radius) {
+  c = of_theme(c, Paint::Fill);
   D2D1_GRADIENT_STOP st[2] = {{0.f, rgb(c, top_a)}, {1.f, rgb(c, bottom_a)}};
   ComPtr<ID2D1GradientStopCollection> coll;
   rt_->CreateGradientStopCollection(st, 2, &coll);
   ComPtr<ID2D1LinearGradientBrush> br;
   rt_->CreateLinearGradientBrush({{0, r.top}, {0, r.bottom}}, coll.Get(), &br);
-  rt_->FillRectangle(r, br.Get());
+  if (radius > 0) {
+    rt_->PushAxisAlignedClip(r, D2D1_ANTIALIAS_MODE_ALIASED);
+    rt_->FillRoundedRectangle({{r.left, r.top - 2 * radius, r.right, r.bottom}, radius, radius}, br.Get());
+    rt_->PopAxisAlignedClip();
+  } else rt_->FillRectangle(r, br.Get());
 }
 
 void Canvas::hgrad(D2D1_RECT_F r, UINT32 a, UINT32 b, float alpha, float radius) {
+  a = of_theme(a, Paint::Gradient), b = of_theme(b, Paint::Gradient);
   D2D1_GRADIENT_STOP st[2] = {{0.f, rgb(a, alpha)}, {1.f, rgb(b, alpha)}};
   ComPtr<ID2D1GradientStopCollection> coll;
   rt_->CreateGradientStopCollection(st, 2, &coll);

@@ -30,7 +30,7 @@ json config_to_json(const Config& c) {
                   {"cpu_idle", c.archive_cpu_idle}, {"gpu_idle", c.archive_gpu_idle},
                   {"enabled", c.archive_enabled}};
   j["general"] = {{"start_with_windows", c.start_with_windows}, {"server_url", c.server_url}, {"welcome_done", c.welcome_done}, {"share_games", c.share_games}, {"lan_told", c.lan_told},
-                  {"auto_update", c.auto_update}, {"theme", c.theme}, {"animations", c.animations}};
+                  {"auto_update", c.auto_update}, {"theme", c.theme}, {"theme_picked", c.theme_picked}, {"animations", c.animations}};
   j["clips"] = {{"dir", c.clips_dir}, {"quality", c.clip_quality}, {"format", c.clip_format}};
   j["schema"] = 1;
   return j;
@@ -90,7 +90,7 @@ Config config_from_json(const json& j) {
   get(g, "welcome_done", c.welcome_done);
   get(g, "share_games", c.share_games); get(g, "lan_told", c.lan_told);
   get(g, "auto_update", c.auto_update);
-  get(g, "theme", c.theme); get(g, "animations", c.animations);
+  get(g, "theme", c.theme); get(g, "theme_picked", c.theme_picked); get(g, "animations", c.animations);
   json cl = j.value("clips", json::object());
   get(cl, "dir", c.clips_dir); get(cl, "quality", c.clip_quality); get(cl, "format", c.clip_format);
 
@@ -101,7 +101,8 @@ Config config_from_json(const json& j) {
   if (c.archive_cap_gb < 0) c.archive_cap_gb = 0;
   if (c.archive_cap_gb > 0 && c.archive_cap_gb < 5) c.archive_cap_gb = 5;
   if (c.retention_days < 1) c.retention_days = 1;
-  if (c.theme != "low") c.theme = "forest";
+  // It names a folder: only small letters, numbers and dashes.
+  if (c.theme.empty() || c.theme.size() > 60 || c.theme.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789-") != std::string::npos) c.theme = "forest";
   if (c.highlight_pre_s < 0 || c.highlight_pre_s > 600) c.highlight_pre_s = 30;
   if (c.highlight_post_s < 0 || c.highlight_post_s > 600) c.highlight_post_s = 10;
   return c;

@@ -47,13 +47,18 @@ add_executable(LobbyTapes WIN32
   src/selftest.cpp
   src/selftest_clip.cpp
   src/selftest_packs.cpp
+  src/selftest_themes.cpp
   src/server_link.cpp
   src/sync.cpp
+  src/theme_store.cpp
   src/thumbs.cpp
   src/update_fetch.cpp
   src/updater.cpp
   src/video_encoder.cpp
+  src/ui/backdrop.cpp
   src/ui/canvas.cpp
+  src/ui/look.cpp
+  src/ui/look_picker.cpp
   src/ui/gfx.cpp
   src/ui/library.cpp
   src/ui/match_crew.cpp

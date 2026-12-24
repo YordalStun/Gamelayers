@@ -41,6 +41,9 @@
 #include "gl/games.h"
 #include "ui/overlay.h"
 #include "ui/packs_view.h"
+#include "ui/backdrop.h"
+#include "ui/look.h"
+#include "theme_store.h"
 #include "ui/setup.h"
 #include "guard.h"
 
@@ -52,6 +55,8 @@ constexpr UINT WM_MARKER = WM_APP + 2;     // lParam: Marker* (owned by receiver
 constexpr UINT WM_FINISHED = WM_APP + 3;   // lParam: Session* (owned by receiver)
 constexpr UINT WM_SHOW_LIBRARY = WM_APP + 4;  // wParam: 1 = only look whether an update didn't get in
 constexpr UINT WM_BENCH = WM_APP + 6;      // lParam: ui::BenchView* (owned by receiver)
+constexpr UINT WM_THEMES = WM_APP + 42;    // the themes have news
+constexpr UINT WM_LOOK = WM_APP + 43;      // the picture behind the pages is another one
 constexpr UINT WM_PACKS = WM_APP + 41;     // the game pack store has news
 constexpr UINT WM_SERVER = WM_APP + 5;     // lParam: ServerState* (owned by receiver)
 enum { HK_MARKER = 1, HK_TOGGLE, HK_LIBRARY };
@@ -146,6 +151,10 @@ class App {
   void update_updates();
   void follow_lan();
   void show_offer();          // a pack for a game that was recorded for the first time
+  void themes_changed();      // cards for the picker, and the worn one when more of it is here
+  void wear_theme(const std::string& id, bool with_light);
+  void pick_theme(bool first);
+  void ask_for_theme();       // once: the first time the main window is open and there's something to choose
 
   HINSTANCE inst_ = nullptr;
   HWND hwnd_ = nullptr;
@@ -161,6 +170,8 @@ class App {
   ui::SettingsWindow settings_;
   ui::SetupWindow setup_;
   std::unique_ptr<PackStore> packs_;
+  std::unique_ptr<ThemeStore> themes_;
+  int worn_files_ = 0;
   ui::PacksView packs_view_;
 
   std::unique_ptr<Recorder> rec_;
@@ -272,6 +283,26 @@ int App::run(HINSTANCE inst, bool start_in_tray, bool after_setup) {
     settings_.set_cfg(cfg_);  // it saves its own copy: this has to be in it
   };
   library_.on_update = [this] { install_update(false); };
+  themes_ = std::make_unique<ThemeStore>(paths::app_data() / L"themes");
+  ui::backdrop().set_calm(!cfg_.animations);
+  ui::backdrop().start(hwnd_, WM_LOOK);
+  library_.on_try_theme = [this](const std::string& id) { wear_theme(id, true); };
+  library_.on_take_theme = [this](const std::string& id) {
+    cfg_.theme = id;
+    cfg_.theme_picked = true;
+    save_config(paths::config_file(), cfg_);
+    settings_.set_cfg(cfg_);
+    log_info("theme: {}", id);
+    if (ui::worn().id != id) wear_theme(id, false);
+    themes_changed();
+  };
+  library_.on_settings_picture = [this] { settings_.picture_moved(); };
+  settings_.on_theme = [this] { pick_theme(false); };
+  if (cfg_.theme_picked) wear_theme(cfg_.theme, false);
+  themes_changed();
+  themes_->start(hwnd_, WM_THEMES);
+  themes_->look();
+  if (cfg_.theme_picked && cfg_.theme != "low") themes_->get(cfg_.theme);
   packs_ = std::make_unique<PackStore>(paths::app_data() / L"packs");
   packs_view_.create(inst, library_.hwnd(), packs_.get());
   library_.set_packs_view(&packs_view_);
@@ -335,6 +366,7 @@ int App::run(HINSTANCE inst, bool start_in_tray, bool after_setup) {
       SetWindowPlacement(library_.hwnd(), &at);
     }
     library_.show();
+    ask_for_theme();
   };
   tray_add();
   log_info("tray icon added, Library ready");
@@ -375,6 +407,8 @@ int App::run(HINSTANCE inst, bool start_in_tray, bool after_setup) {
   if (rec_ && rec_->recording()) stop_recording("app closing");
   updater_.stop();
   packs_->stop();
+  themes_->stop();
+  ui::backdrop().stop();
   sync_.stop();
   hub_.stop();
   archive_.stop();
@@ -402,13 +436,14 @@ LRESULT App::handle(UINT m, WPARAM wp, LPARAM lp) {
     case WM_TIMER:
       if (wp == TIMER_DETECT) detect();
       if (wp == TIMER_STATUS) update_status();
-      if (wp == TIMER_SERVER) { check_server(); packs_->look(); }
+      if (wp == TIMER_SERVER) { check_server(); packs_->look(); themes_->look(); }
       if (wp == TIMER_AFTER_SPLASH) {
         KillTimer(hwnd_, TIMER_AFTER_SPLASH);
         if (!cfg_.welcome_done) {
           open_setup();  // it opens the Library when it's done
         } else {
           library_.show();
+          ask_for_theme();
           if (!updated_.empty()) notify(L"Lobby Tapes is updated to build " + std::to_wstring(this_build().build), widen(updated_));
           else
             notify(L"Lobby Tapes is running",
@@ -438,6 +473,13 @@ LRESULT App::handle(UINT m, WPARAM wp, LPARAM lp) {
       return 0;
     case WM_MARKER: on_marker(reinterpret_cast<Marker*>(lp)); return 0;
     case WM_ARCHIVE_MOVED: library_.refresh(); return 0;
+    case WM_THEMES:
+      themes_changed();
+      ask_for_theme();
+      return 0;
+    case WM_LOOK:
+      library_.picture_moved();
+      return 0;
     case WM_PACKS:
       packs_view_.changed();
       show_offer();
@@ -881,6 +923,7 @@ void App::install_update(bool in_tray) {
 void App::update_updates() {
   updater_.set_in_game((rec_ && rec_->recording()) || watch_ || screen_taken());
   setup_.set_in_game((rec_ && rec_->recording()) || watch_);
+  library_.set_in_game((rec_ && rec_->recording()) || watch_);
   const auto st = updater_.state();
   using S = Updater::State;
   std::string text = st.text();
@@ -892,6 +935,60 @@ void App::update_updates() {
   unused_since_ = 0;
   auto a = update::last_attempt();
   if (may_install_by_itself(a, st.build)) install_update(true);
+}
+
+// ---------------------------------------------------------------- themes
+
+void App::wear_theme(const std::string& id, bool with_light) {
+  ui::Wear w;
+  if (id != "low") {
+    const auto t = themes_->item(id);
+    if (!t || !t->shows) {  // nothing of it is here yet: the app's own look until it is
+      if (t || themes_->error().empty()) themes_->get(id);
+      if (ui::worn().id != "low") ui::wear({}, with_light);
+      return;
+    }
+    w = {id, t->folder, t->colours};
+    if (!t->whole) themes_->get(id);
+  }
+  worn_files_ = id == "low" ? 0 : themes_->item(id)->percent;
+  ui::wear(w, with_light);
+}
+
+void App::themes_changed() {
+  std::vector<ui::LibraryWindow::ThemeCard> cards;
+  std::wstring text;
+  for (auto& t : themes_->list()) {
+    if (!t.shows && !t.needs_app) continue;  // without its picture there's nothing to pick
+    cards.push_back({t.id, widen(t.name), widen(t.line), t.folder / L"library.jpg", t.whole, t.busy, t.needs_app, t.percent, widen(t.error)});
+    if (t.id == cfg_.theme && cfg_.theme_picked) text = widen(t.name) + L": " + widen(t.line) + L"." + (t.busy ? std::format(L" Getting it: {}%", t.percent) : L"");
+    if (ui::worn().id == t.id && t.percent != worn_files_) {  // more of it is here: the pictures start to move
+      worn_files_ = t.percent;
+      ui::backdrop().refresh();
+    }
+  }
+  cards.push_back({"low", L"Low performance", L"Nothing moves, all power for your game", {}, true, false, false, 100, {}});
+  library_.set_themes(std::move(cards));
+  settings_.set_theme_text(text);
+  // The one that will be picked from the start comes ahead of time, so it moves at once.
+  if (!cfg_.theme_picked && cfg_.theme != "low" && !(rec_ && rec_->recording()))
+    if (const auto t = themes_->item(cfg_.theme); t && t->shows && !t->whole && !t->busy && !t->needs_app && t->error.empty()) themes_->get(cfg_.theme);
+  // Chosen before, and only now its first picture is here.
+  if (cfg_.theme_picked && !library_.picking() && ui::worn().id != cfg_.theme)
+    if (const auto t = themes_->item(cfg_.theme); t && t->shows) wear_theme(cfg_.theme, false);
+}
+
+void App::pick_theme(bool first) {
+  const bool slow = !cfg_.theme_picked && cfg_.theme == "low";  // that's what the test, or a look at the graphics card, came to
+  library_.pick_look(first, slow, cfg_.theme_picked ? ui::worn().id : std::string("low"));
+}
+
+void App::ask_for_theme() {
+  if (cfg_.theme_picked || !cfg_.welcome_done || setup_.open() || library_.picking() || !library_.at_home()) return;
+  if (!IsWindowVisible(library_.hwnd()) || IsIconic(library_.hwnd()) || (rec_ && rec_->recording()) || watch_) return;
+  const auto l = themes_->list();
+  if (std::none_of(l.begin(), l.end(), [](auto& t) { return t.shows && !t.needs_app; })) return;
+  pick_theme(true);
 }
 
 void App::open_setup() {
@@ -907,6 +1004,7 @@ void App::open_library() {
     if (!just_played_.empty() && steady_ms() - just_played_at_ < 15 * 60'000) library_.open_match(just_played_);
     just_played_.clear();
     library_.show();
+    ask_for_theme();
   }
 }
 
@@ -923,6 +1021,7 @@ void App::apply_settings(const Config& c) {
                                c.hotkey_library != cfg_.hotkey_library;
   const bool dir_changed = paths::recordings(c) != paths::recordings(cfg_), archive_changed = c.archive_dir != cfg_.archive_dir;
   cfg_ = c;
+  ui::backdrop().set_calm(!cfg_.animations);
   updater_.set_by_itself(cfg_.auto_update && this_build().build > 0);
   if (hotkeys_changed) {
     UnregisterHotKey(hwnd_, HK_MARKER);

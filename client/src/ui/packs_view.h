@@ -15,6 +15,7 @@ class PacksView {
  public:
   void create(HINSTANCE inst, HWND parent, PackStore* store);
   HWND hwnd() const { return hwnd_; }
+  void picture_moved() { cv_.picture_soon(); }  // the theme's picture behind it is another one
   void visible(bool on);               // shown or hidden
   void open(const std::string& id);    // the page of one pack; "" = the list
   void changed();                      // the store says something is different

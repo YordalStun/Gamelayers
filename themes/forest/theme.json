@@ -1,0 +1,13 @@
+{
+  "id": "forest",
+  "name": "Forest",
+  "line": "Morning light between the trees",
+  "version": 1,
+  "min_build": 205,
+  "colours": {
+    "night": "#0a100b", "panel": "#121b13", "panel2": "#26331f",
+    "text": "#f4f5ea", "muted": "#bcc7ad",
+    "accent": "#c3dc4e", "accent2": "#f2b54b", "from": "#b5d63f", "to": "#f2b54b",
+    "edge": "#3f5130", "well": "#060a06", "notch": "#5d4526"
+  }
+}
