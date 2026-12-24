@@ -41,7 +41,7 @@ struct MediaFile {
 struct Track {
   int index = 0;
   std::string name;        // "Full mix", "Mic", "Discord", "Game", "Rest of system"
-  std::string source;      // "mix" | "mic" | "discord" | "game" | "system"
+  std::string source;      // "mix" | "mic" | "discord" | "game" | "system" | "speakers"
 };
 
 enum class SessionState { Recording, Complete, Recovered };
@@ -71,6 +71,16 @@ struct Session {
 };
 
 std::vector<Track> default_tracks();
+
+// Windows records each app on its own clock, so the same sound from two tracks played
+// together is a few ms apart and sounds hollow. "Rest of system" is all but the game,
+// so Discord is in there too.
+bool track_contains(const Session& s, int a, int b);  // everything in track b is in track a as well
+bool tracks_overlap(const Session& s, int a, int b);  // some sound is in both
+// The tracks the full mix is made of: game, Discord and mic. If the game's own track is
+// silent while the speakers weren't (`levels_db`, one per track), the speakers and the mic.
+// Empty: leave the recording as it is.
+std::vector<int> full_mix_tracks(const Session& s, const std::vector<double>& levels_db);
 nlohmann::json session_to_json(const Session& s);
 Session session_from_json(const nlohmann::json& j);
 bool save_session(const fs::path& file, const Session& s, std::string* err = nullptr);

@@ -10,6 +10,7 @@
 #include "gl/games.h"
 #include "gl/highlights.h"
 #include "gl/json_safe.h"
+#include "gl/limiter.h"
 #include "gl/schedule.h"
 #include "gl/session.h"
 #include "gl/storage_policy.h"
@@ -167,6 +168,57 @@ TEST("session: save, load, recovery state") {
   CHECK(!needs_recovery(*back));
   CHECK_EQ(back->duration_ms(), int64_t{60000});
   fs::remove_all(dir);
+}
+
+TEST("full mix: game, Discord and mic, never the rest of the system") {
+  Session s;
+  s.tracks = default_tracks();  // mix, mic, discord, game, system
+  CHECK((full_mix_tracks(s, {-20, -30, -30, -20, -30}) == std::vector<int>{1, 2, 3}));
+  CHECK((full_mix_tracks(s, {}) == std::vector<int>{1, 2, 3}));
+  CHECK((full_mix_tracks(s, {-120, -30, -30, -120, -120}) == std::vector<int>{1, 2, 3}));  // nothing played at all
+  CHECK((full_mix_tracks(s, {-20, -30, -30, -120, -30}) == std::vector<int>{0, 1}));       // the game's own track didn't work
+  s.tracks = {{0, "Full mix", "mix"}, {1, "Mic", "mic"}};
+  CHECK((full_mix_tracks(s, {-20, -30}) == std::vector<int>{0, 1}));
+  s.tracks = {{0, "Full mix", "mix"}};
+  CHECK(full_mix_tracks(s, {-20}).empty());
+}
+
+TEST("tracks that share a sound are never played together") {
+  Session s;
+  s.tracks = default_tracks();
+  s.tracks.push_back({5, "Everything but your mic", "speakers"});
+  enum { Mix, Mic, Discord, Game, Rest, Speakers };
+  s.extra["mix_has_mic"] = true;
+  CHECK(track_contains(s, Mix, Rest));  // recordings from before
+  CHECK(track_contains(s, Mix, Speakers));
+  s.extra["mix_no_rest"] = true;
+  CHECK(track_contains(s, Mix, Mic));
+  CHECK(track_contains(s, Mix, Discord));
+  CHECK(track_contains(s, Mix, Game));
+  CHECK(!track_contains(s, Mix, Rest));
+  CHECK(tracks_overlap(s, Mix, Rest));  // Discord is in both
+  CHECK(tracks_overlap(s, Rest, Discord));
+  CHECK(tracks_overlap(s, Speakers, Mix));
+  CHECK(!tracks_overlap(s, Rest, Game));
+  CHECK(!tracks_overlap(s, Mic, Discord));
+  CHECK(!tracks_overlap(s, Game, Discord));
+  CHECK(!tracks_overlap(s, Mix, Mix));
+}
+
+TEST("limiter: quiet sound is untouched, loud sound stays under full scale") {
+  Limiter lim;
+  float l = 0.5f, r = -0.9f;
+  lim.run(l, r);
+  CHECK_EQ(l, 0.5f);
+  CHECK_EQ(r, -0.9f);
+  l = 1.96f; r = 0.98f;
+  lim.run(l, r);
+  CHECK(l <= 0.981f && l > 0.97f && r < 0.5f);  // both sides turned down alike
+  l = r = 0.5f;
+  lim.run(l, r);
+  CHECK(l < 0.3f);  // comes back smoothly...
+  for (int i = 0; i < 48000; ++i) { l = r = 0.5f; lim.run(l, r); }
+  CHECK(l > 0.4999f);  // ...and all the way
 }
 
 TEST("highlights: window, merge, clamp, normal markers ignored") {

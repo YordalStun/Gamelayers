@@ -131,11 +131,12 @@ Each session file contains these tracks, in this order:
 
 | Track | Source | How captured |
 |---|---|---|
-| 0 | Full mix | Loopback of the default render device |
+| 0 | Full mix | Tracks 1 to 3 added together when the recording ends. While recording, and if the game's own track stays silent: loopback of the default render device |
 | 1 | Mic | Default capture device |
 | 2 | Discord | Per-process loopback (Discord PID tree) |
 | 3 | Game | Per-process loopback (game PID tree) |
-| 4 | Rest of system | Full mix minus tracks 2 and 3 (computed in software) |
+| 4 | Rest of system | Process loopback of everything but the game (Discord is in it too) |
+| 5 | Everything but your mic | Loopback of the default render device |
 
 - Tracks are encoded separately as AAC (default 160 kb/s), and Opus is an option later.
 

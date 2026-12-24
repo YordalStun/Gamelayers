@@ -19,56 +19,62 @@ std::string part_name(int index, const char* ext) {
   return index == 1 ? std::string("recording.") + ext : "recording_part" + std::to_string(index) + "." + ext;
 }
 
-// "Full mix" is recorded from the speakers, so it misses your own voice. Once
-// the MP4 exists, mix the mic into it: tracks become Full mix (with your mic),
-// Mic, Discord, Game, Rest of system, Without your mic.
-bool add_mic_to_full_mix(const fs::path& mp4, const Session& s) {
-  if (s.extra.value("mix_has_mic", false)) return false;
-  if (s.tracks.size() < 2 || s.tracks[0].source != "mix" || s.tracks[1].source != "mic") return false;
+// What the speakers track is called once the full mix is a track of its own.
+std::string speakers_name(const std::vector<int>& from) { return from.front() == 0 ? "Without your mic" : "Everything but your mic"; }
+
+// The first track is recorded from the speakers: no mic, but music, browser and every other
+// sound of the PC. Once the MP4 exists, the real full mix is made from the game, Discord and
+// mic tracks (see full_mix_tracks). Tracks become Full mix, Mic, Discord, Game, Rest of
+// system, and last what the speakers played.
+bool make_full_mix(const fs::path& mp4, const Session& s, const std::vector<int>& from) {
   auto before = probe(mp4);
-  if (!before || before->audio_streams != (int)s.tracks.size()) return false;
+  if (from.empty() || !before || before->audio_streams != (int)s.tracks.size()) return false;
   AudioPlan plan;
-  plan.mix = {0, 1};
+  plan.mix = from;
   plan.mix_title = "Full mix";
   for (int i = 1; i < (int)s.tracks.size(); ++i) {
     plan.copy.push_back(i);
     plan.copy_titles.push_back(s.tracks[i].name);
   }
   plan.copy.push_back(0);
-  plan.copy_titles.push_back("Without your mic");
+  plan.copy_titles.push_back(speakers_name(from));
   const fs::path tmp = fs::path(mp4.wstring() + L".mix.mp4");
   std::string err;
   const int64_t t0 = steady_ms();
   if (!cut_with_audio(mp4, tmp, 0, INT64_MAX, plan, &err)) {
-    log_warn("mixing the mic into the full mix failed: {} (kept as it was)", err);
+    log_warn("making the full mix failed: {} (kept as it was)", err);
     return false;
   }
   auto after = probe(tmp);
   std::error_code ec;
   if (!after || after->audio_streams != before->audio_streams + 1 || std::llabs(after->duration_ms - before->duration_ms) > 2000) {
-    log_warn("full mix with mic didn't verify (kept as it was)");
+    log_warn("the full mix didn't verify (kept as it was)");
     fs::remove(tmp, ec);
     return false;
   }
   fs::remove(mp4, ec);
   fs::rename(tmp, mp4, ec);
   if (ec) { log_error("full mix rename: {}", ec.message()); return false; }
-  log_info("full mix now includes the mic ({} ms)", steady_ms() - t0);
+  std::string names;
+  for (int i : from) names += (names.empty() ? "" : " + ") + (i ? s.tracks[i].name : std::string("speakers"));
+  log_info("full mix made of {} ({} ms)", names, steady_ms() - t0);
   return true;
 }
 
-void tracks_after_mic_mix(Session& s) {
+void tracks_after_full_mix(Session& s, const std::vector<int>& from) {
   auto old = s.tracks;
   s.tracks.clear();
   s.tracks.push_back({0, "Full mix", "mix"});
   for (int i = 1; i < (int)old.size(); ++i) s.tracks.push_back({i, old[i].name, old[i].source});
-  s.tracks.push_back({(int)old.size(), "Without your mic", "speakers"});
+  s.tracks.push_back({(int)old.size(), speakers_name(from), "speakers"});
   s.extra["mix_has_mic"] = true;
+  if (from.front() != 0) s.extra["mix_no_rest"] = true;
 }
 
 // Finish one session folder: MKV parts -> verified MP4, highlights, state.
 void finalize_files(const fs::path& dir, Session& s, const Config* cfg) {
   int mixed = 0, made = 0;
+  std::vector<int> mix_from;
   for (auto& f : s.files) {
     fs::path p = dir / f.name;
     if (p.extension() != ".mkv") continue;
@@ -89,14 +95,15 @@ void finalize_files(const fs::path& dir, Session& s, const Config* cfg) {
       f.name = narrow(mp4.filename().wstring());
       log_info("finished {}", narrow(mp4.wstring()));
       ++made;
-      mixed += add_mic_to_full_mix(mp4, s);
+      if (made == 1 && !s.extra.value("mix_has_mic", false)) mix_from = full_mix_tracks(s, audio_levels_db(mp4));
+      mixed += make_full_mix(mp4, s, mix_from);
     } else {
       // Keep the MKV; it plays in most players and the next start retries.
       log_error("MP4 conversion failed for {}: {} (MKV kept)", narrow(p.wstring()), err);
       if (auto mi = probe(p)) f.duration_ms = mi->duration_ms;
     }
   }
-  if (made > 0 && mixed == made) tracks_after_mic_mix(s);
+  if (made > 0 && mixed == made) tracks_after_full_mix(s, mix_from);
   // How loud each track is: shows silent tracks in the Library and in the log.
   if (!s.files.empty()) {
     auto lv = audio_levels_db(dir / widen(s.files.front().name));
@@ -182,7 +189,11 @@ bool Recorder::start(const RecordTarget& t, const Config& cfg, std::string* err)
 
   const DWORD game_pid = t.pid;
   const std::wstring mic = widen(cfg.mic_device);
-  auto discord_pid = [] { return find_process_root(L"Discord.exe"); };
+  auto discord_pid = [] {
+    for (auto* exe : {L"Discord.exe", L"DiscordPTB.exe", L"DiscordCanary.exe"})
+      if (const DWORD pid = find_process_root(exe)) return pid;
+    return DWORD{0};
+  };
   for (size_t i = 0; i < tracks.size(); ++i) {
     auto src = std::make_unique<AudioCapture>();
     const auto& s = tracks[i].source;

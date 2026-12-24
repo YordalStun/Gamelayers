@@ -40,11 +40,12 @@ Related docs: `DESIGN.md` (architecture and decisions), `GAME_PACKS.md` (game pa
 
 | Track | Layer | Source |
 |---|---|---|
-| 0 | Full mix | Everything, one track |
+| 0 | Full mix | Game, Discord and mic (made from tracks 1 to 3 when the recording ends) |
 | 1 | Mic | Default capture device |
 | 2 | Discord | Discord desktop app audio only (per-process loopback) |
 | 3 | Game | Game process audio only |
-| 4 | Rest of system | Everything not in 1 to 3 |
+| 4 | Rest of system | Everything but the game. Discord is in it too: Windows can leave out only one app |
+| 5 | Everything but your mic | What the speakers played |
 
 - Each layer is its own audio track in the saved file.
 - **Audio integrity rule (decided):** audio is never changed, merged, dropped or re-encoded by any client, archive or server job. Video is the only thing re-encoded. Audio is copied bit for bit.

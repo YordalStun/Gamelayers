@@ -60,7 +60,8 @@ Double-click `LobbyTapes.exe`.
 Check in the MP4:
 
 - [ ] Video is smooth at 60 fps and audio is in sync, at the start and at the end
-- [ ] It has 5 audio tracks. In VLC: Audio → Audio Track. The tracks are Full mix, Mic, Discord, Game, Rest of system
+- [ ] It has 6 audio tracks. In VLC: Audio → Audio Track. The tracks are Full mix, Mic, Discord, Game, Rest of system, Everything but your mic
+- [ ] The Full mix has the game, Discord and your voice, each once: nothing hollow or echoing. Music played during the match isn't in it
 - [ ] The Game track has only game sound; the Discord track has only Discord (if Discord was in a call)
 
 If the video is black, set League's window mode to **Borderless**. Some PCs can't capture true exclusive fullscreen. Tell me if this happens, because it decides which capture fallback to build next.

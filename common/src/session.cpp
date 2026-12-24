@@ -54,6 +54,46 @@ std::vector<Track> default_tracks() {
           {3, "Game", "game"}, {4, "Rest of system", "system"}};
 }
 
+namespace {
+enum : unsigned { kMic = 1, kDiscord = 2, kGame = 4, kRest = 8 };
+unsigned sounds_in(const Session& s, int i) {
+  if (i < 0 || i >= (int)s.tracks.size()) return 0;
+  const std::string& x = s.tracks[(size_t)i].source;
+  if (x == "mic") return kMic;
+  if (x == "discord") return kDiscord;
+  if (x == "game") return kGame;
+  if (x == "system") return kRest | kDiscord;
+  if (x == "speakers") return kGame | kDiscord | kRest;
+  if (x != "mix") return 0;
+  if (s.extra.value("mix_no_rest", false)) return kMic | kDiscord | kGame;
+  return kGame | kDiscord | kRest | (s.extra.value("mix_has_mic", false) ? kMic : 0u);
+}
+}  // namespace
+
+bool track_contains(const Session& s, int a, int b) {
+  const unsigned x = sounds_in(s, a), y = sounds_in(s, b);
+  return a != b && y && (x & y) == y;
+}
+
+bool tracks_overlap(const Session& s, int a, int b) { return a != b && (sounds_in(s, a) & sounds_in(s, b)); }
+
+std::vector<int> full_mix_tracks(const Session& s, const std::vector<double>& levels_db) {
+  auto at = [&](const char* source) {
+    for (size_t i = 0; i < s.tracks.size(); ++i) if (s.tracks[i].source == source) return (int)i;
+    return -1;
+  };
+  const int mic = at("mic"), discord = at("discord"), game = at("game");
+  if (at("mix") != 0 || mic < 0) return {};
+  constexpr double kSilent = -60;
+  const bool known = levels_db.size() == s.tracks.size();
+  const bool no_game = game < 0 || (known && levels_db[(size_t)game] < kSilent && levels_db[0] >= kSilent);
+  if (no_game) return {0, mic};
+  std::vector<int> out{mic};
+  if (discord >= 0) out.push_back(discord);
+  out.push_back(game);
+  return out;
+}
+
 json session_to_json(const Session& s) {
   json files = json::array(), tracks = json::array(), markers = json::array(), hl = json::array();
   for (auto& f : s.files)

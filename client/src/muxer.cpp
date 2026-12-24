@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include "gl/limiter.h"
 #include "gl/log.h"
 
 namespace gl {
@@ -303,6 +304,7 @@ bool cut_with_audio(const fs::path& src, const fs::path& dst, int64_t start_ms, 
   AVPacket* ep = av_packet_alloc();
   int64_t t0_ms = -1;  // where the clip really starts (the keyframe)
   int64_t emitted = 0;
+  Limiter limit;
   int64_t max_samples = INT64_MAX;  // set once t0 is known
   std::vector<int64_t> last_dts(out->nb_streams, INT64_MIN);
   std::vector<bool> done(in->nb_streams, false);
@@ -344,7 +346,7 @@ bool cut_with_audio(const fs::path& src, const fs::path& dst, int64_t start_ms, 
           R[i] += m->r[(size_t)at];
         }
       }
-      for (int i = 0; i < n; ++i) { L[i] = std::clamp(L[i], -1.f, 1.f); R[i] = std::clamp(R[i], -1.f, 1.f); }
+      for (int i = 0; i < n; ++i) limit.run(L[i], R[i]);
       ef->pts = emitted;
       emitted += n;
       avcodec_send_frame(enc, ef);
@@ -364,11 +366,16 @@ bool cut_with_audio(const fs::path& src, const fs::path& dst, int64_t start_ms, 
     while (avcodec_receive_frame(m.dec, fr) == 0) {
       const int64_t ts = fr->best_effort_timestamp != AV_NOPTS_VALUE ? fr->best_effort_timestamp : fr->pts;
       int64_t pos = av_rescale_q(ts == AV_NOPTS_VALUE ? 0 : ts, m.tb, {1, 48000}) - t0_ms * 48;
+      const bool joined = m.started;
       if (!m.started) { m.base = std::max<int64_t>(0, pos); m.started = true; if (m.base < emitted) m.base = emitted; }
       const int ch = fr->ch_layout.nb_channels;
       const bool planar = av_sample_fmt_is_planar((AVSampleFormat)fr->format);
       if (fr->format != AV_SAMPLE_FMT_FLTP && fr->format != AV_SAMPLE_FMT_FLT) { av_frame_unref(fr); continue; }
-      // Keep the timeline: a gap becomes silence, an overlap is trimmed.
+      // Blocks follow each other exactly, but their times are rounded to whole milliseconds.
+      // Going by those would cut or pad a sliver at every block, which sounds torn.
+      constexpr int64_t kRounding = 960;  // 20 ms
+      if (joined && std::llabs(pos - m.end()) < kRounding) pos = m.end();
+      // Keep the timeline: a real gap becomes silence, an overlap is trimmed.
       if (pos > m.end()) { m.l.resize(m.l.size() + (size_t)(pos - m.end()), 0.f); m.r.resize(m.l.size(), 0.f); }
       auto sample = [&](int i, int c) {
         if (planar) return reinterpret_cast<float*>(fr->data[std::min(c, ch - 1)])[i];

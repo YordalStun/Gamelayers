@@ -19,21 +19,6 @@
 
 namespace gl::ui {
 
-namespace {
-// Does track a already carry everything in track b? Mixing both would play that sound
-// twice, a few ms apart (Windows captures each one on its own clock), which sounds hollow.
-bool track_contains(const Session& s, int a, int b) {
-  if (a == b || a < 0 || b < 0 || a >= (int)s.tracks.size() || b >= (int)s.tracks.size()) return false;
-  const std::string& x = s.tracks[a].source;
-  const std::string& y = s.tracks[b].source;
-  const bool mix_has_mic = s.extra.value("mix_has_mic", false);
-  if (x == "mix" && mix_has_mic) return true;
-  if (x == "mix" || x == "speakers") return y == "discord" || y == "game" || y == "system" || y == "speakers" || y == "mix";
-  if (x == "system") return y == "discord";
-  return false;
-}
-}  // namespace
-
 using nlohmann::json;
 
 std::wstring kda_text(const json& st) {
@@ -522,7 +507,7 @@ void LibraryWindow::click(float x, float y) {
           // Never the same sound twice: picking a track unticks what overlaps it.
           std::wstring dropped;
           for (int j = 0; j < (int)export_sel_.size(); ++j)
-            if (j != h->arg && export_sel_[j] && (track_contains(e->s, j, h->arg) || track_contains(e->s, h->arg, j))) {
+            if (j != h->arg && export_sel_[j] && tracks_overlap(e->s, j, h->arg)) {
               export_sel_[j] = false;
               dropped += (dropped.empty() ? L"" : L", ") + w(e->s.tracks[j].name);
             }

@@ -321,6 +321,75 @@ bool write_tone_mkv(const fs::path& mkv, const std::vector<float>& freqs, int te
   return true;
 }
 
+// How strong a tone is in audio track `track` of a file (0.35 = the test tones at their loudest).
+double tone_in(const fs::path& file, int track, double hz) {
+  AVFormatContext* in = nullptr;
+  if (avformat_open_input(&in, narrow(file.wstring()).c_str(), nullptr, nullptr) < 0) return -1;
+  avformat_find_stream_info(in, nullptr);
+  int si = -1;
+  for (unsigned i = 0; i < in->nb_streams; ++i)
+    if (in->streams[i]->codecpar->codec_type == AVMEDIA_TYPE_AUDIO && track-- == 0) si = (int)i;
+  double re = 0, im = 0;
+  int64_t n = 0;
+  if (si >= 0) {
+    const AVCodec* c = avcodec_find_decoder(in->streams[si]->codecpar->codec_id);
+    AVCodecContext* dec = avcodec_alloc_context3(c);
+    avcodec_parameters_to_context(dec, in->streams[si]->codecpar);
+    avcodec_open2(dec, c, nullptr);
+    AVPacket* pkt = av_packet_alloc();
+    AVFrame* fr = av_frame_alloc();
+    while (av_read_frame(in, pkt) >= 0) {
+      if (pkt->stream_index == si && avcodec_send_packet(dec, pkt) == 0)
+        while (avcodec_receive_frame(dec, fr) == 0)
+          for (int i = 0; fr->format == AV_SAMPLE_FMT_FLTP && i < fr->nb_samples; ++i, ++n) {
+            const double v = reinterpret_cast<float*>(fr->data[0])[i], a = 6.283185307 * hz * (double)n / kAudioRate;
+            re += v * std::cos(a);
+            im += v * std::sin(a);
+          }
+      av_packet_unref(pkt);
+    }
+    av_packet_free(&pkt);
+    av_frame_free(&fr);
+    avcodec_free_context(&dec);
+  }
+  avformat_close_input(&in);
+  return n ? 2 * std::hypot(re, im) / (double)n : -1;
+}
+
+// A whole recording with a different tone on each track: the full mix it ends up with has the
+// game, Discord and the mic in it once, and nothing of the rest of the system.
+void check_full_mix(const fs::path& where, Report& rep) {
+  std::error_code ec;
+  fs::remove_all(where, ec);
+  const fs::path sdir = where / L"2026-01-02_1200_lol";
+  fs::create_directories(sdir, ec);
+  const std::vector<float> tones = {2400, 300, 600, 1200, 1800};  // speakers, mic, Discord, game, rest of system
+  if (!write_tone_mkv(sdir / L"recording.mkv", tones)) return rep.check(false, "full mix test recording", false);
+  Session s;
+  s.id = "2026-01-02_1200_lol";
+  s.game_id = "lol";
+  s.state = SessionState::Recording;
+  s.files.push_back({"recording.mkv", 0, 0, 320, 180});
+  s.tracks = default_tracks();
+  save_session(sdir / L"session.json", s);
+  recover_sessions(where);
+  const auto back = load_session(sdir / L"session.json");
+  const fs::path mp4 = sdir / L"recording.mp4";
+  std::string got;
+  bool ok = back && back->tracks.size() == 6 && back->tracks.back().name == "Everything but your mic" && back->extra.value("mix_no_rest", false);
+  for (size_t t = 0; t < tones.size(); ++t) {
+    // As strong in the mix as on its own track: a mix that cuts slivers out of the sound loses the high tones first.
+    const double v = tone_in(mp4, 0, tones[t]), own = tone_in(mp4, t ? (int)t : 5, tones[t]);
+    ok &= t >= 1 && t <= 3 ? own > 0.1 && v > own * 0.93 && v < own * 1.05 : v >= 0 && v < 0.005;
+    got += std::format(" {}Hz {:.3f}/{:.3f}", (int)tones[t], v, own);
+  }
+  rep.check(ok, "the full mix is the game, Discord and the mic, without the rest of the system:" + got);
+  bool kept = back.has_value();
+  for (int t = 1; t < 5; ++t) kept &= tone_in(mp4, t, tones[(size_t)t]) > 0.1;
+  rep.check(kept && tone_in(mp4, 5, 2400) > 0.1, "every sound also keeps its own track, unchanged");
+  fs::remove_all(where, ec);
+}
+
 }  // namespace
 
 // Multicam: two players at once, one a bit behind, catch up and stay together; and they trade places.
@@ -529,6 +598,8 @@ int run_selftest() {
                 "Library pictures made from the video (" +
                     std::to_string(back && back->extra.contains("thumbs") ? back->extra["thumbs"].size() : 0) + " frames)");
   }
+
+  check_full_mix(fs::temp_directory_path() / L"LobbyTapesFullMix", rep);
 
   rep.check(parse_hotkey("Ctrl+Alt+M").has_value() && !parse_hotkey("Ctrl+Banana").has_value(), "hotkey parsing");
   HICON ic = ui::make_tray_icon(ui::TrayState::Recording, 32);
