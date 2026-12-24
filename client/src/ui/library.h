@@ -60,6 +60,7 @@ class LibraryWindow {
   void stop_playback();
   void show_multicam(bool grid);  // for test pictures: as if every view was here
   void hide_multicam() { stop_multicam(); demo_here_ = false; }
+  void show_crew_tab() { tab_ = 2; InvalidateRect(hwnd_, nullptr, FALSE); }
 
  private:
   enum class Page { Home, Game, Match, Crew, Settings };
@@ -116,7 +117,7 @@ class LibraryWindow {
   void paint_match();
   void paint_timeline(D2D1_RECT_F r, const Entry& e);
   // ---- the crew next to the video, and everyone's view at once (match_crew.cpp)
-  void paint_crew(D2D1_RECT_F r, const Entry& e);
+  void paint_crew(D2D1_RECT_F r, const Entry& e, bool beside);  // beside the video, or as a tab in a small window
   void paint_multicam(D2D1_RECT_F r, bool grid);
   void paint_tile(D2D1_RECT_F pic, const std::string& id);
   void pill(D2D1_RECT_F r, const std::wstring& t, int id, int arg = 0, bool accent = false);
@@ -140,7 +141,6 @@ class LibraryWindow {
   void follow();                                           // every small view keeps up with the big one
   void place_cams();
   void download_video(int video, bool then_play, int64_t at = -1);
-  void ask_full_quality();
   void ask_for(const CrewVideo& v, int64_t from, int64_t to);
   std::vector<Angle> angles() const;
   int64_t pos_ms() const;  // the playhead in this match's time, whichever view is playing
@@ -192,7 +192,7 @@ class LibraryWindow {
   bool clip_mode_ = false;
   int64_t clip_in_ = 0, clip_out_ = 0;
   int drag_ = 0;               // 1 = in handle, 2 = out handle
-  int tab_ = 0;                // right column: 0 markers, 1 highlights & clips
+  int tab_ = 0;                // right column: 0 markers, 1 highlights & clips, 2 the crew (small window)
   std::atomic<int> exporting_{0};
   // Audio: which track plays, and what a saved clip gets.
   int audio_ = 0;

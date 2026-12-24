@@ -407,10 +407,10 @@ void LibraryWindow::pill(D2D1_RECT_F r, const std::wstring& t, int id, int arg, 
   cv_.hit(r, id, arg);
 }
 
-// The space beside the video.
-void LibraryWindow::paint_crew(D2D1_RECT_F r, const Entry& e) {
+// The space beside the video, or a tab in a small window.
+void LibraryWindow::paint_crew(D2D1_RECT_F r, const Entry& e, bool beside) {
   cv_.fill(r, kPanel, 1, 12);
-  if (multicam_) return paint_multicam({r.left + 12, r.top + 10, r.right - 12, r.bottom - 10}, false);
+  if (multicam_ && beside) return paint_multicam({r.left + 12, r.top + 10, r.right - 12, r.bottom - 10}, false);
   const auto ms = mates();
   const float x = r.left + 16, rw = r.right - 16;
   float y = r.top + 14;
@@ -452,7 +452,7 @@ void LibraryWindow::paint_crew(D2D1_RECT_F r, const Entry& e) {
     if (view_of(m).empty()) to_get += bytes_of(v);
   }
   if (views) {
-    pill({x, y, rw, y + 34}, L"\u25b6  Start multicam", H_MULTICAM, 0, true);
+    pill({x, y, rw, y + 34}, multicam_ ? L"Stop multicam" : L"\u25b6  Start multicam", H_MULTICAM, 0, !multicam_);
     y += 38;
     cv_.text(to_get ? std::format(L"{} views, low quality first ({})", views + 1, w(format_bytes((uint64_t)to_get))) : std::format(L"{} views, side by side", views + 1), {x, y, rw, y + 18}, 12, kMuted,
              1, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_CENTER);

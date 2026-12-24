@@ -378,6 +378,11 @@ int run_screenshots(HINSTANCE inst, const fs::path& out) {
   lib.show_multicam(true);
   saved += shoot(lib.hwnd(), out / L"3g-library-multicam-same-size.png");
   lib.hide_multicam();
+  // A narrow window: no room beside the video, the crew is a tab.
+  SetWindowPos(lib.hwnd(), HWND_TOP, 0, 0, 1040, 780, SWP_SHOWWINDOW);
+  lib.show_crew_tab();
+  pump(300);
+  saved += shoot(lib.hwnd(), out / L"3h-library-crew-tab.png");
   // A short window (like a wide one): the space beside the video shows the crew panel.
   SetWindowPos(lib.hwnd(), HWND_TOP, 0, 0, 1040, 640, SWP_SHOWWINDOW);  // short: the video is height-bound
   pump(300);

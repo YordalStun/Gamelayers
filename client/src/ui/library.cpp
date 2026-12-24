@@ -502,7 +502,6 @@ void LibraryWindow::click(float x, float y) {
       }
       break;
     }
-    case H_ASK_FULL: ask_full_quality(); break;
     case H_MULTICAM: multicam_ ? stop_multicam() : start_multicam(); break;
     case H_GRID: grid_ = !grid_; break;
     case H_VIEW: if (h->arg >= 0 && h->arg < (int)shown_.size()) show_big(std::string(shown_[(size_t)h->arg])); break;
@@ -928,17 +927,7 @@ void LibraryWindow::download_video(int i, bool then_play, int64_t at) {
   }
 }
 
-// The minute around what you're watching, in the quality your friend recorded it.
-void LibraryWindow::ask_full_quality() {
-  for (auto& a : angles()) {
-    const auto& v = crew().videos[a.video];
-    if (v.id != angle_id_ || v.kind != "multicam") continue;
-    const int64_t t = pos_ms() - a.offset_ms;  // their time
-    ask_for(v, std::max<int64_t>(0, t - 30'000), std::min<int64_t>(v.duration_ms > 0 ? v.duration_ms : t + 30'000, t + 30'000));
-    return;
-  }
-}
-
+// A stretch of a friend's match, in the quality they recorded it.
 void LibraryWindow::ask_for(const CrewVideo& v, int64_t from, int64_t to) {
     if (!hub_ || to <= from) return;
     ClipAsk ask;
@@ -1404,7 +1393,7 @@ void LibraryWindow::paint_match() {
   }
   // Space beside the video (a wide window with a 16:9 picture): who else of the crew was there.
   crew_box_ = {};
-  if (!all && panel) paint_crew({video_.right + 16, video_.top, kPad + left_w, video_.bottom}, *e);
+  if (!all && panel) paint_crew({video_.right + 16, video_.top, kPad + left_w, video_.bottom}, *e, true);
   y += vid_h + 22;  // room for the timeline's label, see paint_timeline
 
   // Controls
@@ -1519,8 +1508,16 @@ void LibraryWindow::paint_match() {
     float ax = kPad;
     cv_.text(L"Views", {ax, y, ax + 60, y + 30}, 13, kMuted);
     ax += 52;
+    float end = kPad + left_w;
+    if (!panel) {  // a small window: the panel is a tab on the right, so the button stands here too
+      const std::wstring t = L"\u25b6  Multicam";
+      const float cw = cv_.text_width(t, 12.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 26;
+      pill({end - cw, y, end, y + 30}, t, H_MULTICAM, 0, true);
+      end -= cw + 8;
+    }
     auto chip = [&](const std::wstring& t, int arg, bool active) {
       const float cw = cv_.text_width(t, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 26;
+      if (ax + cw > end) return;  // no room: it's in the crew panel too
       D2D1_RECT_F c{ax, y, ax + cw, y + 30};
       const bool hov = hover_id_ == H_ANGLE && hover_arg_ == arg;
       if (active) cv_.hgrad(c, kCyan, kViolet, 1, 15);
@@ -1530,13 +1527,7 @@ void LibraryWindow::paint_match() {
       cv_.hit(c, H_ANGLE, arg);
       ax += cw + 8;
     };
-    auto chip2 = [&](const std::wstring& t, int id) {
-      const float cw = cv_.text_width(t, 12.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 26;
-      pill({ax, y, ax + cw, y + 30}, t, id, 0, true);
-      ax += cw + 8;
-    };
     chip(L"You", 0, angle_id_.empty());
-    bool multicam_on = false;
     for (int i = 0; i < (int)views.size(); ++i) {
       const auto& v = crew().videos[views[i].video];
       if (parts_of(views[i].video).front() != views[i].video) continue;  // the rest of an original in more parts
@@ -1544,14 +1535,7 @@ void LibraryWindow::paint_match() {
       if (auto d = hub_->transfers().find(v.id); d && d->state < Transfer::Done) t += std::format(L"  {}%", d->total > 0 ? d->done * 100 / d->total : 0);
       else if (!views[i].cached) t += L"  \u2193";
       const bool on = v.id == angle_id_ && player_.is_open();
-      multicam_on |= on && v.kind == "multicam";
       chip(t, i + 1, on);
-    }
-    if (!panel) chip2(L"\u25b6  Multicam", H_MULTICAM);  // a small window: no panel to start it from
-    if (multicam_on && !clip_mode_ && !panel) {
-      const std::wstring t = L"Ask for this minute in full quality";
-      const float bw = cv_.text_width(t, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 26;
-      small_btn(kPad + left_w - bw, y + 1, t, H_ASK_FULL);
     }
     y += views_h;
   }
@@ -1646,9 +1630,11 @@ void LibraryWindow::paint_match() {
   const json clips = e->s.extra.contains("clips") && e->s.extra["clips"].is_array() ? e->s.extra["clips"] : json::array();
   {
     float tx = rx;
-    const std::wstring tabs[2] = {std::format(L"Markers ({})", e->s.markers.size()),
-                                  std::format(L"Highlights & clips ({})", e->s.highlights.size() + clips.size())};
-    for (int t = 0; t < 2; ++t) {
+    if (panel && tab_ == 2) tab_ = 0;
+    const std::wstring tabs[3] = {std::format(L"Markers ({})", e->s.markers.size()),
+                                  std::format(L"{} ({})", panel ? L"Highlights & clips" : L"Clips", e->s.highlights.size() + clips.size()),
+                                  std::format(L"Crew ({})", mates().size())};
+    for (int t = 0; t < (panel ? 2 : 3); ++t) {  // the crew has its own place beside the video, if there's room
       const float tw = cv_.text_width(tabs[t], 14, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 4;
       D2D1_RECT_F tr{tx, ry, tx + tw, ry + 26};
       cv_.text(tabs[t], tr, 14, tab_ == t ? kText : (hover_id_ == H_TAB && hover_arg_ == t ? kText : kMuted), 1,
@@ -1659,6 +1645,11 @@ void LibraryWindow::paint_match() {
     }
   }
   ry += 34;
+  if (tab_ == 2) {
+    markers_box_ = {};
+    paint_crew({rx, ry, rx + right_w, H - 18}, *e, false);
+    return;
+  }
   if (tab_ == 1) {
     markers_box_ = {rx, ry, rx + right_w, H - 18};
     cv_.fill(markers_box_, kPanel, 1, 12);
