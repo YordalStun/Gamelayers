@@ -1,6 +1,7 @@
 // `LobbyTapes.exe --selftest`: checks the parts of the recorder that work
 // without a game or a GPU, so CI on a plain Windows VM can catch breakage.
 #include "selftest.h"
+#include "selftest_clip.h"
 #include <windows.h>
 #include <algorithm>
 #include <cmath>
@@ -703,6 +704,7 @@ int run_selftest() {
 
   check_full_mix(fs::temp_directory_path() / L"LobbyTapesFullMix", rep);
   check_ready_at_once(fs::temp_directory_path() / L"LobbyTapesReady", rep);
+  check_clips(fs::temp_directory_path() / L"LobbyTapesClips", [&](bool ok, const std::string& what, bool required) { rep.check(ok, what, required); });
 
   rep.check(parse_hotkey("Ctrl+Alt+M").has_value() && !parse_hotkey("Ctrl+Banana").has_value(), "hotkey parsing");
   HICON ic = ui::make_tray_icon(ui::TrayState::Recording, 32);

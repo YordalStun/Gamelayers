@@ -41,6 +41,7 @@ add_executable(LobbyTapes WIN32
   src/recorder.cpp
   src/screenshots.cpp
   src/selftest.cpp
+  src/selftest_clip.cpp
   src/server_link.cpp
   src/sync.cpp
   src/thumbs.cpp
