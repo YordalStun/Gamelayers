@@ -56,6 +56,13 @@ bool save_png(HBITMAP bmp, int w, int h, const fs::path& file) {
          SUCCEEDED(fr->WriteSource(wb.Get(), nullptr)) && SUCCEEDED(fr->Commit()) && SUCCEEDED(enc->Commit());
 }
 
+// Every picture that's tried is counted here, so adding one never needs a number changed at the end.
+int g_tried = 0;
+void noted(const std::string& name, bool saved) {
+  ++g_tried;
+  log_info("screenshot {} {}", name, saved ? "saved" : "FAILED");
+}
+
 bool shoot(HWND hwnd, const fs::path& file) {
   RedrawWindow(hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW | RDW_ALLCHILDREN);
   pump(400);
@@ -74,7 +81,7 @@ bool shoot(HWND hwnd, const fs::path& file) {
   ReleaseDC(nullptr, screen);
   bool saved = ok && save_png(bmp, w, h, file);
   DeleteObject(bmp);
-  log_info("screenshot {} {}", narrow(file.filename().wstring()), saved ? "saved" : "FAILED");
+  noted(narrow(file.filename().wstring()), saved);
   return saved;
 }
 
@@ -253,7 +260,7 @@ int shoot_setup(HINSTANCE inst, const fs::path& out, const Config& cfg, const fs
   int saved = 0;
   auto count = [&](const wchar_t* name, bool ok) {
     saved += ok;
-    log_info("screenshot {} {}", narrow(name), ok ? "saved" : "FAILED");
+    noted(narrow(name), ok);
   };
   for (auto& s : all) count(s.name, win.shoot(s.page, out / (std::wstring(s.name) + L".png"), cfg, *s.bench, s.info ? *s.info : JoinInfo{}));
   if (fs::exists(media / L"setup-leg1.mp4")) {
@@ -489,7 +496,7 @@ int run_screenshots(HINSTANCE inst, const fs::path& out) {
       });
       const bool ok = save_png(bmp, w, h, out / name);
       DeleteObject(bmp);
-      log_info("screenshot {} {}", narrow(name), ok ? "saved" : "FAILED");
+      noted(narrow(name), ok);
       saved += ok;
     }
   }
@@ -499,7 +506,7 @@ int run_screenshots(HINSTANCE inst, const fs::path& out) {
   SetWindowPos(lib.hwnd(), HWND_TOP, 40, 40, 1400, 900, SWP_SHOWWINDOW);
   lib.show_game("lol");
   saved += shoot(lib.hwnd(), out / L"s5-restart-to-update.png");
-  return saved == 55 ? 0 : 1;
+  return saved == g_tried ? 0 : 1;
 }
 
 }  // namespace gl
