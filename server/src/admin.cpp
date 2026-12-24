@@ -236,12 +236,16 @@ void FriendServer::admin_routes() {
     Stmt s(d.raw(), "SELECT u.username,u.display_name,COALESCE(p.state,'offline'),COALESCE(p.game_name,''),COALESCE(p.updated_ms,0),COALESCE(p.client_build,0),COALESCE(p.lan,0),"
                     "COALESCE(p.lan_waiting,0),COALESCE(p.lan_waiting_bytes,0),"
                     "(SELECT COUNT(*) FROM uploads x WHERE x.user_id=u.id AND x.lan=1 AND x.kind='game' AND x.status='ready' AND x.from_name=''),"
-                    "(SELECT COALESCE(SUM(bytes_received),0) FROM uploads x WHERE x.user_id=u.id AND x.lan=1 AND x.status<>'deleted' AND x.from_name='') "
+                    "(SELECT COALESCE(SUM(bytes_received),0) FROM uploads x WHERE x.user_id=u.id AND x.lan=1 AND x.status<>'deleted' AND x.from_name=''),u.id "
                     "FROM users u LEFT JOIN presence p ON p.user_id=u.id ORDER BY u.display_name COLLATE NOCASE");
     while (s.step()) {
       const bool fresh = now - s.i64(4) < opt_.presence_fresh_ms && s.str(2) != "offline";
+      const bool found = fresh && s.i64(6) != 0;
+      const auto link = impl_->links.find(s.i64(11));
+      const bool known = found && link != impl_->links.end();
       people.push_back({{"username", s.str(0)}, {"name", s.str(1)}, {"state", fresh ? s.str(2) : "offline"}, {"game", fresh ? s.str(3) : ""},
-                        {"last_seen_utc", s.i64(4) ? utc_iso(s.i64(4)) : ""}, {"client_build", s.i64(5)}, {"found", fresh && s.i64(6) != 0},
+                        {"last_seen_utc", s.i64(4) ? utc_iso(s.i64(4)) : ""}, {"client_build", s.i64(5)}, {"found", found},
+                        {"over", known ? link->second.over : ""}, {"mbps", known ? link->second.mbps : 0},
                         {"waiting", s.i64(7)}, {"waiting_bytes", s.i64(8)}, {"games", s.i64(9)}, {"bytes", s.i64(10)}});
     }
     j["people"] = people;

@@ -193,6 +193,8 @@ The user picks the archive codec and quality in settings:
 For a LAN party: the owner switches it on for a day under Crew > Admin > LAN Mode. How it works: `docs/SERVER.md`.
 - PCs find the crew's server on the network by themselves and send the **original** recording straight after each match, also while the next one is being played. Only the games, no desktop.
 - Everything recorded in LAN Mode ignores the space limits and the 7 days, and has a small **LAN** tag. The owner deletes by hand, several at a time.
+- When a PC sees the server on the network, the app opens its Crew screen and says "You are now in LAN Mode": once for each party. Never over a game, a video or a clip in the making; then right after it. The card stays on the Crew page as long as LAN Mode is on, and says how much is still on the way.
+- The owner's page shows for every PC whether it's connected over LAN, by cable or Wi-Fi and how fast (each PC times 8 MB when it's found), and what's wrong if it isn't.
 - [ ] Try it with a real server and two PCs before the party.
 
 ---

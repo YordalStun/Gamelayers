@@ -66,6 +66,7 @@ struct Config {
   std::string theme = "forest";      // forest | low (no moving pictures)
   bool animations = true;
   bool welcome_done = false;         // the first setup was finished or skipped
+  int64_t lan_told = 0;              // the LAN party this PC has already said hello to
   bool share_games = true;           // send the crew a 720p copy after each game
   bool auto_update = true;           // get new versions in the background and install them when the app isn't used
   std::string server_url;            // e.g. https://friends.example.net:8443

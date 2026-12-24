@@ -20,4 +20,7 @@ void set_lan_route(std::optional<LanRoute> r);
 // an answer, at the latest after `wait_ms`. Anyone can answer: check the certificate before using it.
 std::vector<LanRoute> ask_lan(const std::string& tag, const std::vector<int>& ports, int wait_ms = 900);
 
+// How this PC reaches that address: "cable", "wifi", "same" (the server runs on this very PC) or "" if Windows won't say.
+std::string lan_over(const std::string& host);
+
 }  // namespace gl

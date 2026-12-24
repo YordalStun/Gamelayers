@@ -29,7 +29,7 @@ json config_to_json(const Config& c) {
                   {"window_start", c.archive_window_start}, {"window_end", c.archive_window_end},
                   {"cpu_idle", c.archive_cpu_idle}, {"gpu_idle", c.archive_gpu_idle},
                   {"enabled", c.archive_enabled}};
-  j["general"] = {{"start_with_windows", c.start_with_windows}, {"server_url", c.server_url}, {"welcome_done", c.welcome_done}, {"share_games", c.share_games},
+  j["general"] = {{"start_with_windows", c.start_with_windows}, {"server_url", c.server_url}, {"welcome_done", c.welcome_done}, {"share_games", c.share_games}, {"lan_told", c.lan_told},
                   {"auto_update", c.auto_update}, {"theme", c.theme}, {"animations", c.animations}};
   j["clips"] = {{"dir", c.clips_dir}, {"quality", c.clip_quality}, {"format", c.clip_format}};
   j["schema"] = 1;
@@ -88,7 +88,7 @@ Config config_from_json(const json& j) {
   json g = j.value("general", json::object());
   get(g, "start_with_windows", c.start_with_windows); get(g, "server_url", c.server_url);
   get(g, "welcome_done", c.welcome_done);
-  get(g, "share_games", c.share_games);
+  get(g, "share_games", c.share_games); get(g, "lan_told", c.lan_told);
   get(g, "auto_update", c.auto_update);
   get(g, "theme", c.theme); get(g, "animations", c.animations);
   json cl = j.value("clips", json::object());

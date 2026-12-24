@@ -204,15 +204,15 @@ std::map<std::string, json> demo_admin() {
 
   const int64_t kTB = 1024 * kGB;
   json here = json::array();
-  auto guest = [&](const char* u, const char* n, const char* state, const char* game, bool found, int64_t waiting, int64_t waiting_bytes, int64_t games, int64_t bytes, int64_t seen = 0) {
-    here.push_back({{"username", u}, {"name", n}, {"state", state}, {"game", game}, {"last_seen_utc", at(seen)}, {"client_build", build}, {"found", found}, {"waiting", waiting},
+  auto guest = [&](const char* u, const char* n, const char* state, const char* game, const char* over, int mbps, int64_t waiting, int64_t waiting_bytes, int64_t games, int64_t bytes, int64_t seen = 0) {
+    here.push_back({{"username", u}, {"name", n}, {"state", state}, {"game", game}, {"last_seen_utc", at(seen)}, {"client_build", build}, {"found", *over != 0}, {"over", over}, {"mbps", mbps}, {"waiting", waiting},
                     {"waiting_bytes", waiting_bytes}, {"games", games}, {"bytes", bytes}});
   };
-  guest("ana", "Ana \U0001F525", "in_game", "League of Legends", true, 1, 3 * kGB + 300 * kMB, 9, 61 * kGB);
-  guest("bo", "Big Bo", "in_game", "League of Legends", true, 0, 0, 9, 58 * kGB);
-  guest("cy", "Cy", "queue", "", true, 0, 0, 7, 52 * kGB);
-  guest("dee", "Dee", "offline", "", false, 2, 14 * kGB, 5, 37 * kGB, 25 * kMin);
-  guest("sam", "Sam", "idle", "", true, 0, 0, 8, 55 * kGB);
+  guest("ana", "Ana \U0001F525", "in_game", "League of Legends", "cable", 944, 1, 3 * kGB + 300 * kMB, 9, 61 * kGB);
+  guest("bo", "Big Bo", "in_game", "League of Legends", "wifi", 61, 0, 0, 9, 58 * kGB);
+  guest("cy", "Cy", "queue", "", "cable", 938, 0, 0, 7, 52 * kGB);
+  guest("dee", "Dee", "offline", "", "", 0, 2, 14 * kGB, 5, 37 * kGB, 25 * kMin);
+  guest("sam", "Sam", "idle", "", "same", 0, 0, 0, 8, 55 * kGB);
   p["/admin/lan"] = {{"on", true}, {"since_utc", at(7 * 60 * kMin)}, {"port", 8443}, {"problem", ""}, {"disk_free", 3 * kTB + 100 * kGB}, {"disk_total", 4 * kTB}, {"keep_free", 2 * kGB},
                      {"folder", "D:\\Lobby Tapes"}, {"addresses", json::array({"192.168.1.20"})}, {"games", 38}, {"bytes", 263 * kGB}, {"people", here},
                      {"transfers", json::array({{{"who", "Ana \U0001F525"}, {"what", "a full-quality game"}, {"sending", true}, {"done_bytes", 2 * kGB + 400 * kMB}, {"bytes", 5 * kGB + 700 * kMB}, {"bytes_per_s", 104 * kMB}}})}};

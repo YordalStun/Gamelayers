@@ -1,6 +1,7 @@
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <windows.h>
+#include <iphlpapi.h>
 #include "lan.h"
 #include <algorithm>
 #include <mutex>
@@ -33,6 +34,23 @@ void set_lan_route(std::optional<LanRoute> r) {
   if (r) log_info("LAN Mode: the server is on this network, at {}:{}", r->host, r->port);
   else log_info("LAN Mode: back to the server's usual address");
   g_route = std::move(r);
+}
+
+std::string lan_over(const std::string& host) {
+  if (host.rfind("127.", 0) == 0) return "same";
+  for (auto& n : local_networks()) if (n.ip == host) return "same";
+  WSADATA d;
+  if (WSAStartup(MAKEWORD(2, 2), &d) != 0) return "";
+  auto a = address(host.c_str(), 0);
+  DWORD index = 0;
+  MIB_IF_ROW2 row{};
+  std::string over;
+  if (GetBestInterfaceEx((sockaddr*)&a, &index) == NO_ERROR) {
+    row.InterfaceIndex = index;
+    if (GetIfEntry2(&row) == NO_ERROR) over = row.Type == IF_TYPE_IEEE80211 ? "wifi" : row.Type == IF_TYPE_ETHERNET_CSMACD ? "cable" : "";
+  }
+  WSACleanup();
+  return over;
 }
 
 std::vector<LanRoute> ask_lan(const std::string& tag, const std::vector<int>& ports, int wait_ms) {

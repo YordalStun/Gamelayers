@@ -14,6 +14,7 @@
 #include <thread>
 #include "gl/background.h"
 #include "gl/config.h"
+#include "gl/lan.h"
 #include "gl/log.h"
 #include "ffmpeg.h"
 #include "gl/version.h"
@@ -140,6 +141,7 @@ class App {
   bool nobody_uses_it();
   void install_update(bool in_tray);
   void update_updates();
+  void follow_lan();
 
   HINSTANCE inst_ = nullptr;
   HWND hwnd_ = nullptr;
@@ -185,6 +187,7 @@ class App {
   InstallAttempt attempt_;    // the last update that was started, if it didn't get in
   std::string updated_;       // set when this is the first start of a new version: its news
   uint64_t unused_since_ = 0;
+  int64_t lan_said_ = 0;      // the LAN party that was mentioned while a video or a clip was open
 };
 
 // Something fills the screen: a game, a film, a presentation.
@@ -766,9 +769,30 @@ void App::update_status() {
   library_.set_status(st);
   settings_.set_server_text(st.server, server_.configured);
   crew_.set_server(st.server, server_.mismatch);
+  follow_lan();
   setup_.set_crew(server_.configured ? widen(hub_.data().group.empty() ? "your crew" : hub_.data().group) : L"");
   tray_update();
   update_updates();
+}
+
+// The server is on this network and in LAN Mode: say so on the Crew screen, once for each party.
+// A game, the first setup, a video or a clip in the making go first: then right after it.
+void App::follow_lan() {
+  const auto lan = sync_.lan();
+  crew_.set_lan({lan.on, lan.party != 0, lan.waiting, lan.waiting_bytes});
+  if (!welcome_to_lan(cfg_.lan_told, lan.on, lan.party, false)) return;
+  const bool looking = GetForegroundWindow() == library_.hwnd();
+  if (library_.busy()) {
+    if (looking && std::exchange(lan_said_, lan.party) != lan.party) library_.say(L"You are now in LAN Mode");
+    return;
+  }
+  const bool playing = (rec_ && rec_->recording()) || finishing_ > 0 || watch_;
+  if (setup_.open() || (!looking && (playing || game_running(cfg_)))) return;
+  log_info("LAN Mode: showing the Crew screen");
+  cfg_.lan_told = lan.party;
+  save_config(paths::config_file(), cfg_);
+  settings_.set_cfg(cfg_);  // it saves its own copy: this has to be in it
+  library_.show_crew();
 }
 
 bool App::can_restart() const { return !(rec_ && rec_->recording()) && finishing_ == 0 && picturing_ == 0 && !benching_; }

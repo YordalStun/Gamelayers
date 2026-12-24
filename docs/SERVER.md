@@ -65,8 +65,10 @@ For a LAN party. The server keeps everyone's original recordings, in full qualit
 2. To keep the videos on another drive, start it with `gl_server --data D:\LobbyTapes`. Do that the first
    time you start it: everything about the crew lives in that folder.
 3. Everyone joins the crew as usual and has the newest Lobby Tapes.
-4. **Crew › Admin › LAN Mode**: switch it on. The page shows whose PC has been found, what's still being sent, and
-   how much fits on the drive.
+4. **Crew › Admin › LAN Mode**: switch it on. Within half a minute the app opens its Crew screen on every PC it's
+   connected to and says "You are now in LAN Mode". Whoever is in a game sees it right after.
+5. The LAN Mode page shows for every PC how it's connected (cable or Wi-Fi, and how fast) or what's wrong, what's
+   still being sent, and how much fits on the drive.
 
 From then on:
 

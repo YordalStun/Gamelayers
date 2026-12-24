@@ -22,6 +22,7 @@ struct CrewMember {
   std::string since_utc;          // in this state since
   std::string last_seen_utc;
   bool build_ok = true;
+  bool lan = false;               // their PC is on the server's network, in LAN Mode
 };
 struct CrewVideo {
   std::string id, owner, owner_name, session_id, game_id, game, match_key, start_utc;

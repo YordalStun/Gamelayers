@@ -38,8 +38,9 @@ class SyncWorker {
   void set_share_games(bool on);       // send the multi-cam copy after each game
   void signed_in();  // after the UI signed in: start working again
   std::string status() const;
-  // LAN Mode: whether the server is on this network, and what still has to go there.
-  struct Lan { bool on = false; int waiting = 0; int64_t waiting_bytes = 0; };
+  // LAN Mode: whether the server is on this network, what still has to go there, and since when it's
+  // switched on (by the server's clock, 0 = off), also if this PC is somewhere else.
+  struct Lan { bool on = false; int waiting = 0; int64_t waiting_bytes = 0, party = 0; };
   Lan lan() const;
 
  private:
@@ -49,6 +50,7 @@ class SyncWorker {
   void straight();
   void tell_played(ServerApi& api, const MatchFolders& folders);
   Step send_originals(ServerApi& api, const MatchFolders& folders);
+  int time_lan(ServerApi& api);
   bool find_server(const ServerApi& api, const std::vector<std::string>& hosts, int port);
   bool made_in_lan_mode(const Session& s) const;
   bool edit_extra(const fs::path& file, const char* key, const nlohmann::json& value);
@@ -73,6 +75,7 @@ class SyncWorker {
   std::atomic<bool> lan_{false};         // the server is on this network and in LAN Mode
   std::atomic<bool> lan_seen_{false};    // it was on this network at some point since it was switched on
   std::atomic<int64_t> lan_since_{0};    // when it was switched on, on this PC's clock; 0 = never seen on
+  std::atomic<int64_t> lan_party_{0};    // the same on the server's clock: tells one party from the next
   std::atomic<int> lan_waiting_{0};
   std::atomic<int64_t> lan_waiting_bytes_{0};
   std::atomic<bool> no_played_{false};   // an older server that doesn't know about it

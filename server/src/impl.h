@@ -6,6 +6,7 @@
 #include <httplib/httplib.h>
 #include <atomic>
 #include <condition_variable>
+#include <map>
 #include <mutex>
 #include <set>
 #include "db.h"
@@ -50,6 +51,8 @@ struct FriendServer::Impl {
   std::unique_ptr<Encoder> encoder;
   std::mutex lan_mu;  // switching it on and off, one at a time
   LanDoor lan;
+  struct Link { std::string over; int64_t mbps = 0; };
+  std::map<int64_t, Link> links;  // user -> how their PC reaches this server in LAN Mode; behind the database's lock
 };
 
 inline int64_t now_ms() { return unix_ms(); }

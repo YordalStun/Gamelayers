@@ -1043,6 +1043,10 @@ int run_server_test(const std::string& setup_line) {
     rep.check(told && seen, "the crew knows who played, with score and moments");
     const auto lan = parse_object(owner.call("GET", "/admin/lan").body);
     rep.check(jbool(lan, "on") && jint(lan, "games") == 2 && !jlist(lan, "people").empty(), "the Admin page counts them");
+    nlohmann::json here;
+    for (auto& p : jlist(lan, "people")) if (jbool(p, "found")) here = p;
+    rep.check(jint(here, "mbps") > 0 && jstr(here, "over") == "same" && worker.lan().party > 0,
+              std::format("and shows how this PC is connected ({}, {} Mbit/s)", jstr(here, "over"), jint(here, "mbps")));
     worker.stop();
     owner.call("POST", "/admin/settings", R"({"lan_mode":false})");
     set_lan_route({});

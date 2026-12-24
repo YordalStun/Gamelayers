@@ -41,6 +41,27 @@ std::wstring CrewView::friend_state(const CrewMember& m) const {
 
 // ---------------------------------------------------------------- Crew
 
+// "You are now in LAN Mode", for as long as it lasts.
+void CrewView::lan_card() {
+  if (!lan_.on || (!lan_.here && !share_games_)) return;
+  D2D1_RECT_F r = card(x_, y_, w_, 78, lan_.here ? kCyan : 0);
+  y_ = r.bottom + 14;
+  if (!lan_.here) {  // the owner switched it on, but this PC isn't at the party
+    cv_.text(L"LAN Mode is on, but this PC isn\u2019t on the server\u2019s network", {r.left + 20, r.top + 13, r.right - 20, r.top + 37}, 15, kText, 1, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+    cv_.text(L"At the party? Plug into the same network as everyone else. Until then your games are shared the usual way.", {r.left + 20, r.top + 41, r.right - 20, r.top + 62}, 13, kMuted);
+    return;
+  }
+  cv_.fill({r.left + 1, r.top + 1, r.right - 1, r.bottom - 1}, kCyan, 0.06f, 11);
+  const float side = 200;
+  cv_.text(L"You are now in LAN Mode", {r.left + 20, r.top + 11, r.right - side, r.top + 39}, 18, kText, 1, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+  cv_.text(share_games_ ? L"Every game goes straight to the crew\u2019s server in full quality, and stays there" : L"Nothing is sent though: sharing your games is off, see You on the left", {r.left + 20, r.top + 43, r.right - side, r.top + 64}, 13, kMuted);
+  if (!share_games_) return;
+  const std::wstring big = lan_.waiting ? plural((size_t)lan_.waiting, L"game", L"games") + L" on the way" : L"Connected";
+  cv_.text(big, {r.right - side, r.top + 14, r.right - 20, r.top + 38}, 14, lan_.waiting ? kText : kGreen, 1, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_TRAILING);
+  cv_.text(lan_.waiting ? size_words(lan_.waiting_bytes) : L"everything you played is there", {r.right - side, r.top + 43, r.right - 20, r.top + 64}, 12.5f, kMuted, 1, DWRITE_FONT_WEIGHT_NORMAL,
+           DWRITE_TEXT_ALIGNMENT_TRAILING);
+}
+
 void CrewView::paint_crew() {
   const auto& d = hub_->data();
   const auto online = (size_t)std::count_if(d.members.begin(), d.members.end(), [](auto& m) { return m.state != "offline"; });
@@ -50,6 +71,7 @@ void CrewView::paint_crew() {
   if (d.members.size() > 1)
     button(x_ + w_, top + 6, L"Ask for a clip", Look::Main, [this] { ask_about(""); }, true);
 
+  lan_card();
   if (!d.invite.empty()) {
     const bool alone = d.members.size() < 2;
     D2D1_RECT_F r = card(x_, y_, w_, 74, kCyan);
@@ -74,8 +96,10 @@ void CrewView::paint_crew() {
     const bool you = m->username == d.me;
     avatar(r.left + 40, r.top + ch / 2, 22, widen(m->name), m->state);
     const float tx = r.left + 76, tr = r.right - (you ? 14 : 62);
-    cv_.text(widen(m->name) + (you ? L"  (you)" : L"") + (m->role == "owner" ? L"  \u2605" : L""), {tx, r.top + 12, tr, r.top + 34}, 15, m->state == "offline" ? kMuted : kText, 1,
-             DWRITE_FONT_WEIGHT_SEMI_BOLD);
+    const std::wstring called = widen(m->name) + (you ? L"  (you)" : L"") + (m->role == "owner" ? L"  \u2605" : L"");
+    const float room = tr - tx - (m->lan ? 44 : 0);
+    cv_.text(called, {tx, r.top + 12, tx + room, r.top + 34}, 15, m->state == "offline" ? kMuted : kText, 1, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+    if (m->lan) cv_.tag(tx + std::min(room, cv_.text_width(called, 15, DWRITE_FONT_WEIGHT_SEMI_BOLD)) + 8, r.top + 24, L"LAN", kCyan);
     cv_.text(friend_state(*m), {tx, r.top + 33, r.right - 12, r.top + 52}, 13, m->state == "in_game" ? kGreen : kMuted);
     const std::wstring third = !m->build_ok ? L"Has a different version" : m->state == "in_game" ? lasting(m->since_utc) : L"";
     cv_.text(third, {tx, r.top + 52, r.right - 12, r.top + 70}, 12.5f, m->build_ok ? kMuted : kGold);

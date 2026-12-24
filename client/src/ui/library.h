@@ -51,6 +51,8 @@ class LibraryWindow {
   void open_match(const std::string& session_id);  // jump straight to a match
   void show_game(const std::string& game_id);
   void show_crew(CrewView::Page p = CrewView::Page::Crew);
+  bool busy() const;                     // watching something or making a clip: don't take that away
+  void say(const std::wstring& t) { toast(t); }
   // Settings live inside this window: `view` is the settings child window, shown
   // below the header when the Settings page is open.
   void set_settings_view(HWND view) { settings_view_ = view; }

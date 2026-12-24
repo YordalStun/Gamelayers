@@ -795,6 +795,11 @@ void LibraryWindow::set_crew(CrewHub* hub, CrewView* view) {
   };
 }
 
+bool LibraryWindow::busy() const {
+  if (!IsWindowVisible(hwnd_)) return false;
+  return clip_.on || save_.open || full_ || exporting_ > 0 || (player_.is_open() && player_.playing());
+}
+
 void LibraryWindow::show_crew(CrewView::Page p) {
   show();
   if (crew_view_) crew_view_->open(p);

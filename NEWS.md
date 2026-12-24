@@ -15,7 +15,7 @@ Plain words, one line each, the biggest first.
 - The full mix no longer sounds torn or hollow. It is your game, Discord and your mic now; music and other sounds of the PC stay on their own track.
 - The space next to a video shows your crew: who was in the match, their score and their kills. Click a kill to see it from their side.
 - Multicam: everyone's view at once, in step. Ask for full quality for a minute or the whole match.
-- LAN Mode for LAN parties: every PC sends its full quality recordings straight to the crew's server.
+- LAN Mode for LAN parties: every PC sends its full quality recordings straight to the crew's server. The app tells you when you're in, and the owner sees who's connected well.
 
 ## Build 168
 

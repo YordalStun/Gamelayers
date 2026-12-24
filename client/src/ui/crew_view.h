@@ -40,6 +40,9 @@ class CrewView {
   void open(Page p);
   Page page() const { return page_; }
   void set_server(const std::wstring& text, bool mismatch) { server_text_ = text; mismatch_ = mismatch; redraw(); }
+  // LAN Mode: `here` = the server is on this network, `on` = it's switched on, wherever this PC is.
+  struct Lan { bool here = false, on = false; int waiting = 0; int64_t waiting_bytes = 0; bool operator==(const Lan&) const = default; };
+  void set_lan(const Lan& l) { if (l != lan_) { lan_ = l; redraw(); } }
   void set_share_games(bool on) { share_games_ = on; redraw(); }
   void toast(const std::wstring& t);
   void redraw() { if (hwnd_) InvalidateRect(hwnd_, nullptr, FALSE); }
@@ -113,6 +116,7 @@ class CrewView {
 
   // ---- the crew (crew_pages.cpp)
   void paint_crew();
+  void lan_card();
   void paint_clips();
   void paint_pick();                                          // choosing one of your clips to send
   void paint_ask();
@@ -160,6 +164,7 @@ class CrewView {
   HBRUSH box_brush_ = nullptr;
   std::wstring server_text_;
   bool mismatch_ = false, share_games_ = true;
+  Lan lan_;
   std::wstring toast_;
   uint64_t seen_transfers_ = 0;
 

@@ -106,7 +106,7 @@ void SyncWorker::set_presence(const std::string& state, const std::string& game_
   if (changed) cv_.notify_all();
 }
 
-SyncWorker::Lan SyncWorker::lan() const { return {lan_, lan_waiting_, lan_waiting_bytes_}; }
+SyncWorker::Lan SyncWorker::lan() const { return {lan_, lan_waiting_, lan_waiting_bytes_, lan_party_}; }
 
 std::string SyncWorker::status() const {
   std::lock_guard lk(mu_);
@@ -143,8 +143,28 @@ bool SyncWorker::find_server(const ServerApi& api, const std::vector<std::string
   return false;
 }
 
+// How fast it is from here to the server, in Mbit/s: the owner sees who's connected well and who isn't.
+// Timed from the first piece on, so finding each other doesn't count. A slow line isn't kept busy for more than five seconds.
+int SyncWorker::time_lan(ServerApi& api) {
+  const std::string body(8 << 20, 'x');
+  LARGE_INTEGER f, a{}, b{};
+  QueryPerformanceFrequency(&f);
+  size_t first = 0, last = 0;
+  const auto ms = [&] { QueryPerformanceCounter(&b); return (double)(b.QuadPart - a.QuadPart) * 1000 / (double)f.QuadPart; };
+  const auto r = api.call("PUT", "/api/lan/test", body, "application/octet-stream", 8000, [&](size_t sent) {
+    if (!first) { first = sent; QueryPerformanceCounter(&a); }
+    last = sent;
+    return !stop_ && ms() < 5000;
+  });
+  if (stop_ || !first || (r.status != 200 && last == body.size())) return 0;  // an older server doesn't have this
+  return lan_mbps((int64_t)(last - first), ms());
+}
+
 void SyncWorker::heart() {
   int64_t rev = -1;
+  std::string over;
+  int mbps = 0;
+  ULONGLONG timed = 0;
   bool said_hello = false;
   ULONGLONG looked = 0;
   for (bool first = true;; first = false) {
@@ -163,9 +183,10 @@ void SyncWorker::heart() {
     if (api.open(nullptr) && api.has_credentials()) {
       json j;
       auto beat = [&] {
-        const json b = {{"state", state}, {"game_id", game}, {"game_name", name}, {"match_key", key},
+        json b = {{"state", state}, {"game_id", game}, {"game_name", name}, {"match_key", key},
                         {"client_build", this_build().build}, {"utc_offset_min", utc_offset_min()},
                         {"lan", api.nearby()}, {"lan_waiting", lan_waiting_.load()}, {"lan_waiting_bytes", lan_waiting_bytes_.load()}};
+        if (timed) b["lan_mbps"] = mbps, b["lan_over"] = over;
         // Closing: a quick goodbye so the crew sees it at once. A server out of reach mustn't hold up quitting.
         auto r = api.call("POST", "/api/presence", dump(b), "application/json", state == "offline" ? 2500 : 15000);
         j = parse_object(r.body);
@@ -186,6 +207,17 @@ void SyncWorker::heart() {
         if (find_server(api, hosts, (int)jint(j, "lan_port")) && api.open(nullptr)) got = beat();
       }
       const bool lan = got == 200 && jbool(j, "lan");
+      if (!lan) timed = 0;
+      // Once when it's found, and now and then when nothing else is on its way.
+      else if (!closing && (!timed || (state != "in_game" && !lan_waiting_ && GetTickCount64() - timed > 10 * 60'000))) {
+        const auto at = lan_route();
+        over = at ? lan_over(at->host) : "";
+        mbps = time_lan(api);
+        timed = GetTickCount64();
+        log_info("LAN Mode: about {} Mbit/s to the server{}", mbps, over.empty() ? "" : " (" + over + ")");
+        if (!stop_) beat();
+      }
+      if (got == 200) lan_party_ = jbool(j, "lan_mode") ? jint(j, "lan_since_ms") : 0;
       if (got == 200 && jbool(j, "lan_mode"))  // the server's clock and this PC's may differ
         lan_since_ = std::max<int64_t>(1, jint(j, "lan_since_ms") + unix_ms() - (j.contains("now_ms") ? jint(j, "now_ms") : unix_ms()));
       else if (got == 200) { lan_since_ = 0; lan_seen_ = false; }

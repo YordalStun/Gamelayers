@@ -813,12 +813,27 @@ TEST("server: LAN Mode is found on the network, and only while it's on") {
   CHECK(page["disk_total"].get<int64_t>() > 0);
   for (auto& p : page["people"]) {
     CHECK_EQ(p["found"].get<bool>(), p["username"] == "alex");
-    if (p["username"] == "alex") { CHECK_EQ(p["waiting"].get<int>(), 3); CHECK_EQ(p["waiting_bytes"].get<int>(), 5000); }
+    if (p["username"] == "alex") { CHECK_EQ(p["waiting"].get<int>(), 3); CHECK_EQ(p["waiting_bytes"].get<int>(), 5000); CHECK_EQ(p["mbps"].get<int>(), 0); }
   }
+  // How it's connected and how fast: measured by the PC, shown to the owner.
+  CHECK_EQ(c.alex->put("/api/lan/test", std::string(8'000'000, 'x'))->status, 200);
+  c.alex->post("/api/presence", {{"state", "idle"}, {"lan", true}, {"lan_mbps", 940}, {"lan_over", "cable"}});
+  auto of_alex = [&] {
+    const json now = body(c.sam->get("/admin/lan"));
+    for (auto& p : now["people"]) if (p["username"] == "alex") return p;
+    return json();
+  };
+  CHECK_EQ(of_alex()["mbps"].get<int>(), 940);
+  CHECK_EQ(of_alex()["over"].get<std::string>(), std::string("cable"));
+  beat();  // nothing new about the speed: what's known stays
+  CHECK_EQ(of_alex()["mbps"].get<int>(), 940);
+  c.alex->post("/api/presence", {{"state", "idle"}, {"lan", false}});  // left this network
+  CHECK(!of_alex()["found"].get<bool>() && of_alex()["mbps"].get<int>() == 0);
 
   CHECK_EQ(c.sam->post("/admin/settings", {{"lan_mode", false}})->status, 200);
   CHECK_EQ(ask_lan(port, tag, 300), 0);
   CHECK(!beat()["lan"].get<bool>());
+  CHECK_EQ(c.alex->put("/api/lan/test", std::string(1000, 'x'))->status, 409);
 }
 
 TEST("server: what LAN Mode stores has no limits and stays until the owner deletes it") {

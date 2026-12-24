@@ -85,6 +85,11 @@ bool waits_for_lan(const Session& s, int64_t now_ms) {
   return !at || now_ms - *at < 14 * 86'400'000LL;
 }
 
+int lan_mbps(int64_t bytes, double ms) {
+  if (bytes <= 0 || ms < 1) return 0;
+  return static_cast<int>(std::clamp(static_cast<double>(bytes) * 8 / 1000 / ms, 1.0, 100'000.0));
+}
+
 std::string lan_question(const std::string& tag, const std::string& nonce) { return std::format("{} 1 {} {}", kAsk, tag, nonce); }
 
 std::optional<LanQuestion> read_lan_question(std::string_view p) {

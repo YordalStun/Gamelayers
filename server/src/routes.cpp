@@ -207,12 +207,25 @@ void FriendServer::routes() {
           "client_build=excluded.client_build, updated_ms=excluded.updated_ms, lan=excluded.lan, lan_waiting=excluded.lan_waiting, lan_waiting_bytes=excluded.lan_waiting_bytes",
           {c->user_id, game, text(*b, "game_name", 80), text(*b, "match_key", 200), state, whole(*b, "client_build"), now, now,
            static_cast<int64_t>(lan), std::max<int64_t>(0, whole(*b, "lan_waiting")), std::max<int64_t>(0, whole(*b, "lan_waiting_bytes")), static_cast<int64_t>(same)});
+    if (!lan) impl_->links.erase(c->user_id);
+    else if (b->contains("lan_mbps")) {
+      const std::string over = text(*b, "lan_over", 10);
+      impl_->links[c->user_id] = {over == "wifi" || over == "cable" || over == "same" ? over : "", std::clamp<int64_t>(whole(*b, "lan_mbps"), 0, 100'000)};
+    }
     if (!same || moved) changed();
     Stmt w(d.raw(), "SELECT COUNT(*) FROM requests WHERE owner_id=? AND owner_ok=0 AND status IN ('pending','uploading','awaiting_owner')");
     w.bind(1, c->user_id);
     w.step();
     reply(res, 200, {{"ok", true}, {"server_build", this_build().build}, {"waiting", w.i64(0)}, {"rev", impl_->rev.load()},
                      {"lan_mode", set.lan_mode}, {"lan_since_ms", set.lan_mode ? set.lan_since_ms : 0}, {"now_ms", now}, {"lan", lan}, {"lan_hosts", hosts}, {"lan_port", port_}});
+  });
+
+  // LAN Mode: how fast is it from a PC to here? The PC times it; what it sends is thrown away.
+  http.Put("/api/lan/test", [this](const httplib::Request& req, httplib::Response& res, const httplib::ContentReader& reader) {
+    drain(reader);
+    if (!auth(req, res, false)) return;
+    if (!from_nearby(req) || !settings().lan_mode) return error(res, 409, "LAN Mode is off, or you're not on this network", "lan_off");
+    reply(res, 200, {{"ok", true}});
   });
 
   http.Get("/api/group", [this, &d](const httplib::Request& req, httplib::Response& res) {

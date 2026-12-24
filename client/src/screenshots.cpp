@@ -437,6 +437,17 @@ int run_screenshots(HINSTANCE inst, const fs::path& out) {
     lib.show_crew(P::Crew);
     crew.demo_ask("ana");
     saved += shoot(lib.hwnd(), out / L"c5-ask.png");
+    // LAN Mode: at the party, and at home while the others are there.
+    lib.show_crew(P::Crew);
+    CrewData there = hub.data(), before = there;
+    for (auto& m : there.members) m.lan = m.state != "offline";
+    hub.set_demo(there, {});
+    crew.set_lan({true, true, 1, 3543348019});
+    saved += shoot(lib.hwnd(), out / L"c6-crew-lan-mode.png");
+    hub.set_demo(before, {});
+    crew.set_lan({false, true, 0, 0});
+    saved += shoot(lib.hwnd(), out / L"c7-crew-lan-mode-elsewhere.png");
+    crew.set_lan({});
     // Before joining: the two ways to connect, then the form behind an invite.
     CrewData none;
     hub.set_demo(none, {});

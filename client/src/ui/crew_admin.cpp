@@ -7,6 +7,7 @@
 #include "gl/packs.h"
 #include "gl/util.h"
 #include "ui/crew_view.h"
+#include "gl/lan.h"
 
 namespace gl::ui {
 using nlohmann::json;
@@ -290,6 +291,10 @@ void CrewView::paint_people() {
 
 // ---------------------------------------------------------------- LAN Mode
 
+namespace {
+constexpr int64_t kLanBuild = 166;  // the first version that looks for the server on the network
+}
+
 void CrewView::paint_lan() {
   const json* p = admin("/admin/lan");
   title(L"LAN Mode", L"For a LAN party: this server keeps everyone\u2019s games in full quality.");
@@ -297,9 +302,10 @@ void CrewView::paint_lan() {
   const json j = *p;
   const bool on = jbool(j, "on");
   auto people = jlist(j, "people");
-  int here = 0;
+  int here = 0, slow = 0;
   int64_t waiting = 0;
-  for (auto& u : people) { here += jbool(u, "found"); waiting += jint(u, "waiting"); }
+  auto is_slow = [](const json& u) { const auto v = jint(u, "mbps"); return jbool(u, "found") && v > 0 && v < kLanSlowMbps; };
+  for (auto& u : people) { here += jbool(u, "found"); slow += is_slow(u); waiting += jint(u, "waiting"); }
 
   {
     D2D1_RECT_F r = card(x_, y_, w_, 78, on ? kCyan : 0);
@@ -339,7 +345,10 @@ void CrewView::paint_lan() {
     // Highest quality is about 11 GB an hour for each person.
     const int hands = std::max(1, here);
     const int64_t hours = std::max<int64_t>(0, disk_free - jint(j, "keep_free")) / (11LL * 1024 * 1024 * 1024) / hands;
-    tile(0, L"On this network", std::format(L"{} of {}", here, people.size()), on ? L"PCs of your crew found" : L"It looks for them once it\u2019s on");
+    const int missing = (int)people.size() - here;
+    tile(0, L"Connected over LAN", std::format(L"{} of {}", here, people.size()),
+         !on ? L"It looks for them once it\u2019s on" : slow ? std::format(L"{} of them slowly, see below", slow) : missing ? std::format(L"{} not yet, see below", missing) : L"Everyone\u2019s in",
+         on && !missing && !slow ? kGreen : kText);
     tile(1, L"Stored", size_words(bytes), std::format(L"{} game{} in full quality", games, games == 1 ? L"" : L"s"));
     tile(2, L"Free on that drive", size_words(disk_free), std::format(L"about {} h more with {} playing", hours, hands), hours < 3 ? kGold : kText);
     y_ += 92;
@@ -370,18 +379,37 @@ void CrewView::paint_lan() {
     m.last_seen_utc = jstr(u, "last_seen_utc");
     cv_.text(friend_state(m), {tx, r.top + 37, mid, r.top + 57}, 12.5f, kMuted);
 
-    const int64_t w = jint(u, "waiting"), n = jint(u, "games");
-    std::wstring line;
+    // First how it's connected, then what's going on.
+    const int64_t w = jint(u, "waiting"), n = jint(u, "games"), mbps = jint(u, "mbps");
+    const std::string over = jstr(u, "over");
+    const std::wstring by = over == "same" ? L"this server\u2019s own PC" : over == "wifi" ? L"Wi-Fi" : over == "cable" ? L"cable" : L"";
+    const std::wstring left = w ? std::format(L"{} game{} to go, {}", w, w == 1 ? L"" : L"s", size_words(jint(u, "waiting_bytes"))) : L"";
+    std::wstring line, more;
     UINT32 color = kText;
-    if (now.is_object()) line = L"Sending \u00b7 " + speed_words(num(now, "bytes_per_s"));
-    else if (w && found) line = L"About to send";
-    else if (w) { line = L"Waiting until their PC is back"; color = kGold; }
-    else if (!on) { line = L"\u2013"; color = kMuted; }
-    else if (offline) { line = L"Lobby Tapes isn\u2019t running there"; color = kMuted; }
-    else if (!found) { line = L"Online, but not on this network"; color = kGold; }
-    else { line = L"Everything\u2019s here"; color = kGreen; }
-    cv_.text(line, {mid, r.top + 13, r.right - 150, r.top + 36}, 13.5f, color);
-    if (w) cv_.text(std::format(L"{} game{} to go, {}", w, w == 1 ? L"" : L"s", size_words(jint(u, "waiting_bytes"))), {mid, r.top + 34, r.right - 150, r.top + 54}, 12.5f, kMuted);
+    if (!on) { line = left.empty() ? L"\u2013" : left; color = kMuted; }
+    else if (found) {
+      const bool bad = is_slow(u);
+      line = bad ? L"Connected, but slow" : L"\u2713  Connected over LAN";
+      color = bad ? kGold : kGreen;
+      if (over == "same") line += L" \u00b7 " + by;
+      else if (mbps > 0) line += std::format(L" \u00b7 {} Mbit/s", mbps < 100 ? mbps : mbps / 10 * 10) + (by.empty() ? L"" : L", " + by);
+      else if (!by.empty()) line += L" \u00b7 " + by;
+      more = now.is_object() ? L"Sending \u00b7 " + speed_words(num(now, "bytes_per_s")) + (left.empty() ? L"" : L" \u00b7 " + left)
+             : w            ? L"About to send \u00b7 " + left
+             : bad          ? (over == "wifi" ? L"A cable would be much faster" : L"Try another cable or socket")
+                            : L"Everything\u2019s here";
+    } else if (offline) {
+      line = L"Lobby Tapes isn\u2019t running there";
+      color = w ? kGold : kMuted;
+      more = left;
+    } else {
+      const bool old = jint(u, "client_build") > 0 && jint(u, "client_build") < kLanBuild;
+      line = old ? L"Needs the newest Lobby Tapes" : L"Online, but not over LAN";
+      color = kGold;
+      more = old ? L"" : left.empty() ? L"Not on this network, or a firewall is in the way" : left;
+    }
+    cv_.text(line, {mid, r.top + 13, r.right - 130, r.top + 36}, 13.5f, color);
+    cv_.text(more, {mid, r.top + 34, r.right - 130, r.top + 54}, 12.5f, kMuted);
     if (now.is_object()) meter({mid, r.top + 59, r.right - 160, r.top + 64}, jint(now, "bytes") > 0 ? (double)jint(now, "done_bytes") / (double)jint(now, "bytes") : 0);
     cv_.text(std::format(L"{} game{}", n, n == 1 ? L"" : L"s"), {r.right - 150, r.top + 13, r.right - 20, r.top + 36}, 13.5f, kText, 1, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_TRAILING);
     cv_.text(size_words(jint(u, "bytes")), {r.right - 150, r.top + 34, r.right - 20, r.top + 54}, 12.5f, kMuted, 1, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_TRAILING);

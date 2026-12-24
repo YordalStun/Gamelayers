@@ -86,6 +86,20 @@ TEST("LAN Mode: the question and the answer") {
   CHECK_EQ(plain_ip("8.8.8.8"), std::string("8.8.8.8"));
 }
 
+TEST("LAN Mode: the app says hello once, and never over a game") {
+  const int64_t party = 1'798'000'000'000;
+  CHECK(!welcome_to_lan(0, false, 0, false));      // off
+  CHECK(!welcome_to_lan(0, false, party, false));  // on, but this PC isn't there
+  CHECK(!welcome_to_lan(0, true, party, true));    // in a game: later
+  CHECK(welcome_to_lan(0, true, party, false));
+  CHECK(!welcome_to_lan(party, true, party, false));  // said already, also after the Wi-Fi was gone for a moment
+  CHECK(welcome_to_lan(party, true, party + 86'400'000, false));  // switched on again another day
+  CHECK_EQ(lan_mbps(8'000'000, 64), 1000);
+  CHECK_EQ(lan_mbps(8'000'000, 6400), 10);
+  CHECK_EQ(lan_mbps(8'000'000, 0), 0);
+  CHECK_EQ(lan_mbps(0, 100), 0);
+}
+
 TEST("LAN Mode: this PC's networks, and matches that still have to be sent") {
   for (auto& n : local_networks()) {
     const auto a = parse_address(n.ip);

@@ -115,6 +115,7 @@ CrewData fetch_crew() {
     c.since_utc = jstr(m, "since_utc");
     c.last_seen_utc = jstr(m, "last_seen_utc");
     c.build_ok = jbool(m, "build_matches", true) || c.state == "offline";
+    c.lan = jbool(m, "lan");
     d.members.push_back(std::move(c));
   }
   const auto videos = api.call("GET", "/api/multicam");
