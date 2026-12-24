@@ -411,6 +411,7 @@ void VideoPlayer::close() {
   if (events_) events_->Release();
   events_ = nullptr;
   asked_ = 0;
+  sent_at_ = 0;
   if (video_) DestroyWindow(video_);
   video_ = nullptr;
   file_.clear();
@@ -430,6 +431,7 @@ void VideoPlayer::place(RECT r) {
 void VideoPlayer::play() {
   want_play_ = true;
   was_playing_ = false;
+  sent_at_ = GetTickCount64();  // if it's still on its way somewhere: starting takes a moment too
   if (player_) player_->Play();
 }
 
@@ -475,7 +477,7 @@ bool VideoPlayer::seeking() const {
   if (!player_) return false;
   if (pending_seek_ >= 0 || state_of(player_) == MFP_MEDIAPLAYER_STATE_EMPTY) return true;
   if (sent_to_ < 0) return false;
-  return std::llabs(true_position_ms() - sent_to_) > 400 && GetTickCount64() - sent_at_ < 1500;
+  return GetTickCount64() - sent_at_ < 1500 && (events_->arrived < asked_ || std::llabs(true_position_ms() - sent_to_) > 400);
 }
 
 int64_t VideoPlayer::position_ms() const {
@@ -508,6 +510,11 @@ int64_t VideoPlayer::duration_ms() const {
 void VideoPlayer::tick() {
   if (!player_) return;
   if (pending_seek_ >= 0) seek(pending_seek_);
+  // It got there: from now on it's where the player says. (Just before it starts, that's zero for a moment.)
+  if (sent_to_ >= 0 && pending_seek_ < 0 && !seeking() && state_of(player_) != MFP_MEDIAPLAYER_STATE_STOPPED) {
+    sent_to_ = -1;
+    asked_ = events_->arrived;
+  }
   // Paused, Windows draws the picture of the new place by itself. Before it has ever played it doesn't: then it
   // has to be asked for one picture, and only once it's there, or it's the old one.
   if (want_play_) want_show_ = false;

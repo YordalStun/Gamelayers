@@ -87,6 +87,20 @@ int wmain(int, wchar_t** a) {
     run(6000, heavy, [] { return !pl.wants_play() || pl.position_ms() >= 4002; });
     pl.pause();
     check(!pl.playing() && near_((int)pl.position_ms(), 4002, 250), "and stops at the end", (int)pl.position_ms(), 4002);
+    // After a jump the playhead only goes on, and it's never on its way again.
+    for (int from : {500, 2500}) {
+      pl.seek(from); pl.play();
+      int prev = -1, back = 0, quiet = 0; bool there = false;
+      run(1800, heavy, [&] {
+        const int p = (int)pl.position_ms();
+        if (p < prev - 40) ++back;
+        if (there && pl.seeking()) ++quiet;
+        there |= pl.playing() && !pl.seeking();
+        prev = p;
+        return false;
+      });
+      check(there && back == 0 && quiet == 0 && prev > from + 900, "after a jump it only goes on", prev, from + 1500);
+    }
     // To the very end of the file.
     pl.seek(4500); pl.play();
     run(3000, heavy, [] { return !pl.wants_play(); });
