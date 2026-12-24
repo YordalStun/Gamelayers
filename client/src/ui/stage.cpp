@@ -183,7 +183,12 @@ bool Stage::convert(FilmClip::Frame f, Shot* s) {
 bool Stage::by_card(AVFrame* f, Shot* s) {
   if (!vdev_ || !vctx_) return false;
   const UINT iw = (UINT)f->width, ih = (UINT)f->height;
-  if (!vproc_ || iw != vin_w_ || ih != vin_h_ || w_ != vout_w_ || h_ != vout_h_) {
+  const auto part = covering((float)iw, (float)ih, (float)w_, (float)h_);
+  // A film larger than the window: cards shrink that roughly, and fine leaves would flicker. So the card leaves it up to
+  // twice as large as the window, and draw() does the rest with a proper filter.
+  const float over = std::clamp((part.right - part.left) / std::max(1.f, (float)w_), 1.f, 2.f);
+  const UINT ow = over < 1.1f ? w_ : (UINT)std::lround(w_ * over), oh = over < 1.1f ? h_ : (UINT)std::lround(h_ * over);
+  if (!vproc_ || iw != vin_w_ || ih != vin_h_ || ow != vout_w_ || oh != vout_h_) {
     vproc_.Reset();
     venum_.Reset();
     D3D11_VIDEO_PROCESSOR_CONTENT_DESC d{};
@@ -191,14 +196,14 @@ bool Stage::by_card(AVFrame* f, Shot* s) {
     d.InputFrameRate = d.OutputFrameRate = {30, 1};
     d.InputWidth = iw;
     d.InputHeight = ih;
-    d.OutputWidth = w_;
-    d.OutputHeight = h_;
+    d.OutputWidth = ow;
+    d.OutputHeight = oh;
     d.Usage = D3D11_VIDEO_USAGE_OPTIMAL_QUALITY;
     if (FAILED(vdev_->CreateVideoProcessorEnumerator(&d, &venum_)) || FAILED(vdev_->CreateVideoProcessor(venum_.Get(), 0, &vproc_))) return false;
     vin_w_ = iw;
     vin_h_ = ih;
-    vout_w_ = w_;
-    vout_h_ = h_;
+    vout_w_ = ow;
+    vout_h_ = oh;
     vctx_->VideoProcessorSetStreamAutoProcessingMode(vproc_.Get(), 0, FALSE);
     D3D11_VIDEO_PROCESSOR_COLOR_SPACE in{}, out{};
     in.YCbCr_Matrix = 1;  // BT.709
@@ -208,7 +213,7 @@ bool Stage::by_card(AVFrame* f, Shot* s) {
     vctx_->VideoProcessorSetOutputColorSpace(vproc_.Get(), &out);
   }
   if (s->part.right > 0) *s = {};  // it was one from the processor
-  if (!texture(w_, h_, D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE, s)) return false;
+  if (!texture(ow, oh, D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE, s)) return false;
   if (!s->view) {
     D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC od{};
     od.ViewDimension = D3D11_VPOV_DIMENSION_TEXTURE2D;
@@ -219,8 +224,7 @@ bool Stage::by_card(AVFrame* f, Shot* s) {
   id.Texture2D.ArraySlice = (UINT)(intptr_t)f->data[1];
   ComPtr<ID3D11VideoProcessorInputView> iv;
   if (FAILED(vdev_->CreateVideoProcessorInputView(reinterpret_cast<ID3D11Texture2D*>(f->data[0]), venum_.Get(), &id, &iv))) return false;
-  const auto part = covering((float)iw, (float)ih, (float)w_, (float)h_);
-  const RECT src{std::lround(part.left), std::lround(part.top), std::lround(part.right), std::lround(part.bottom)}, dst{0, 0, (LONG)w_, (LONG)h_};
+  const RECT src{std::lround(part.left), std::lround(part.top), std::lround(part.right), std::lround(part.bottom)}, dst{0, 0, (LONG)ow, (LONG)oh};
   vctx_->VideoProcessorSetStreamSourceRect(vproc_.Get(), 0, TRUE, &src);
   vctx_->VideoProcessorSetStreamDestRect(vproc_.Get(), 0, TRUE, &dst);
   vctx_->VideoProcessorSetOutputTargetRect(vproc_.Get(), TRUE, &dst);
@@ -254,7 +258,8 @@ bool Stage::by_processor(AVFrame* f, Shot* s) {
 void Stage::draw(const Shot& s, float opacity) {
   if (!s.bmp || opacity <= 0) return;
   const D2D1_RECT_F all{0, 0, w_ / scale(), h_ / scale()};
-  dc_->DrawBitmap(s.bmp.Get(), &all, opacity, D2D1_INTERPOLATION_MODE_LINEAR, s.part.right > 0 ? &s.part : nullptr, nullptr);
+  dc_->DrawBitmap(s.bmp.Get(), &all, opacity, s.view && s.w > w_ ? D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC : D2D1_INTERPOLATION_MODE_LINEAR,
+                  s.part.right > 0 ? &s.part : nullptr, nullptr);
 }
 
 // ---------------------------------------------------------------- layers
