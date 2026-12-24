@@ -5,6 +5,13 @@ Plain words, one line each, the biggest first.
 
 ## Next
 
+- Recordings made on an HDR screen are no longer far too bright.
+- The space next to a video shows your crew: who was in the match, their score and their kills. Click a kill to see it from their side.
+- Multicam: everyone's view at once, in step. Ask for full quality for a minute or the whole match.
+- LAN Mode for LAN parties: every PC sends its full quality recordings straight to the crew's server.
+
+## Build 168
+
 - The app is called Lobby Tapes now. Your settings and recordings came along.
 - A new first setup: a walk through the forest that gets everything ready. Open it again in Settings, About.
 - Crews: join with an invite, see each other's clips, ask for a view in full quality.

@@ -130,7 +130,7 @@ std::vector<LibraryWindow::MateKill> LibraryWindow::mate_kills(const std::vector
     if (ms[(size_t)i].played < 0) continue;
     for (auto& m : played_[(size_t)ms[(size_t)i].played].moments) {
       const int64_t t = m.t + ms[(size_t)i].offset_ms;
-      if (is_kill(m.label) && !(m.label == "Ace" && m.weight != "high") && t >= 0 && t <= e->s.duration_ms()) out.push_back({i, t, w(m.label)});
+      if (is_kill(m.label) && m.label != "MVP" && !(m.label == "Ace" && m.weight != "high") && t >= 0 && t <= e->s.duration_ms()) out.push_back({i, t, w(m.label)});
     }
   }
   std::stable_sort(out.begin(), out.end(), [](auto& a, auto& b) { return a.t < b.t; });
@@ -138,7 +138,7 @@ std::vector<LibraryWindow::MateKill> LibraryWindow::mate_kills(const std::vector
   std::vector<MateKill> tidy;
   for (auto& k : out) {
     auto before = std::find_if(tidy.rbegin(), tidy.rend(), [&](auto& o) { return o.mate == k.mate; });
-    if (before != tidy.rend() && k.t - before->t < 1500 && before->label == L"Kill") { before->label = k.label; before->t = k.t; }
+    if (before != tidy.rend() && k.t - before->t < 1500 && (before->label == L"Kill" || before->label == L"Headshot") && k.label != L"Kill" && k.label != L"Headshot") { before->label = k.label; before->t = k.t; }
     else tidy.push_back(k);
   }
   return tidy;
@@ -165,28 +165,20 @@ void LibraryWindow::ask_who_played(bool now) {
 
 // ---------------------------------------------------------------- views
 
-std::string LibraryWindow::view_of(const Mate& m) const {
-  for (int v : {m.full, m.copy}) if (here(v)) return crew().videos[(size_t)v].id;
+std::string LibraryWindow::view_of(const Mate& m, bool big) const {
+  for (int v : {big ? m.full : m.copy, big ? m.copy : m.full}) if (here(v)) return crew().videos[(size_t)v].id;
   return {};
 }
 
 std::vector<std::string> LibraryWindow::all_views() const {
   std::vector<std::string> out{""};
-  for (auto& m : mates()) if (auto id = view_of(m); !id.empty()) out.push_back(id);
+  for (auto& m : mates()) if (auto id = view_of(m, false); !id.empty()) out.push_back(id);
   return out;
 }
 
-std::wstring LibraryWindow::name_of(const std::string& id) const {
-  if (id.empty()) return L"You";
-  for (auto& v : crew().videos) if (v.id == id) return w(v.owner_name);
-  return L"";
-}
-
-UINT32 LibraryWindow::color_of(const std::string& id) const {
-  if (!id.empty())
-    for (auto& v : crew().videos)
-      if (v.id == id) for (auto& m : mates()) if (m.owner == v.owner) return m.color;
-  return kCyan;
+std::string LibraryWindow::owner_of(const std::string& id) const {
+  if (!id.empty()) for (auto& v : crew().videos) if (v.id == id) return v.owner;
+  return {};
 }
 
 LibraryWindow::Source LibraryWindow::source_of(const std::string& id, int64_t t) const {
@@ -218,8 +210,12 @@ void LibraryWindow::watch_mate(int i, int64_t at) {
   if (i < 0 || i >= (int)ms.size()) return;
   const Mate& m = ms[(size_t)i];
   if (const auto id = view_of(m); !id.empty()) {
-    if (multicam_) show_big(id);
+    if (multicam_) show_big(view_of(m, false));
     else angle_id_ = id;
+    return play_from(at);
+  }
+  if (multicam_) {  // that moment at least, from the one that's big now
+    toast(m.name + L"\u2019s view isn\u2019t here yet.");
     return play_from(at);
   }
   const int v = m.copy >= 0 ? m.copy : m.full;
@@ -283,6 +279,8 @@ void LibraryWindow::start_multicam() {
   }
   multicam_ = true;
   clip_mode_ = false;
+  // Waiting for someone's view with your own still on? Then your own is the big one.
+  if (!demo_here_ && !angle_id_.empty() && source_of(angle_id_, 0).file.empty()) angle_id_.clear();
   if (coming) toast(std::format(L"Getting {} more view{} ({}). They join in when they\u2019re here.", coming, coming == 1 ? L"" : L"s", w(format_bytes((uint64_t)bytes))));
   if (demo_here_) return;
   if (!player_.is_open()) play_from(0);
@@ -309,7 +307,7 @@ void LibraryWindow::show_multicam(bool grid) {
 
 // They trade places: the small one is already playing, so there's no wait.
 void LibraryWindow::show_big(const std::string& id) {
-  if (id == angle_id_) return;
+  if (owner_of(id) == owner_of(angle_id_)) return;
   if (demo_here_) { angle_id_ = id; InvalidateRect(hwnd_, nullptr, FALSE); return; }
   const int64_t at = player_.is_open() ? pos_ms() : 0;
   const bool on = player_.playing();
@@ -321,6 +319,13 @@ void LibraryWindow::show_big(const std::string& id) {
     audio_ = angle_id_.empty() ? player_.audio_track() : 0;
     c.jump = false;
     if (on && !player_.playing()) play_from(at);  // it was waiting, not in the game yet
+    // The original is here too: the big one deserves it. The small copy already shows the moment.
+    for (auto& m : mates())
+      if (const auto best = view_of(m); m.owner == owner_of(id) && !best.empty() && best != id) {
+        angle_id_ = best;
+        play_from(at);
+        if (!on) player_.pause();
+      }
     InvalidateRect(hwnd_, nullptr, FALSE);
     return;
   }
@@ -332,9 +337,10 @@ void LibraryWindow::show_big(const std::string& id) {
 void LibraryWindow::follow() {
   if (!multicam_ || demo_here_) return;
   const auto want = all_views();
-  std::erase_if(cams_, [&](const Cam& c) { return c.id == angle_id_ || std::find(want.begin(), want.end(), c.id) == want.end(); });
+  const std::string big = owner_of(angle_id_);
+  std::erase_if(cams_, [&](const Cam& c) { return owner_of(c.id) == big || std::find(want.begin(), want.end(), c.id) == want.end(); });
   for (auto& id : want)
-    if (id != angle_id_ && std::none_of(cams_.begin(), cams_.end(), [&](auto& c) { return c.id == id; })) {
+    if (owner_of(id) != big && std::none_of(cams_.begin(), cams_.end(), [&](auto& c) { return c.id == id; })) {
       Cam c;
       c.id = id;
       c.p = std::make_unique<VideoPlayer>();
@@ -556,8 +562,8 @@ void LibraryWindow::paint_multicam(D2D1_RECT_F r, bool grid) {
   std::vector<Tile> tiles;
   if (grid || !angle_id_.empty()) tiles.push_back({"", -1, true});
   for (int i = 0; i < (int)ms.size(); ++i) {
-    const auto id = view_of(ms[(size_t)i]);
-    if (!id.empty() && id == angle_id_ && !grid) continue;
+    const auto id = view_of(ms[(size_t)i], false);
+    if (!id.empty() && ms[(size_t)i].owner == owner_of(angle_id_) && !grid) continue;
     if (ms[(size_t)i].copy < 0 && ms[(size_t)i].full < 0) continue;
     tiles.push_back({id, i, !id.empty()});
   }
@@ -585,7 +591,7 @@ void LibraryWindow::paint_multicam(D2D1_RECT_F r, bool grid) {
     const int in_row = i / cols == ((int)tiles.size() - 1) / cols ? ((int)tiles.size() - 1) % cols + 1 : cols;
     const float tx = left + ((float)(i % cols) + (float)(cols - in_row) / 2) * (tw + gap), ty = up + (float)(i / cols) * (th + kLabel + gap);
     const D2D1_RECT_F pic{tx, ty, tx + tw, ty + th};
-    const bool big = grid && t.here && t.id == angle_id_, hov = hover_id_ == H_VIEW && hover_arg_ == i;
+    const bool big = grid && t.here && (m ? m->owner : std::string()) == owner_of(angle_id_), hov = hover_id_ == H_VIEW && hover_arg_ == i;
     if (big) video_ = pic;
     else for (auto& c : cams_) if (t.here && c.id == t.id) c.at = pic;
     if (t.here) paint_tile(pic, t.id);

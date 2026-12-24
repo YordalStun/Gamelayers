@@ -658,6 +658,7 @@ void LibraryWindow::delete_match() {
   auto msg = std::format(L"Delete this {} match from {}?\n\nIt goes to the Recycle Bin ({}), so you can still get it back.",
                          w(e->s.game_name), when(e->s), gb(e->bytes));
   if (MessageBoxW(hwnd_, msg.c_str(), L"Lobby Tapes", MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) != IDYES) return;
+  stop_multicam();  // your own video may be one of the small ones
   player_.close();
   std::wstring from = e->folder;
   from.push_back(L'\0');  // double-null terminated

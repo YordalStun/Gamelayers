@@ -127,10 +127,9 @@ class LibraryWindow {
   std::vector<int> parts_of(int video) const;              // an original comes in more parts if the game changed resolution
   int64_t bytes_of(int video) const;
   double progress_of(int video) const;                     // 0..1 on its way, -1 not, -2 it failed
-  std::string view_of(const Mate& m) const;                // the best view of theirs that's here, "" = none
-  std::vector<std::string> all_views() const;              // you ("") and every friend whose view is here
-  std::wstring name_of(const std::string& id) const;
-  UINT32 color_of(const std::string& id) const;
+  std::string view_of(const Mate& m, bool big = true) const;  // the best view of theirs that's here ("" = none); a small one takes the small copy
+  std::vector<std::string> all_views() const;              // you ("") and every friend whose view is here, to be shown small
+  std::string owner_of(const std::string& id) const;       // "" = you
   Source source_of(const std::string& id, int64_t t) const;
   void ask_who_played(bool now);
   void watch_mate(int mate, int64_t at);
