@@ -14,6 +14,8 @@ add_executable(LobbyTapes WIN32
   src/app.cpp
   src/app_sound.cpp
   src/archive.cpp
+  src/clip_render.cpp
+  src/clip_sound.cpp
   src/matches.cpp
   src/crew.cpp
   src/crew_hub.cpp

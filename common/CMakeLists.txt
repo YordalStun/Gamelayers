@@ -3,6 +3,7 @@ add_library(gl_common STATIC
   src/log.cpp
   src/config.cpp
   src/session.cpp
+  src/clip_edit.cpp
   src/games.cpp
   src/highlights.cpp
   src/storage_policy.cpp
