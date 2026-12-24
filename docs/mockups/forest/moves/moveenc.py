@@ -2,7 +2,7 @@
 import sys,json,glob,subprocess,os
 n,w=sys.argv[1:3]; crf=sys.argv[3] if len(sys.argv)>3 else '21'; O=os.environ.get('OUT','ready'); FULL=dict(lib='library',game='game',match='match',crew='crew',set='settings'); A,B=[FULL[x] for x in n.split('_')]
 if w=='r': A,B=B,A
-D=f'hqv/move/{n}_{w}'; J=[json.load(open(f)) for f in sorted(glob.glob(D+'/*.json'))]; N=len(J); assert len(glob.glob(D+'/*_m.png'))==N
+SRC=os.environ.get('SRC','hqv/move'); D=f'{SRC}/{n}_{w}'; J=[json.load(open(f)) for f in sorted(glob.glob(D+'/*.json'))]; N=len(J); assert len(glob.glob(D+'/*_m.png'))==N
 def track(k):
     v=[j[k] for j in J]; last=next((x for x in v if x),None)
     if last is None: return None
@@ -11,7 +11,7 @@ def track(k):
     m=max(2,(N+1)//2); out=[[round(a,4) for a in out[round(i*(N-1)/(m-1))]] for i in range(m)]
     return None if all(x==[1,.5,.5,0,0] for x in out) else out
 how={}
-if n in('lib_game','game_match'): how['grows']=True
+if n in('lib_game','game_match') and SRC=='hqv/move': how['grows']=True
 for k,to in(('old','leaving'),('new','coming')):
     t=track(k)
     if t: how[to]=t
