@@ -228,7 +228,8 @@ void FriendServer::admin_routes() {
     const auto m = machine_info(opt_.data_dir);
     json j = {{"on", set.lan_mode}, {"since_utc", set.lan_mode ? utc_iso(set.lan_since_ms) : ""}, {"port", port_}, {"problem", impl_->lan.problem()},
               {"disk_free", m.disk_free}, {"disk_total", m.disk_total}, {"keep_free", opt_.lan_keep_free}, {"folder", opt_.data_dir.string()},
-              {"server_time_utc", utc_iso(now_ms())}, {"transfers", impl_->transfers.list()}};
+              {"server_time_utc", utc_iso(now_ms())}, {"transfers", impl_->transfers.list()}, {"addresses", json::array()}};
+    for (auto& n : local_networks()) j["addresses"].push_back(n.ip);
     std::lock_guard lk(d.mutex());
     const int64_t now = now_ms();
     json people = json::array();

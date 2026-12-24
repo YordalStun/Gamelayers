@@ -52,6 +52,9 @@ class Canvas {
   float para_height(const std::wstring& s, float width, float size);  // how tall para() will be
   float text_width(const std::wstring& s, float size, DWRITE_FONT_WEIGHT w = DWRITE_FONT_WEIGHT_NORMAL);
 
+  // A small label in a frame, like LAN next to a video. Returns its width.
+  float tag(float x, float mid_y, const std::wstring& s, UINT32 c, bool filled = false);
+
   // Picture from a file, scaled to cover r (cropped), rounded corners. False if it can't load.
   bool picture(const std::filesystem::path& file, D2D1_RECT_F r, float radius = 0, float opacity = 1.f);
   void forget_pictures() { pics_.clear(); }

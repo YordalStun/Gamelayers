@@ -21,6 +21,9 @@ add_library(gl_common STATIC
   src/update.cpp
 )
 add_dependencies(gl_common gl_version)
+if(WIN32)
+  target_link_libraries(gl_common PUBLIC ws2_32)
+endif()
 target_include_directories(gl_common PUBLIC include ${GL_GEN_DIR})
 target_link_libraries(gl_common PUBLIC nlohmann_json)
 if(NOT WIN32)

@@ -25,7 +25,8 @@ struct CrewMember {
 };
 struct CrewVideo {
   std::string id, owner, owner_name, session_id, game_id, game, match_key, start_utc;
-  std::string kind;               // multicam | full | clip
+  std::string kind;               // multicam | full | clip | game: a whole original recording, from LAN Mode
+  bool lan = false;               // recorded in LAN Mode: stays on the server until its owner deletes it
   std::string title;              // clips
   int64_t duration_ms = 0, bytes = 0, range_start_ms = 0, range_end_ms = 0;
   std::string shared_utc, until_utc;

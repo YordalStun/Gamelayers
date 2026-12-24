@@ -9,6 +9,7 @@
 #include "crew.h"
 #include "crew_hub.h"
 #include "gl/json_safe.h"
+#include "gl/lan.h"
 #include "gl/log.h"
 #include "gl/session.h"
 #include "gl/version.h"
@@ -24,6 +25,7 @@ using json = nlohmann::json;
 constexpr int64_t kKeepDays = 7;  // the server deletes copies after 7 days, so older ones aren't sent
 constexpr const char* kCopyName = "multicam.mp4";
 constexpr const char* kPlaying = "Paused while you play";
+constexpr double kInGameBytesPerSecond = 50e6;  // originals while you play: room left on the cable for the game
 
 // Minutes to add to UTC for the time on this PC's clock.
 int utc_offset_min() {
@@ -42,6 +44,7 @@ void SyncWorker::start(HWND notify, MatchFolders folders, TransferBoard* board) 
   stop_ = false;
   heart_ = std::thread([this] { guarded("Crew Clips presence", [this] { heart(); }); });
   work_ = std::thread([this] { guarded("Crew Clips sync", [this] { work(); }); });
+  straight_ = std::thread([this] { guarded("Crew Clips originals", [this] { straight(); }); });
 }
 
 void SyncWorker::set_folders(MatchFolders folders) {
@@ -65,12 +68,13 @@ void SyncWorker::stop() {
   cv_.notify_all();
   if (heart_.joinable()) heart_.join();
   if (work_.joinable()) work_.join();
+  if (straight_.joinable()) straight_.join();
 }
 
 void SyncWorker::wake() {
   {
     std::lock_guard lk(mu_);
-    work_now_ = true;
+    work_now_ = straight_now_ = true;
     if (board_ && !current_.empty() && board_->cancelled(current_)) halt_ = true;
   }
   cv_.notify_all();
@@ -101,6 +105,8 @@ void SyncWorker::set_presence(const std::string& state, const std::string& game_
   if (changed) cv_.notify_all();
 }
 
+SyncWorker::Lan SyncWorker::lan() const { return {lan_, lan_waiting_, lan_waiting_bytes_}; }
+
 std::string SyncWorker::status() const {
   std::lock_guard lk(mu_);
   return status_;
@@ -117,9 +123,29 @@ void SyncWorker::set_status(std::string s) {
 
 // ---------------------------------------------------------------- being online
 
+// The server may be on this very network: ask around, then make sure it's the right one.
+bool SyncWorker::find_server(const ServerApi& api, const std::vector<std::string>& hosts, int port) {
+  auto right = [&](const LanRoute& r) {
+    ServerApi there = api;
+    there.go_to(r);
+    return there.call("GET", "/api/version", {}, "application/json", 2500).status == 200;
+  };
+  for (auto& r : ask_lan(api.crew_tag(), {api.port(), kDefaultServerPort}))
+    if (right(r)) { set_lan_route(r); return true; }
+  // No answer, perhaps because of a firewall. Its own addresses then, where they could be on a network of ours.
+  const auto mine = local_networks();
+  auto start_of = [](const std::string& ip) { return ip.substr(0, ip.find('.', ip.find('.') + 1)); };
+  for (auto& h : hosts) {
+    if (stop_ || port <= 0 || std::none_of(mine.begin(), mine.end(), [&](auto& n) { return start_of(n.ip) == start_of(h); })) continue;
+    if (right({h, port})) { set_lan_route(LanRoute{h, port}); return true; }
+  }
+  return false;
+}
+
 void SyncWorker::heart() {
   int64_t rev = -1;
   bool said_hello = false;
+  ULONGLONG looked = 0;
   for (bool first = true;; first = false) {
     std::string state, game, name, key;
     {
@@ -134,13 +160,43 @@ void SyncWorker::heart() {
     }
     ServerApi api;
     if (api.open(nullptr) && api.has_credentials()) {
-      const json b = {{"state", state}, {"game_id", game}, {"game_name", name}, {"match_key", key},
-                      {"client_build", this_build().build}, {"utc_offset_min", utc_offset_min()}};
-      // Closing: a quick goodbye so the crew sees it at once. A server out of reach mustn't hold up quitting.
-      const auto r = api.call("POST", "/api/presence", dump(b), "application/json", state == "offline" ? 2500 : 15000);
-      if (r.status == 200) {
+      json j;
+      auto beat = [&] {
+        const json b = {{"state", state}, {"game_id", game}, {"game_name", name}, {"match_key", key},
+                        {"client_build", this_build().build}, {"utc_offset_min", utc_offset_min()},
+                        {"lan", api.nearby()}, {"lan_waiting", lan_waiting_.load()}, {"lan_waiting_bytes", lan_waiting_bytes_.load()}};
+        // Closing: a quick goodbye so the crew sees it at once. A server out of reach mustn't hold up quitting.
+        auto r = api.call("POST", "/api/presence", dump(b), "application/json", state == "offline" ? 2500 : 15000);
+        j = parse_object(r.body);
+        return r.status;
+      };
+      int got = beat();
+      const bool closing = state == "offline";
+      if (got == 0 && lan_route() && !closing) {  // it left this network: the usual address again
+        set_lan_route({});
+        if (api.open(nullptr)) got = beat();
+      }
+      if (got == 200 && lan_route() && !jbool(j, "lan_mode")) set_lan_route({});
+      // In LAN Mode, or out of reach (from inside many routers can't reach their own outside address): look for it here.
+      if (!closing && !jbool(j, "lan") && (got == 0 || (got == 200 && jbool(j, "lan_mode"))) && (!looked || GetTickCount64() - looked > 25'000)) {
+        looked = GetTickCount64();
+        std::vector<std::string> hosts;
+        for (auto& h : jlist(j, "lan_hosts")) if (h.is_string()) hosts.push_back(h.get<std::string>());
+        if (find_server(api, hosts, (int)jint(j, "lan_port")) && api.open(nullptr)) got = beat();
+      }
+      const bool lan = got == 200 && jbool(j, "lan");
+      if (got == 200 && jbool(j, "lan_mode"))  // the server's clock and this PC's may differ
+        lan_since_ = std::max<int64_t>(1, jint(j, "lan_since_ms") + unix_ms() - (j.contains("now_ms") ? jint(j, "now_ms") : unix_ms()));
+      else if (got == 200) { lan_since_ = 0; lan_seen_ = false; }
+      if (lan) lan_seen_ = true;
+      if (lan_.exchange(lan) != lan) {
+        log_info("LAN Mode: {}", lan ? "on, and the server is on this network" : "off, or the server isn't on this network");
+        PostMessageW(notify_, WM_SYNC_STATUS, 0, 0);
+        wake();
+      }
+      if (got == 200) {
         said_hello = true;
-        const int64_t now = jint(parse_object(r.body), "rev");
+        const int64_t now = jint(j, "rev");
         if (now != rev) {
           rev = now;
           PostMessageW(notify_, WM_SYNC_CREW, 0, 0);
@@ -162,7 +218,8 @@ bool SyncWorker::begin(const std::string& key) {
 }
 
 // Sends `file` to an upload the server has made room for, from wherever it got to last time.
-SyncWorker::Sent SyncWorker::push_file(ServerApi& api, const std::string& key, const std::string& id, const fs::path& file, int64_t chunk, std::string* err) {
+SyncWorker::Sent SyncWorker::push_file(ServerApi& api, const std::string& key, const std::string& id, const fs::path& file, int64_t chunk, std::string* err, bool original) {
+  auto held = [this, original] { return original ? stop_ || !lan_ : this->held(); };
   std::error_code ec;
   const int64_t bytes = (int64_t)fs::file_size(file, ec);
   if (ec) { *err = "the file isn't on this PC any more"; return Sent::Refused; }
@@ -181,7 +238,9 @@ SyncWorker::Sent SyncWorker::push_file(ServerApi& api, const std::string& key, c
   int drops = 0;
   while (offset < bytes) {
     if (held() || board_->cancelled(key)) return stopped();
-    const int64_t n = std::min(chunk, bytes - offset);
+    const bool gently = original && in_game_;
+    const auto t0 = GetTickCount64();
+    const int64_t n = std::min(gently ? std::min<int64_t>(chunk, 4 << 20) : chunk, bytes - offset);
     buf.resize((size_t)n);
     in.clear();
     in.seekg(offset);
@@ -201,6 +260,11 @@ SyncWorker::Sent SyncWorker::push_file(ServerApi& api, const std::string& key, c
       else if (++drops > 5) { *err = reply_error(r); return Sent::Failed; }
       offset = at;
       board_->progress(key, offset, bytes);
+      if (gently) {
+        const auto due = (ULONGLONG)((double)n / kInGameBytesPerSecond * 1000), took = GetTickCount64() - t0;
+        std::unique_lock lk(mu_);
+        if (took < due) cv_.wait_for(lk, std::chrono::milliseconds(due - took), [&] { return held(); });
+      }
       continue;
     }
     *err = reply_error(r);
@@ -208,7 +272,7 @@ SyncWorker::Sent SyncWorker::push_file(ServerApi& api, const std::string& key, c
     // The line dropped: what arrived counts. Look where to go on from, a few times.
     if ((r.status == 0 || r.status == 400 || r.status == 423) && ++drops <= 3) {
       std::unique_lock lk(mu_);
-      cv_.wait_for(lk, std::chrono::seconds(2 * drops), [this] { return held(); });
+      cv_.wait_for(lk, std::chrono::seconds(2 * drops), [&] { return held(); });
       lk.unlock();
       if (held()) return stopped();
       if (const int64_t at = where(); at >= 0) { offset = at; continue; }
@@ -275,7 +339,8 @@ SyncWorker::Step SyncWorker::answer_requests(ServerApi& api, const MatchFolders&
     for (auto& t : s.tracks) tracks.push_back(t.name);
     auto u = api.call("POST", "/api/uploads", dump({{"kind", "full"}, {"request_id", id}, {"bytes", (int64_t)fs::file_size(cut, ec)}, {"session_id", s.id},
                                                     {"game_id", s.game_id}, {"game_name", s.game_name}, {"match_key", jstr(x, "match_key")}, {"start_utc", s.started_utc},
-                                                    {"duration_ms", to - from}, {"range_start_ms", from}, {"range_end_ms", to}, {"tracks", tracks}}));
+                                                    {"duration_ms", to - from}, {"range_start_ms", from}, {"range_end_ms", to}, {"tracks", tracks},
+                                                    {"lan", lan_ && made_in_lan_mode(s)}}));
     if (u.status != 201 && u.status != 200) {
       board_->state(key, u.status == 0 ? Transfer::Paused : Transfer::Failed, reply_error(u));
       if (u.status == 413 || u.status == 409 || u.status == 403) return give_up("decision", reply_error(u));
@@ -385,12 +450,7 @@ SyncWorker::Step SyncWorker::send_games(ServerApi& api, const MatchFolders& fold
     if (!fs::exists(copy, ec) && (src.extension() != ".mp4" || !fs::exists(src, ec))) continue;
 
     const std::string key = "game:" + s->id;
-    auto remember = [&] {  // the session may have changed on disk since (a clip, a mark): only touch our part
-      auto now = load_session(file);
-      if (!now) return false;
-      now->extra["multicam"] = mc;
-      return save_session(file, *now);
-    };
+    auto remember = [&] { return edit_extra(file, "multicam", mc); };
     auto skip = [&](const std::string& why) {
       mc["status"] = "skipped";
       mc["reason"] = why;
@@ -432,9 +492,9 @@ SyncWorker::Step SyncWorker::send_games(ServerApi& api, const MatchFolders& fold
     if (id.empty()) {
       auto r = api.call("POST", "/api/uploads", dump({{"kind", "multicam"}, {"bytes", bytes}, {"session_id", s->id}, {"game_id", s->game_id}, {"game_name", s->game_name},
                                                       {"match_key", jstr(s->extra, "match_key")}, {"start_utc", s->started_utc},
-                                                      {"duration_ms", s->duration_ms()}, {"tracks", json::array({"Full mix"})}}));
+                                                      {"duration_ms", s->duration_ms()}, {"tracks", json::array({"Full mix"})}, {"lan", lan_ && made_in_lan_mode(*s)}}));
       if (r.status == 413) return skip(reply_error(r));
-      if (r.status != 201) {
+      if (r.status != 201 && r.status != 200) {
         board_->state(key, Transfer::Paused, reply_error(r));
         set_status(reply_error(r));
         return Step::Wait;
@@ -472,6 +532,190 @@ SyncWorker::Step SyncWorker::send_games(ServerApi& api, const MatchFolders& fold
     }
   }
   return Step::Nothing;
+}
+
+// ---------------------------------------------------------------- what doesn't wait until you stop playing
+
+// Changes our part of a match's file and nothing else: it may have changed on disk since (a clip, a mark).
+bool SyncWorker::edit_extra(const fs::path& file, const char* key, const json& value) {
+  std::lock_guard lk(session_mu_);
+  auto now = load_session(file);
+  if (!now) return false;
+  now->extra[key] = value;
+  return save_session(file, *now);
+}
+
+bool SyncWorker::made_in_lan_mode(const Session& s) const {
+  if (s.extra.contains("lan")) return true;
+  if (!lan_since_ || s.state == SessionState::Recording) return false;
+  auto ended = parse_utc_iso(s.ended_utc);
+  if (!ended) if (const auto began = parse_utc_iso(s.started_utc)) ended = *began + s.duration_ms();
+  return ended && *ended >= lan_since_ - 5000;
+}
+
+// Who played which match, with score and moments: the crew panel next to a video. Small, so it goes at once.
+void SyncWorker::tell_played(ServerApi& api, const MatchFolders& folders) {
+  if (!share_games_ || no_played_) return;
+  for (const auto& dir : match_dirs(folders)) {
+    if (stop_) return;
+    const auto file = dir / L"session.json";
+    const auto s = load_session(file);
+    if (!s || s->state == SessionState::Recording || s->files.empty()) continue;
+    const auto began = parse_utc_iso(s->started_utc);
+    if (!began) continue;
+    if (unix_ms() - *began > kKeepDays * 86'400'000LL) break;  // newest first: the rest is older still
+    json score = s->extra.contains("stats") && s->extra["stats"].is_object() ? s->extra["stats"] : json::object();
+    if (dump(score).size() > 3500) score = {{"kills", score.value("kills", json())}, {"deaths", score.value("deaths", json())}, {"assists", score.value("assists", json())}};
+    json moments = json::array();
+    for (auto& m : s->markers)
+      if (moments.size() < 600) moments.push_back({{"t", m.time_ms}, {"label", m.label.substr(0, 60)}, {"weight", m.weight}, {"source", to_string(m.source)}});
+    const json b = {{"session_id", s->id}, {"game_id", s->game_id}, {"game_name", s->game_name}, {"match_key", jstr(s->extra, "match_key")},
+                    {"start_ms", *began}, {"duration_ms", s->duration_ms()}, {"score", score}, {"moments", moments}};
+    const std::string print = std::format("{:x}", std::hash<std::string>{}(dump(b)));
+    if (jstr(s->extra, "played") == print) continue;
+    const auto r = api.call("POST", "/api/played", dump(b));
+    if (r.status == 404) { no_played_ = true; return; }
+    if (r.status == 0 || r.status >= 500 || r.status == 401 || r.status == 429) return;  // next time
+    if (r.status != 200) log_warn("telling the crew about {}: {}", s->id, reply_error(r));
+    edit_extra(file, "played", print);
+  }
+}
+
+// LAN Mode: the original recordings, as they are, the oldest first.
+SyncWorker::Step SyncWorker::send_originals(ServerApi& api, const MatchFolders& folders) {
+  struct Todo { fs::path dir; Session s; json lan; };
+  std::vector<Todo> todo;
+  std::error_code ec;
+  int64_t left = 0;
+  for (const auto& dir : match_dirs(folders)) {
+    const auto file = dir / L"session.json";
+    auto s = load_session(file);
+    if (!s || s->state == SessionState::Recording || s->files.empty()) continue;
+    if (const auto began = parse_utc_iso(s->started_utc); began && unix_ms() - *began > 14 * 86'400'000LL) break;
+    json lan = s->extra.contains("lan") && s->extra["lan"].is_object() ? s->extra["lan"] : json::object();
+    if (jstr(lan, "status").empty()) {
+      // Only a PC that's at the party holds on to its recordings, not a friend who plays along from home.
+      if (!share_games_ || !lan_seen_ || !made_in_lan_mode(*s)) continue;
+      lan = {{"status", "waiting"}, {"parts", json::object()}};  // from here on nothing deletes or shrinks it before it's sent
+      if (!edit_extra(file, "lan", lan)) continue;
+    }
+    s->extra["lan"] = lan;
+    if (!waits_for_lan(*s, unix_ms())) continue;
+    for (auto& f : s->files)
+      if (!lan["parts"].is_object() || jstr(lan["parts"].value(f.name, json::object()), "status") != "sent")
+        if (const auto n = fs::file_size(dir / widen(f.name), ec); !ec) left += (int64_t)n;
+    todo.push_back({dir, std::move(*s), lan});
+  }
+  std::reverse(todo.begin(), todo.end());
+  const bool news = lan_waiting_.exchange((int)todo.size()) != (int)todo.size();
+  lan_waiting_bytes_ = left;
+  if (news) {
+    {
+      std::lock_guard lk(mu_);
+      beat_now_ = true;
+    }
+    cv_.notify_all();
+    PostMessageW(notify_, WM_SYNC_STATUS, 0, 0);
+  }
+  if (!lan_) return Step::Nothing;
+
+  for (auto& [dir, s, lan] : todo) {
+    const auto file = dir / L"session.json";
+    const std::string key = "lan:" + s.id;
+    if (!lan["parts"].is_object()) lan["parts"] = json::object();
+    if (!board_->find(key)) {
+      Transfer t;
+      t.key = key;
+      t.up = true;
+      t.title = s.game_name;
+      t.with = "your view, full quality (LAN Mode)";
+      board_->put(t);
+    }
+    auto over = [&](const char* status) {
+      lan["status"] = status;
+      const bool kept = edit_extra(file, "lan", lan);
+      board_->forget_cancel(key);
+      PostMessageW(notify_, WM_SYNC_CREW, 0, 0);
+      return kept ? Step::Did : Step::Wait;
+    };
+    json tracks = json::array();
+    for (auto& t : s.tracks) tracks.push_back(t.name);
+    int sent = 0;
+    for (auto& f : s.files) {
+      json& part = lan["parts"][f.name];
+      if (!part.is_object()) part = json::object();
+      if (jstr(part, "status") == "sent") { ++sent; continue; }
+      if (board_->cancelled(key)) {
+        if (auto id = jstr(part, "id"); !id.empty()) api.call("DELETE", "/api/uploads/" + id);
+        board_->remove(key);
+        return over("cancelled");
+      }
+      const fs::path src = dir / widen(f.name);
+      const int64_t bytes = (int64_t)fs::file_size(src, ec);
+      if (ec || bytes <= 0) { part["status"] = "missing"; continue; }
+      // The server knows this file again if it already has some of it, or all.
+      const auto u = api.call("POST", "/api/uploads", dump({{"kind", "game"}, {"lan", true}, {"bytes", bytes}, {"session_id", s.id}, {"game_id", s.game_id}, {"game_name", s.game_name},
+                                                            {"match_key", jstr(s.extra, "match_key")}, {"start_utc", s.started_utc}, {"duration_ms", f.duration_ms},
+                                                            {"range_start_ms", f.start_ms}, {"range_end_ms", f.start_ms + f.duration_ms}, {"tracks", tracks}}));
+      const auto uj = parse_object(u.body);
+      if (u.status != 200 && u.status != 201) {
+        if (jstr(uj, "why") == "lan_off") {  // switched off just now
+          board_->state(key, Transfer::Paused, "Waiting for LAN Mode");
+          return Step::Wait;
+        }
+        const bool never = u.status >= 400 && u.status < 500 && u.status != 401 && u.status != 404 && u.status != 409 && u.status != 429;
+        board_->state(key, never ? Transfer::Failed : Transfer::Paused, never ? reply_error(u) : reply_error(u) + ". Trying again soon");
+        if (!never) return Step::Wait;
+        part["status"] = "refused";
+        continue;
+      }
+      part["id"] = jstr(uj, "id");
+      lan["status"] = "uploading";
+      edit_extra(file, "lan", lan);
+      std::string err;
+      const auto got = jstr(uj, "status") == "ready" ? Sent::Yes : push_file(api, key, jstr(uj, "id"), src, chunk_of(uj), &err, true);
+      switch (got) {
+        case Sent::Yes:
+          part["status"] = "sent";
+          edit_extra(file, "lan", lan);
+          ++sent;
+          log_info("LAN Mode: sent {} of {} ({})", f.name, s.id, format_bytes((uint64_t)bytes));
+          break;
+        case Sent::Cancelled:
+          api.call("DELETE", "/api/uploads/" + jstr(uj, "id"));
+          board_->remove(key);
+          return over("cancelled");
+        case Sent::Paused: board_->state(key, Transfer::Paused, "Waiting for LAN Mode"); return Step::Wait;
+        case Sent::Refused:
+        case Sent::Failed: board_->state(key, Transfer::Paused, err + ". Trying again soon"); return Step::Wait;
+      }
+    }
+    if (sent) board_->state(key, Transfer::Done);
+    else board_->state(key, Transfer::Failed, "The recording isn't on this PC any more");
+    return over(sent ? "uploaded" : "failed");
+  }
+  return Step::Nothing;
+}
+
+void SyncWorker::straight() {
+  SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);  // a game that's running comes first
+  bool again = false;
+  for (;;) {
+    MatchFolders folders;
+    {
+      std::unique_lock lk(mu_);
+      if (!again) cv_.wait_for(lk, std::chrono::seconds(30), [this] { return stop_ || straight_now_; });
+      if (stop_) break;
+      straight_now_ = false;
+      folders = folders_;
+    }
+    again = false;
+    ServerApi api;
+    if (!api.open(nullptr) || !api.has_credentials()) continue;
+    tell_played(api, folders);
+    if (stop_) break;
+    if (lan_since_ || lan_waiting_ || lan_) again = send_originals(api, folders) == Step::Did;
+  }
 }
 
 void SyncWorker::work() {

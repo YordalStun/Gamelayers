@@ -1,6 +1,7 @@
 // Admin: looking after your crew's server from inside the app. Only its owner
 // sees these pages, and the server only answers its owner.
 #include <algorithm>
+#include <cwctype>
 #include <format>
 #include "gl/invite.h"
 #include "gl/packs.h"
@@ -26,6 +27,10 @@ std::wstring up_for(int64_t s) {
   if (s < 3600) return std::format(L"{} min", s / 60);
   if (s < 86400) return std::format(L"{} h {} min", s / 3600, s % 3600 / 60);
   return std::format(L"{} days {} h", s / 86400, s % 86400 / 3600);
+}
+std::wstring in_sentence(std::wstring day) {  // "Today, 18:02" in the middle of a sentence
+  if (day.starts_with(L"Today") || day.starts_with(L"Yesterday")) day[0] = (wchar_t)std::towlower(day[0]);
+  return day;
 }
 std::wstring gb_text(double gb) { return std::format(L"{:g} GB", gb); }
 double step(double now, int dir, double by, double lo, double hi) { return std::clamp(std::round(now / by + dir) * by, lo, hi); }
@@ -55,6 +60,7 @@ void CrewView::load_page() {
   switch (page_) {
     case Page::Overview: load("/admin/overview"); break;
     case Page::People: load("/admin/users"); break;
+    case Page::Lan: load("/admin/lan"); break;
     case Page::Storage: load("/admin/storage"); load("/admin/settings"); break;
     case Page::Encoding: load("/admin/encoding"); load("/admin/settings"); break;
     case Page::Address: load("/admin/settings"); break;
@@ -282,6 +288,119 @@ void CrewView::paint_people() {
                           (given > share ? L"If everyone uses all of theirs, the oldest copies go sooner." : L"There\u2019s room for everyone."), kMuted, 13);
 }
 
+// ---------------------------------------------------------------- LAN Mode
+
+void CrewView::paint_lan() {
+  const json* p = admin("/admin/lan");
+  title(L"LAN Mode", L"For a LAN party: this server keeps everyone\u2019s games in full quality.");
+  if (!p) return empty_note(admin_error_.empty() ? L"Asking the server\u2026" : widen(admin_error_));
+  const json j = *p;
+  const bool on = jbool(j, "on");
+  auto people = jlist(j, "people");
+  int here = 0;
+  int64_t waiting = 0;
+  for (auto& u : people) { here += jbool(u, "found"); waiting += jint(u, "waiting"); }
+
+  {
+    D2D1_RECT_F r = card(x_, y_, w_, 78, on ? kCyan : 0);
+    cv_.text(on ? L"LAN Mode is on" : L"LAN Mode is off", {r.left + 22, r.top + 14, r.right - 100, r.top + 40}, 18, kText, 1, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+    cv_.text(on ? L"On since " + in_sentence(local_day(jstr(j, "since_utc"))) + L". Everything recorded from then on is kept until you delete it"
+                : L"Turn it on when the party starts, and off when it\u2019s over",
+             {r.left + 22, r.top + 42, r.right - 100, r.top + 62}, 13, kMuted);
+    D2D1_RECT_F s{r.right - 76, r.top + 24, r.right - 22, r.top + 52};
+    if (on) cv_.hgrad(s, kCyan, kViolet, 1, 14);
+    else cv_.fill(s, 0xFFFFFF, 0.14f, 14);
+    cv_.circle({on ? s.right - 14 : s.left + 14, (s.top + s.bottom) / 2}, 11, kText);
+    act(r, [this, on, waiting] {
+      if (on && waiting && !sure(std::format(L"Turn LAN Mode off?\n\n{} still on the way. {} once you turn it on again.", waiting == 1 ? L"1 game is" : std::format(L"{} games are", waiting),
+                                             waiting == 1 ? L"It only arrives" : L"They only arrive"), false)) return;
+      tell("/admin/settings", {{"lan_mode", !on}}, on ? L"LAN Mode is off" : L"LAN Mode is on. Looking for your crew\u2026");
+    });
+    y_ = r.bottom + 14;
+  }
+  if (const auto why = wstr(j, "problem"); on && !why.empty()) {
+    const float h = cv_.para_height(why, w_ - 44, 13.5f) + 26;
+    D2D1_RECT_F r = card(x_, y_, w_, h, kGold);
+    cv_.para(why, {r.left + 20, r.top + 13, r.right - 20, r.bottom}, 13.5f, kText);
+    y_ += h + 14;
+  }
+
+  // What's been stored and how much still fits.
+  const int64_t disk_free = jint(j, "disk_free"), total = jint(j, "disk_total"), games = jint(j, "games"), bytes = jint(j, "bytes");
+  {
+    const float gap = 14, cw = (w_ - 2 * gap) / 3;
+    auto tile = [&](int i, const std::wstring& label, const std::wstring& big, const std::wstring& small, UINT32 color = kText) {
+      const float x = x_ + (float)i * (cw + gap);
+      D2D1_RECT_F r = card(x, y_, cw, 92);
+      cv_.text(label, {r.left + 16, r.top + 10, r.right - 8, r.top + 30}, 12.5f, kMuted);
+      cv_.text(big, {r.left + 16, r.top + 28, r.right - 8, r.top + 60}, 22, color, 1, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+      cv_.text(small, {r.left + 16, r.top + 62, r.right - 8, r.top + 82}, 12.5f, kMuted);
+    };
+    // Highest quality is about 11 GB an hour for each person.
+    const int hands = std::max(1, here);
+    const int64_t hours = std::max<int64_t>(0, disk_free - jint(j, "keep_free")) / (11LL * 1024 * 1024 * 1024) / hands;
+    tile(0, L"On this network", std::format(L"{} of {}", here, people.size()), on ? L"PCs of your crew found" : L"It looks for them once it\u2019s on");
+    tile(1, L"Stored", size_words(bytes), std::format(L"{} game{} in full quality", games, games == 1 ? L"" : L"s"));
+    tile(2, L"Free on that drive", size_words(disk_free), std::format(L"about {} h more with {} playing", hours, hands), hours < 3 ? kGold : kText);
+    y_ += 92;
+  }
+  if (total > 0) {
+    y_ += 14;
+    meter({x_, y_, x_ + w_, y_ + 8}, 1.0 - (double)disk_free / (double)total, disk_free < total / 10);
+    cv_.text(L"Saved in " + wstr(j, "folder"), {x_, y_ + 12, x_ + w_, y_ + 32}, 12.5f, kMuted);
+    y_ += 30;
+  }
+
+  section(L"Your crew");
+  for (auto& u : people) {
+    const std::wstring name = wstr(u, "name");
+    const bool found = jbool(u, "found"), offline = jstr(u, "state") == "offline";
+    // What this person's PC is sending right now.
+    json now;
+    for (auto& t : jlist(j, "transfers")) if (jbool(t, "sending") && wstr(t, "who") == name) { now = t; break; }
+    D2D1_RECT_F r = card(x_, y_, w_, 74);
+    avatar(r.left + 40, r.top + 37, 20, name, jstr(u, "state"));
+    const float tx = r.left + 74, mid = x_ + w_ * 0.46f;
+    cv_.text(name, {tx, r.top + 13, mid - 60, r.top + 36}, 15, kText, 1, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+    const float nw = std::min(cv_.text_width(name, 15, DWRITE_FONT_WEIGHT_SEMI_BOLD), mid - 60 - tx);
+    if (found) cv_.tag(tx + nw + 9, r.top + 25, L"LAN", kCyan);
+    CrewMember m;
+    m.state = jstr(u, "state");
+    m.game = jstr(u, "game");
+    m.last_seen_utc = jstr(u, "last_seen_utc");
+    cv_.text(friend_state(m), {tx, r.top + 37, mid, r.top + 57}, 12.5f, kMuted);
+
+    const int64_t w = jint(u, "waiting"), n = jint(u, "games");
+    std::wstring line;
+    UINT32 color = kText;
+    if (now.is_object()) line = L"Sending \u00b7 " + speed_words(num(now, "bytes_per_s"));
+    else if (w && found) line = L"About to send";
+    else if (w) { line = L"Waiting until their PC is back"; color = kGold; }
+    else if (!on) { line = L"\u2013"; color = kMuted; }
+    else if (offline) { line = L"Lobby Tapes isn\u2019t running there"; color = kMuted; }
+    else if (!found) { line = L"Online, but not on this network"; color = kGold; }
+    else { line = L"Everything\u2019s here"; color = kGreen; }
+    cv_.text(line, {mid, r.top + 13, r.right - 150, r.top + 36}, 13.5f, color);
+    if (w) cv_.text(std::format(L"{} game{} to go, {}", w, w == 1 ? L"" : L"s", size_words(jint(u, "waiting_bytes"))), {mid, r.top + 34, r.right - 150, r.top + 54}, 12.5f, kMuted);
+    if (now.is_object()) meter({mid, r.top + 59, r.right - 160, r.top + 64}, jint(now, "bytes") > 0 ? (double)jint(now, "done_bytes") / (double)jint(now, "bytes") : 0);
+    cv_.text(std::format(L"{} game{}", n, n == 1 ? L"" : L"s"), {r.right - 150, r.top + 13, r.right - 20, r.top + 36}, 13.5f, kText, 1, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_TRAILING);
+    cv_.text(size_words(jint(u, "bytes")), {r.right - 150, r.top + 34, r.right - 20, r.top + 54}, 12.5f, kMuted, 1, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_TRAILING);
+    y_ += 84;
+  }
+
+  section(L"How it works", 14);
+  note(L"Lobby Tapes looks for this server on the network you\u2019re all plugged into. Every PC it finds sends its original recording as soon as a game ends, also while the next one is running.", kMuted, 13);
+  y_ += 6;
+  note(L"Space limits, weekly shares, making smaller and cleaning up don\u2019t apply to these videos. Only you can delete them, on the Storage page. A cable is much faster than Wi-Fi.", kMuted, 13);
+  if (on && here < (int)people.size()) {
+    std::wstring at;
+    for (auto& a : jlist(j, "addresses")) if (a.is_string()) at += (at.empty() ? L"" : L", ") + widen(a.get<std::string>());
+    y_ += 6;
+    note(std::format(L"Someone missing? They need the newest Lobby Tapes, running and signed in, on the same network ({}). Windows on this PC has to let the server in: port {}, TCP and UDP.",
+                     at.empty() ? std::wstring(L"the server\u2019s") : at, jint(j, "port")), kMuted, 13);
+  }
+}
+
 // ---------------------------------------------------------------- Storage
 
 void CrewView::paint_storage() {
@@ -311,14 +430,71 @@ void CrewView::paint_storage() {
   const auto& files = jlist(j, "files");
   section(files.empty() ? L"On the server" : std::format(L"On the server ({})", files.size()));
   if (files.empty()) empty_note(L"Nothing has been shared yet.");
+  // Several at once: tick them, then one Delete.
+  std::set<std::string> still;
+  int64_t picked = 0;
+  int lan_files = 0;
+  for (auto& v : files) {
+    if (const auto id = jstr(v, "id"); ticked_.contains(id)) { still.insert(id); picked += jint(v, "bytes"); }
+    lan_files += jbool(v, "lan");
+  }
+  ticked_ = still;
+  if (files.size() > 1) {
+    D2D1_RECT_F r{x_, y_, x_ + w_, y_ + 40};
+    auto all = [this, &files](bool lan_only) {
+      std::vector<std::string> ids;
+      for (auto& v : files) if (!lan_only || jbool(v, "lan")) ids.push_back(jstr(v, "id"));
+      return [this, ids] { ticked_ = {ids.begin(), ids.end()}; };
+    };
+    float x = r.left;
+    if (ticked_.empty()) {
+      cv_.text(L"Tick the ones you want to delete, or", {x, r.top, r.right, r.top + 30}, 13, kMuted);
+      x += cv_.text_width(L"Tick the ones you want to delete, or", 13) + 8;
+    } else {
+      const std::wstring t = std::format(L"{} ticked \u00b7 {}", ticked_.size(), size_words(picked));
+      cv_.text(t, {x, r.top, r.right, r.top + 30}, 13.5f, kText, 1, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+      x += cv_.text_width(t, 13.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 16;
+    }
+    x += link(x, r.top + 5, L"tick all", all(false)) + 16;
+    if (lan_files && lan_files < (int)files.size()) x += link(x, r.top + 5, L"all from LAN Mode", all(true)) + 16;
+    if (!ticked_.empty()) {
+      link(x, r.top + 5, L"none", [this] { ticked_.clear(); });
+      button(r.right - 18, r.top, std::format(L"Delete {}", ticked_.size()), Look::Danger, [this, picked, lan = lan_files > 0] {
+        const auto n = ticked_.size();
+        if (!sure(std::format(L"Delete {} video{} ({}) from the server?\n\nThe crew can\u2019t watch {} any more. What\u2019s on their own PCs stays there.", n, n == 1 ? L"" : L"s", size_words(picked),
+                              n == 1 ? L"it" : L"them"))) return;
+        json ids = json::array();
+        for (auto& id : ticked_) ids.push_back(id);
+        tell("/admin/storage/delete", {{"ids", ids}}, L"", [this](const json& b) {
+          ticked_.clear();
+          toast(std::format(L"Deleted {} \u00b7 {} free again", jint(b, "deleted"), size_words(jint(b, "freed_bytes"))));
+        });
+      }, true);
+    }
+    y_ += 42;
+  }
   for (auto& v : files) {
     D2D1_RECT_F r = card(x_, y_, w_, 58);
     const std::string kind = jstr(v, "kind"), st = jstr(v, "status"), id = jstr(v, "id");
-    const std::wstring what = kind == "multicam" ? game_of(v) : kind == "clip" && !jstr(v, "title").empty() ? wstr(v, "title") : L"Clip from " + game_of(v);
-    cv_.text(wstr(v, "who") + L" \u00b7 " + what, {r.left + 20, r.top + 8, r.right - 130, r.top + 30}, 14, kText, 1, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+    const bool lan = jbool(v, "lan"), tick = ticked_.contains(id);
+    const std::wstring what = kind == "multicam" || kind == "game" ? game_of(v) : kind == "clip" && !jstr(v, "title").empty() ? wstr(v, "title") : L"Clip from " + game_of(v);
+    if (tick) cv_.fill(r, kCyan, 0.07f, 12);
+    const D2D1_RECT_F b{r.left + 18, r.top + 19, r.left + 38, r.top + 39};
+    if (tick) {
+      cv_.hgrad(b, kCyan, kViolet, 1, 5);
+      cv_.line({b.left + 5, b.top + 10.5f}, {b.left + 8.5f, b.top + 14}, 0xFFFFFF, 1, 2);
+      cv_.line({b.left + 8.5f, b.top + 14}, {b.left + 15, b.top + 6.5f}, 0xFFFFFF, 1, 2);
+    } else cv_.stroke(b, 0xFFFFFF, hover(r) ? 0.5f : 0.28f, 5, 1.5f);
+    act({r.left, r.top, r.right - 110, r.bottom}, [this, id] { if (!ticked_.erase(id)) ticked_.insert(id); });
+    r.left += 34;
+    const std::wstring head = wstr(v, "who") + L" \u00b7 " + what;
+    cv_.text(head, {r.left + 20, r.top + 8, r.right - 170, r.top + 30}, 14, kText, 1, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+    if (lan) cv_.tag(r.left + 20 + std::min(cv_.text_width(head, 14, DWRITE_FONT_WEIGHT_SEMI_BOLD), r.right - 190 - r.left) + 9, r.top + 20, L"LAN", kCyan);
     std::wstring line = st == "uploading" ? size_words(jint(v, "bytes")) + L" of " + size_words(jint(v, "bytes_expected")) + L" so far" : size_words(jint(v, "bytes"));
     if (jstr(v, "encode_state") == "done" && jint(v, "orig_bytes") > jint(v, "bytes")) line += L" (was " + size_words(jint(v, "orig_bytes")) + L")";
-    line += L" \u00b7 shared " + local_day(jstr(v, "shared_utc")) + L" \u00b7 goes " + local_day(jstr(v, "until_utc"), false);
+    if (kind == "game" || kind == "multicam") line += (kind == "game" ? L" \u00b7 full quality, " : L" \u00b7 small copy, ") + widen(format_duration(jint(v, "duration_ms")));
+    line += lan ? L" \u00b7 " + local_day(jstr(v, "start_utc").empty() ? jstr(v, "shared_utc") : jstr(v, "start_utc")) + L" \u00b7 stays until you delete it"
+                : L" \u00b7 shared " + local_day(jstr(v, "shared_utc")) + L" \u00b7 goes " + local_day(jstr(v, "until_utc"), false);
     cv_.text(line, {r.left + 20, r.top + 30, r.right - 130, r.top + 49}, 12.5f, kMuted);
     button(r.right - 18, r.top + 14, L"Delete", Look::Danger, [this, id, what, who = wstr(v, "who")] {
       if (!sure(L"Delete \u201c" + what + L"\u201d by " + who + L" from the server?\n\nThe crew can\u2019t watch it any more. " + who + L"\u2019s own recording stays on their PC.")) return;

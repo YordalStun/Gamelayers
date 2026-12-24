@@ -3,6 +3,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 #include <nlohmann/json.hpp>
@@ -24,7 +25,7 @@ namespace gl::ui {
 // time; what a click does is said right where the button is drawn.
 class CrewView {
  public:
-  enum class Page { Crew, Clips, Transfers, You, Overview, People, Storage, Encoding, Address, Log };
+  enum class Page { Crew, Clips, Transfers, You, Overview, People, Lan, Storage, Encoding, Address, Log };
 
   std::function<void(const CrewVideo&)> on_watch;             // play it (in sync, if you were there too)
   std::function<bool(const CrewVideo&)> was_there;            // you have your own recording of that match
@@ -45,6 +46,7 @@ class CrewView {
   // Screenshots: a screen that otherwise takes clicking to get to.
   void demo_connect(const JoinInfo* info);                    // null = the first Connect screen
   void demo_ask(const std::string& username) { ask_about(username); }
+  void demo_tick(std::set<std::string> ids) { ticked_ = std::move(ids); redraw(); }
   void demo_scroll(float y) { scroll_ = y; redraw(); }
 
  private:
@@ -127,6 +129,7 @@ class CrewView {
   // ---- admin (crew_admin.cpp)
   void paint_overview();
   void paint_people();
+  void paint_lan();
   void paint_storage();
   void paint_encoding();
   void paint_address();
@@ -184,6 +187,7 @@ class CrewView {
   json unsent_ = json::object();      // settings changed but not sent yet
   int64_t last_load_ = 0;
   std::string editing_;               // whose name the owner is changing
+  std::set<std::string> ticked_;      // videos on the server, picked to delete together
 };
 
 // Words for times, shared by the pages.

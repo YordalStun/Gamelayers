@@ -1,8 +1,20 @@
+#ifdef _WIN32
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#else
+#include <arpa/inet.h>
+#include <ifaddrs.h>
+#include <net/if.h>
+#include <netinet/in.h>
+#endif
 #include "gl/lan.h"
 #include <algorithm>
+#include <cctype>
 #include <cstdlib>
 #include <format>
 #include <vector>
+#include "gl/session.h"
+#include "gl/util.h"
 
 namespace gl {
 namespace {
@@ -21,7 +33,57 @@ std::vector<std::string_view> words(std::string_view s) {
   }
   return out;
 }
+
+std::string dotted(uint32_t host_order) {
+  return std::format("{}.{}.{}.{}", host_order >> 24, (host_order >> 16) & 255, (host_order >> 8) & 255, host_order & 255);
+}
+void add_net(std::vector<LocalNet>& out, uint32_t ip, uint32_t mask, bool broadcast) {
+  if (!ip || (ip >> 24) == 127) return;
+  LocalNet n{dotted(ip), broadcast && mask != 0xFFFFFFFFu ? dotted(ip | ~mask) : std::string()};
+  if (std::none_of(out.begin(), out.end(), [&](auto& o) { return o.ip == n.ip; })) out.push_back(std::move(n));
+}
 }  // namespace
+
+std::vector<LocalNet> local_networks() {
+  std::vector<LocalNet> out;
+#ifdef _WIN32
+  WSADATA d;
+  if (WSAStartup(MAKEWORD(2, 2), &d) != 0) return out;
+  const SOCKET s = ::socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+  if (s != INVALID_SOCKET) {
+    std::vector<INTERFACE_INFO> list(64);
+    DWORD got = 0;
+    if (WSAIoctl(s, SIO_GET_INTERFACE_LIST, nullptr, 0, list.data(), (DWORD)(list.size() * sizeof(INTERFACE_INFO)), &got, nullptr, nullptr) == 0) {
+      list.resize(got / sizeof(INTERFACE_INFO));
+      for (auto& i : list) {
+        if (!(i.iiFlags & IFF_UP) || (i.iiFlags & IFF_LOOPBACK) || i.iiAddress.Address.sa_family != AF_INET) continue;
+        add_net(out, ntohl(i.iiAddress.AddressIn.sin_addr.s_addr), ntohl(i.iiNetmask.AddressIn.sin_addr.s_addr), (i.iiFlags & IFF_BROADCAST) != 0);
+      }
+    }
+    closesocket(s);
+  }
+  WSACleanup();
+#else
+  ifaddrs* all = nullptr;
+  if (getifaddrs(&all) != 0) return out;
+  for (auto* i = all; i; i = i->ifa_next) {
+    if (!i->ifa_addr || !i->ifa_netmask || i->ifa_addr->sa_family != AF_INET || !(i->ifa_flags & IFF_UP) || (i->ifa_flags & IFF_LOOPBACK)) continue;
+    add_net(out, ntohl(reinterpret_cast<sockaddr_in*>(i->ifa_addr)->sin_addr.s_addr), ntohl(reinterpret_cast<sockaddr_in*>(i->ifa_netmask)->sin_addr.s_addr),
+            (i->ifa_flags & IFF_BROADCAST) != 0);
+  }
+  freeifaddrs(all);
+#endif
+  return out;
+}
+
+bool waits_for_lan(const Session& s, int64_t now_ms) {
+  auto it = s.extra.find("lan");
+  if (it == s.extra.end() || !it->is_object()) return false;
+  auto st = it->find("status");
+  if (st == it->end() || !st->is_string() || (*st != "waiting" && *st != "uploading")) return false;
+  const auto at = parse_utc_iso(s.started_utc);
+  return !at || now_ms - *at < 14 * 86'400'000LL;
+}
 
 std::string lan_question(const std::string& tag, const std::string& nonce) { return std::format("{} 1 {} {}", kAsk, tag, nonce); }
 

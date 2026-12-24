@@ -291,11 +291,23 @@ bool ServerApi::open(std::string* err) {
   if (!cert_) return false;
   host_ = url->host;
   port_ = url->port;
+  if (const auto r = lan_route()) go_to(*r);
   ca_pem_ = *ca;
   user_ = j.value("username", "");
   password_ = unprotect(j.value("password", ""));
   machine_id_ = machine_id();
   return true;
+}
+
+void ServerApi::go_to(const LanRoute& r) {
+  host_ = widen(r.host);
+  port_ = r.port;
+}
+std::string ServerApi::crew_tag() const { return authority_tag(sha256_hex(pem_to_der(ca_pem_))); }
+bool ServerApi::nearby() const {
+  std::string h = narrow(host_);
+  if (h.size() > 2 && h.front() == '[') h = h.substr(1, h.size() - 2);
+  return is_private_host(h);
 }
 
 std::string ServerApi::token() const {
@@ -463,8 +475,8 @@ ServerApi::Reply ServerApi::call(const std::string& method, const std::string& p
 ServerApi::Reply JoinDoor::send(const std::string& method, const std::string& path, const std::string& body) {
   HttpRequest r;
   r.method = method;
-  r.host = widen(inv_.host.find(':') != std::string::npos ? "[" + inv_.host + "]" : inv_.host);
-  r.port = inv_.port;
+  r.host = widen(near_ ? near_->host : inv_.host.find(':') != std::string::npos ? "[" + inv_.host + "]" : inv_.host);
+  r.port = near_ ? near_->port : inv_.port;
   r.path = path;
   r.body = body;
   r.ignore_cert_errors = true;  // the crew's own authority; checked here instead
@@ -485,7 +497,17 @@ bool JoinDoor::knock(std::string* err) {
   PCCERT_CONTEXT shown = nullptr;
   r.verify_server = [&](const void* sc) { shown = CertDuplicateCertificateContext(static_cast<PCCERT_CONTEXT>(sc)); return shown != nullptr; };
   r.timeout_ms = 8000;
-  const HttpResult h = http(r);
+  HttpResult h = http(r);
+  if (!h.status) {
+    // Many routers can't reach their own outside address from inside. A server in LAN Mode answers here.
+    for (auto& found : ask_lan(inv_.tag, {inv_.port, kDefaultServerPort})) {
+      r.host = widen(found.host);
+      r.port = found.port;
+      if (shown) CertFreeCertificateContext(shown);
+      shown = nullptr;
+      if (const HttpResult n = http(r); n.status) { h = n; near_ = found; break; }
+    }
+  }
   bool ok = false;
   if (!h.status) *err = "Can't reach " + inv_.address() + ": " + h.error + ". Is the server on, and is the address right?";
   else {

@@ -138,6 +138,7 @@ CrewData fetch_crew() {
     c.range_end_ms = jint(x, "range_end_ms");
     c.shared_utc = jstr(x, "shared_utc");
     c.until_utc = jstr(x, "until_utc");
+    c.lan = jbool(x, "lan");
     if (!c.id.empty()) d.videos.push_back(std::move(c));
   }
   const auto requests = api.call("GET", "/api/requests");

@@ -188,6 +188,11 @@ void FriendServer::routes() {
     }
     const bool lan = on_lan(req, *b);
     const auto set = settings();
+    // An app that isn't on this network yet, as far as it knows, gets the server's addresses here to try:
+    // a firewall may have swallowed its question.
+    json hosts = json::array();
+    if (set.lan_mode && !lan)
+      for (auto& n : local_networks()) if (hosts.size() < 8 && is_private_host(n.ip)) hosts.push_back(n.ip);
     std::lock_guard lk(d.mutex());
     const int64_t now = now_ms();
     const std::string game = text(*b, "game_id", 80);
@@ -207,7 +212,7 @@ void FriendServer::routes() {
     w.bind(1, c->user_id);
     w.step();
     reply(res, 200, {{"ok", true}, {"server_build", this_build().build}, {"waiting", w.i64(0)}, {"rev", impl_->rev.load()},
-                     {"lan_mode", set.lan_mode}, {"lan_since_ms", set.lan_mode ? set.lan_since_ms : 0}, {"now_ms", now}, {"lan", lan}});
+                     {"lan_mode", set.lan_mode}, {"lan_since_ms", set.lan_mode ? set.lan_since_ms : 0}, {"now_ms", now}, {"lan", lan}, {"lan_hosts", hosts}, {"lan_port", port_}});
   });
 
   http.Get("/api/group", [this, &d](const httplib::Request& req, httplib::Response& res) {

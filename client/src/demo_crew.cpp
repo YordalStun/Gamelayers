@@ -60,6 +60,12 @@ CrewData demo_crew(const std::string& match_utc) {
   video("b1", "bo", "Big Bo", "multicam", "lol", "League of Legends", "demo-match-1", match - 1500, 30 * kMin, 395 * kMB);
   video("d3", "dee", "Dee", "clip", "cs2", "Counter-Strike 2", "other-1", unix_ms() - 26 * 60 * kMin, 38'000, 71 * kMB).title = "Ace on Mirage";
   video("s1", "sam", "Sam", "multicam", "lol", "League of Legends", "demo-match-1", match, 31 * kMin, 402 * kMB);
+  // From LAN Mode: the original next to the small copy.
+  for (auto& v : c.videos) if (v.id == "a1") { v.lan = true; v.until_utc.clear(); }
+  auto& orig = video("e1", "ana", "Ana \U0001F525", "game", "lol", "League of Legends", "demo-match-1", match + 2000, 31 * kMin, 5 * kGB + 700 * kMB);
+  orig.session_id = "s-a1";
+  orig.lan = true;
+  orig.until_utc.clear();
   auto& full = video("a2", "ana", "Ana \U0001F525", "full", "lol", "League of Legends", "older-match", unix_ms() - 2 * kDay, 60'000, 380 * kMB);
   full.range_start_ms = 754'000;
   full.range_end_ms = 814'000;
@@ -168,7 +174,30 @@ std::map<std::string, json> demo_admin() {
   file("d3", "Dee", "clip", "Counter-Strike 2", "Ace on Mirage", 71 * kMB, 0, 26 * 60 * kMin);
   file("a2", "Ana \U0001F525", "full", "League of Legends", "", 380 * kMB, 0, 2 * kDay);
   file("c9", "Cy", "multicam", "Counter-Strike 2", "", 262 * kMB, 518 * kMB, 3 * kDay);
+  auto lan = [&](const char* id, const char* who, const char* game, int64_t bytes, int64_t len, int64_t ago) {
+    const json row = {{"id", id}, {"who", who}, {"kind", "game"}, {"lan", true}, {"game", game}, {"game_id", ""}, {"title", ""}, {"bytes", bytes}, {"bytes_expected", bytes}, {"status", "ready"},
+                                             {"start_utc", at(ago)}, {"duration_ms", len}, {"shared_utc", at(ago - len)}, {"until_utc", ""}, {"encode_state", ""}, {"encode_note", ""}, {"orig_bytes", 0}};
+    st["files"].insert(st["files"].begin(), row);
+  };
+  lan("f1", "Cy", "Counter-Strike 2", 8 * kGB + 210 * kMB, 44 * kMin, 3 * 60 * kMin);
+  lan("f2", "Big Bo", "League of Legends", 5 * kGB + 460 * kMB, 30 * kMin, 95 * kMin);
+  lan("f3", "Ana \U0001F525", "League of Legends", 5 * kGB + 700 * kMB, 31 * kMin, 95 * kMin);
   p["/admin/storage"] = st;
+
+  const int64_t kTB = 1024 * kGB;
+  json here = json::array();
+  auto guest = [&](const char* u, const char* n, const char* state, const char* game, bool found, int64_t waiting, int64_t waiting_bytes, int64_t games, int64_t bytes, int64_t seen = 0) {
+    here.push_back({{"username", u}, {"name", n}, {"state", state}, {"game", game}, {"last_seen_utc", at(seen)}, {"client_build", build}, {"found", found}, {"waiting", waiting},
+                    {"waiting_bytes", waiting_bytes}, {"games", games}, {"bytes", bytes}});
+  };
+  guest("ana", "Ana \U0001F525", "in_game", "League of Legends", true, 1, 3 * kGB + 300 * kMB, 9, 61 * kGB);
+  guest("bo", "Big Bo", "in_game", "League of Legends", true, 0, 0, 9, 58 * kGB);
+  guest("cy", "Cy", "queue", "", true, 0, 0, 7, 52 * kGB);
+  guest("dee", "Dee", "offline", "", false, 2, 14 * kGB, 5, 37 * kGB, 25 * kMin);
+  guest("sam", "Sam", "idle", "", true, 0, 0, 8, 55 * kGB);
+  p["/admin/lan"] = {{"on", true}, {"since_utc", at(7 * 60 * kMin)}, {"port", 8443}, {"problem", ""}, {"disk_free", 3 * kTB + 100 * kGB}, {"disk_total", 4 * kTB}, {"keep_free", 2 * kGB},
+                     {"folder", "D:\\Lobby Tapes"}, {"addresses", json::array({"192.168.1.20"})}, {"games", 38}, {"bytes", 263 * kGB}, {"people", here},
+                     {"transfers", json::array({{{"who", "Ana \U0001F525"}, {"what", "a full-quality game"}, {"sending", true}, {"done_bytes", 2 * kGB + 400 * kMB}, {"bytes", 5 * kGB + 700 * kMB}, {"bytes_per_s", 104 * kMB}}})}};
 
   const json settings = {{"public_address", "friends.example.net"}, {"address", "friends.example.net"}, {"media_cap_gb", 55.0}, {"full_reserve_gb", 10.0}, {"member_cap_gb", 9.0},
                          {"retention_days", 7}, {"max_members", 5}, {"in_mbps", 0.0}, {"out_mbps", 20.0}, {"encode_on", true}, {"encode_start", "01:00"}, {"encode_end", "07:00"},

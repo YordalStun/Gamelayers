@@ -42,7 +42,8 @@ and the Overview page warns you while the address is a local one.
 |---|---|
 | Overview | Who's online, what's being sent, space, how busy the machine is, warnings |
 | People | Names, weekly space, new PC lines, one-time passwords, blocking a PC, removing someone, the invite |
-| Storage | How much room shared videos get, how long they stay, deleting one |
+| LAN Mode | For a LAN party: everyone's games in full quality, straight to this server. See below |
+| Storage | How much room shared videos get, how long they stay, deleting one or several |
 | Encoding | Quiet hours in which shared games are made smaller, format, size, a speed test |
 | Speed & address | The public address and speed limits |
 | Log | Who changed what |
@@ -54,6 +55,33 @@ for each friend, and videos kept for 7 days. All of it can be changed.
 what the machine can keep up with. It then works between 01:00 and 07:00 by your clock, and waits while someone is
 playing. Only the copies of whole games are made smaller. Clips keep their full quality and sound is never changed. It
 needs ffmpeg: the Windows package has it, on Linux it comes from your system.
+
+## LAN Mode
+
+For a LAN party. The server keeps everyone's original recordings, in full quality.
+
+1. Run the server on a PC with a big drive, on the same network as everyone else. A cable is much faster
+   than Wi-Fi.
+2. To keep the videos on another drive, start it with `gl_server --data D:\LobbyTapes`. Do that the first
+   time you start it: everything about the crew lives in that folder.
+3. Everyone joins the crew as usual and has the newest Lobby Tapes.
+4. **Crew › Admin › LAN Mode**: switch it on. The page shows whose PC has been found, what's still being sent, and
+   how much fits on the drive.
+
+From then on:
+
+- Every PC of the crew on that network sends its original recording as soon as a game ends, also while the next
+  one is running (then a little slower, to leave room for the game).
+- The size limit, weekly shares, speed limits, quiet hours and cleaning up don't apply to these videos. The server
+  only stops when 2 GB are left on the drive.
+- They have a small **LAN** tag in the app. They stay until you delete them: **Storage** has a box to tick
+  next to each video.
+- A game that hasn't been sent yet isn't removed or made smaller on its own PC, for up to two weeks.
+
+Highest quality is about 11 GB an hour for each person: five people for 24 hours is about 1.3 TB.
+
+**Someone isn't found?** The server listens on port **8443, TCP and UDP**. When Windows asks about the firewall, allow
+private networks. The rule Windows makes then covers both. Guest Wi-Fi often keeps PCs apart: use the normal one, or a cable.
 
 ## Keep it running
 

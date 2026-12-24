@@ -152,6 +152,16 @@ float Canvas::para_height(const std::wstring& s, float width, float size) {
   return std::ceil(m.height);
 }
 
+float Canvas::tag(float x, float mid_y, const std::wstring& s, UINT32 c, bool filled) {
+  const float w = std::ceil(text_width(s, 10.5f, DWRITE_FONT_WEIGHT_BOLD)) + 12;
+  const D2D1_RECT_F r{x, mid_y - 8, x + w, mid_y + 8};
+  if (filled) fill(r, 0x000000, 0.72f, 5);
+  fill(r, c, 0.14f, 5);
+  stroke(r, c, 0.65f, 5);
+  text(s, {r.left, r.top - 0.5f, r.right, r.bottom - 0.5f}, 10.5f, c, 1, DWRITE_FONT_WEIGHT_BOLD, DWRITE_TEXT_ALIGNMENT_CENTER);
+  return w;
+}
+
 float Canvas::text_width(const std::wstring& s, float size, DWRITE_FONT_WEIGHT w) {
   auto* f = format(size, w, DWRITE_TEXT_ALIGNMENT_LEADING, false);
   ComPtr<IDWriteTextLayout> lay;

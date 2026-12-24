@@ -32,7 +32,7 @@ void pump(int ms) {
   const DWORD end = GetTickCount() + ms;
   MSG m;
   while (GetTickCount() < end) {
-    while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) {
+    while (GetTickCount() < end && PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) {
       TranslateMessage(&m);
       DispatchMessageW(&m);
     }
@@ -66,7 +66,9 @@ bool shoot(HWND hwnd, const fs::path& file) {
   HDC dc = CreateCompatibleDC(screen);
   HBITMAP bmp = CreateCompatibleBitmap(screen, w, h);
   HGDIOBJ old = SelectObject(dc, bmp);
-  BOOL ok = PrintWindow(hwnd, dc, 2 /*PW_RENDERFULLCONTENT*/);
+  // Wine can't print a Direct2D window, but there it's in plain sight on the test screen.
+  static const bool wine = GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "wine_get_version") != nullptr;
+  BOOL ok = wine ? BitBlt(dc, 0, 0, w, h, screen, r.left, r.top, SRCCOPY) : PrintWindow(hwnd, dc, 2 /*PW_RENDERFULLCONTENT*/);
   SelectObject(dc, old);
   DeleteDC(dc);
   ReleaseDC(nullptr, screen);
@@ -182,6 +184,7 @@ void make_demo(const fs::path& root) {
       s.add_marker(ace);
       s.extra["stats"] = *cs;
     }
+    if (n < 3) s.extra["lan"] = {{"status", n == 2 ? "waiting" : "uploaded"}};  // from LAN Mode
     s.highlights = build_highlights(s.markers, s.duration_ms(), 30'000, 10'000);
     const fs::path dir = root / widen(s.id);
     fs::create_directories(dir / L"frames", ec);
@@ -373,7 +376,7 @@ int run_screenshots(HINSTANCE inst, const fs::path& out) {
     using P = ui::CrewView::Page;
     const std::pair<P, const wchar_t*> pages[] = {
         {P::Crew, L"3c-crew.png"}, {P::Clips, L"c2-clips.png"}, {P::Transfers, L"c3-transfers.png"}, {P::You, L"c4-you.png"},
-        {P::Overview, L"a1-admin-overview.png"}, {P::People, L"a2-admin-people.png"}, {P::Storage, L"a3-admin-storage.png"},
+        {P::Overview, L"a1-admin-overview.png"}, {P::People, L"a2-admin-people.png"}, {P::Lan, L"a7-admin-lan.png"}, {P::Storage, L"a3-admin-storage.png"},
         {P::Encoding, L"a4-admin-encoding.png"}, {P::Address, L"a5-admin-address.png"}, {P::Log, L"a6-admin-log.png"}};
     for (auto& [page, name] : pages) {
       lib.show_crew(page);
@@ -386,6 +389,10 @@ int run_screenshots(HINSTANCE inst, const fs::path& out) {
     lib.show_crew(P::Encoding);
     crew.demo_scroll(9999);
     saved += shoot(lib.hwnd(), out / L"a4b-admin-encoding-below.png");
+    lib.show_crew(P::Storage);
+    crew.demo_tick({"f1", "f2"});
+    crew.demo_scroll(420);
+    saved += shoot(lib.hwnd(), out / L"a3b-admin-storage-ticked.png");
     lib.show_crew(P::Crew);
     crew.demo_ask("ana");
     saved += shoot(lib.hwnd(), out / L"c5-ask.png");

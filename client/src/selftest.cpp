@@ -29,6 +29,7 @@
 #include "sync.h"
 #include "cs2_adapter.h"
 #include "http.h"
+#include "lan.h"
 #include "server_link.h"
 #include <nlohmann/json.hpp>
 #include "ui/gfx.h"
@@ -755,6 +756,68 @@ int run_server_test(const std::string& setup_line) {
       rep.check(ended, "no video encoder here, so the request is answered as unavailable (" + request().status + ")", false);
     }
     worker.stop();
+  }
+
+  // ---- LAN Mode: the original goes over by itself, also during a game, and nothing here removes it first
+  {
+    rep.check(reply_ok(owner.call("POST", "/admin/settings", R"({"lan_mode":true})")), "LAN Mode is switched on");
+    const auto found = ask_lan(owner.crew_tag(), {owner.port()});
+    rep.check(!found.empty(), "the server is found on this network" + (found.empty() ? std::string() : " (" + found[0].host + ")"));
+    rep.check(ask_lan(std::string(16, 'A'), {owner.port()}, 600).empty(), "and only answers its own crew");
+    const fs::path before = root / L"2026-01-01_2000_lol";  // recorded before it was switched on
+    fs::create_directories(before, ec);
+    Session old = s;
+    old.id = "2026-01-01_2000_lol";
+    old.started_utc = utc_iso(unix_ms() - 7'200'000);
+    save_session(before / L"session.json", old);
+    const fs::path party = root / L"2026-01-03_2000_lol";
+    fs::create_directories(party, ec);
+    std::string film(9'000'000, '\0');
+    for (size_t i = 0; i < film.size(); ++i) film[i] = (char)(i * 37 + 5);
+    std::ofstream(party / L"recording.mp4", std::ios::binary) << film;
+    std::ofstream(party / L"recording-2.mp4", std::ios::binary) << film.substr(0, 1'000'000);
+    Session now = s;
+    now.id = "2026-01-03_2000_lol";
+    now.started_utc = utc_iso(unix_ms() + 60'000);
+    now.files = {{"recording.mp4", 0, 3000, 640, 360}, {"recording-2.mp4", 3000, 1000, 640, 360}};
+    now.extra = {{"match_key", "test-match"}, {"multicam", {{"status", "skipped"}}}, {"stats", {{"kills", 7}, {"deaths", 2}, {"assists", 9}}}};
+    Marker m;
+    m.id = "t1";
+    m.time_ms = 1500;
+    m.label = "Double kill";
+    m.weight = "high";
+    now.add_marker(m);
+    save_session(party / L"session.json", now);
+
+    TransferBoard board;
+    SyncWorker worker;
+    worker.set_presence("in_game", "lol", "League of Legends", "test-match");
+    worker.start(nullptr, {root}, &board);
+    const bool sent = wait_for([&] { auto t = board.find("lan:" + now.id); return t && t->state >= Transfer::Done; }, 60);
+    auto t = board.find("lan:" + now.id);
+    rep.check(sent && t->state == Transfer::Done, "a recording made in LAN Mode is sent whole, during a game" + (t ? why(t->note) : ""));
+    crew = fetch_crew();
+    std::vector<const CrewVideo*> parts;
+    for (auto& v : crew.videos) if (v.kind == "game") parts.push_back(&v);
+    rep.check(parts.size() == 2 && parts[0]->lan && parts[0]->until_utc.empty() && parts[0]->session_id == now.id, std::format("both its files are there and stay, and nothing older ({})", parts.size()));
+    for (auto* v : parts) if (v->range_start_ms == 0 && download_crew_video(*v, nullptr, nullptr, &err)) {
+      const auto got = read_file(crew_cache_file(v->id));
+      rep.check(got && *got == film, "and it's the same to the last bit");
+      fs::remove(crew_cache_file(v->id), ec);
+    }
+    const auto told = wait_for([&] {
+      const auto after = load_session(party / L"session.json");
+      return after && jstr(after->extra, "played").size() > 0 && after->extra.contains("lan") && jstr(after->extra["lan"], "status") == "uploaded";
+    }, 15);
+    const auto pj = parse_object(owner.call("GET", std::format("/api/played?from={}&to={}", unix_ms() - 600'000, unix_ms() + 600'000)).body);
+    bool seen = false;
+    for (auto& p : jlist(pj, "played")) seen |= jstr(p, "session_id") == now.id && jlist(p, "moments").size() == 1 && jint(p["score"], "kills") == 7;
+    rep.check(told && seen, "the crew knows who played, with score and moments");
+    const auto lan = parse_object(owner.call("GET", "/admin/lan").body);
+    rep.check(jbool(lan, "on") && jint(lan, "games") == 2 && !jlist(lan, "people").empty(), "the Admin page counts them");
+    worker.stop();
+    owner.call("POST", "/admin/settings", R"({"lan_mode":false})");
+    set_lan_route({});
   }
 
   leave_server();

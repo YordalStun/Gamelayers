@@ -5,6 +5,7 @@
 #include <vector>
 #include "gl/invite.h"
 #include "gl/util.h"
+#include "lan.h"
 
 namespace gl {
 
@@ -36,7 +37,11 @@ struct DeviceCert;
 // and every ServerApi in the app shares one session.
 class ServerApi {
  public:
-  bool open(std::string* err);           // certificate, address, saved sign-in
+  bool open(std::string* err);           // certificate, address (this network's, if the server's been found on it), saved sign-in
+  void go_to(const LanRoute& r);         // this one address instead, from now on
+  std::string crew_tag() const;          // the crew's, from its certificate authority: see gl/lan.h
+  int port() const { return port_; }
+  bool nearby() const;                   // the server is on this network
   bool has_credentials() const { return !password_.empty(); }
   const std::string& username() const { return user_; }
   // Signs in; on success the password is saved. `must_change` is set when
@@ -89,6 +94,7 @@ class JoinDoor {
   bool knock(std::string* err);
   ServerApi::Reply send(const std::string& method, const std::string& path, const std::string& body);
   Invite inv_;
+  std::optional<LanRoute> near_;  // it was found on this network instead
   std::string ca_pem_;
 };
 

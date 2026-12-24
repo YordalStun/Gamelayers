@@ -7,6 +7,7 @@
 #include <format>
 #include <map>
 #include "gl/background.h"
+#include "gl/lan.h"
 #include "gl/match.h"
 #include "gl/packs.h"
 #include "gl/log.h"
@@ -878,6 +879,10 @@ std::wstring LibraryWindow::game_title(const std::string& id) const {
   return id.empty() ? L"A game" : w(id);
 }
 
+namespace {
+bool sent_in_lan(const Session& s) { return s.extra.contains("lan") && s.extra["lan"].is_object() && js(s.extra["lan"], "status") == "uploaded"; }
+}  // namespace
+
 std::vector<LibraryWindow::Angle> LibraryWindow::angles() const {
   std::vector<Angle> out;
   const Entry* e = match();
@@ -890,7 +895,7 @@ std::vector<LibraryWindow::Angle> LibraryWindow::angles() const {
     if (v.kind == "clip" || !same_match(key, v.match_key) || v.owner == crew().me) continue;
     Angle a;
     a.video = i;
-    a.name = w(v.owner_name) + (v.kind == "full" ? L" \u00b7 full" : L"");
+    a.name = w(v.owner_name) + (v.kind == "full" ? L" \u00b7 full" : v.kind == "game" ? L" \u00b7 full quality" : L"") + (v.lan ? L" \u00b7 LAN" : L"");
     // CS2: lined up on a moment you both saw in the game, whatever your PC clocks say.
     // League: by when each recording started.
     if (auto shared = shared_moment_offset(key, v.match_key)) {
@@ -1277,6 +1282,12 @@ void LibraryWindow::paint_game() {
     cv_.fill(lc, kNight, 0.8f, 6);
     cv_.text(len, lc, 12.5f, kText, 1, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_CENTER);
 
+    // Its original is on the crew's server, from LAN Mode.
+    if (sent_in_lan(e.s)) {
+      const float tw = cv_.text_width(L"LAN", 10.5f, DWRITE_FONT_WEIGHT_BOLD) + 12;
+      cv_.tag(x0 + cw - 10 - tw, y0 + 22, L"LAN", kCyan, true);
+    }
+
     const std::wstring champ = shows_kda(e.stats) ? headline(e.stats) : L"";
     cv_.text(champ.empty() ? w(e.s.game_name) : champ, {x0 + 14, y0 + pic_h + 10, x0 + cw - 120, y0 + pic_h + 36}, 16, kText,
              1, DWRITE_FONT_WEIGHT_SEMI_BOLD);
@@ -1398,6 +1409,14 @@ void LibraryWindow::paint_match() {
   if (e->s.extra.contains("archive") && e->s.extra["archive"].contains("codec"))
     sub += L" \u00b7 compressed to " + w(js(e->s.extra["archive"], "codec"));
   cv_.text(sub, {kPad, y + 40, W - 420, y + 62}, 14, kMuted);
+  if (e->s.extra.contains("lan")) {
+    const float tx = kPad + std::min(cv_.text_width(sub, 14), W - 420 - kPad) + 10;
+    const bool sent = sent_in_lan(e->s), waits = waits_for_lan(e->s, unix_ms());
+    if (sent || waits) {
+      const float tw = cv_.tag(tx, y + 51, L"LAN", sent ? kCyan : kGold);
+      cv_.text(sent ? L"Full quality is on the crew\u2019s server" : L"Waiting to go to the crew\u2019s server", {tx + tw + 8, y + 40, W - 200, y + 62}, 13, kMuted);
+    }
+  }
   y += 76;
 
   // Left column: video, controls + timeline, frames. Right column: stats, markers, actions.

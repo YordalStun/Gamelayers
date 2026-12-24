@@ -1,9 +1,12 @@
 #pragma once
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace gl {
+struct Session;
 
 // LAN Mode: how an app finds its crew's server on the network it's plugged into. The app asks
 // everyone nearby "is the server of crew TAG here?" and the server answers just that app with its
@@ -19,5 +22,16 @@ std::optional<int> read_lan_answer(std::string_view packet, const LanQuestion& q
 
 // "::ffff:192.168.1.5" -> "192.168.1.5": how a server that also speaks IPv6 sees an IPv4 neighbour.
 std::string plain_ip(std::string_view ip);
+
+// The IPv4 networks this PC is on right now, without the PC's own inner one (127.x).
+struct LocalNet {
+  std::string ip;         // this PC's address there
+  std::string broadcast;  // reaches everyone on it; "" when that network has no such thing
+};
+std::vector<LocalNet> local_networks();
+
+// Whether this match was recorded in LAN Mode and its original hasn't reached the server yet: then it
+// must not be deleted or shrunk. After two weeks it's no longer waited for.
+bool waits_for_lan(const Session& s, int64_t now_ms);
 
 }  // namespace gl

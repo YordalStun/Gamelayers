@@ -10,6 +10,7 @@
 #include <vector>
 #include "ffmpeg.h"
 #include "gl/benchmark.h"
+#include "gl/lan.h"
 #include "gl/log.h"
 #include "gl/schedule.h"
 #include "gl/session.h"
@@ -472,7 +473,7 @@ std::vector<StoredSession> stored(const fs::path& folder) {
     ss.age_days = age_days(*s);
     // Never remove a recording from the last day automatically.
     ss.kept = s->kept || ss.age_days < 1.0;
-    ss.recording = s->state == SessionState::Recording;
+    ss.recording = s->state == SessionState::Recording || waits_for_lan(*s, unix_ms());
     ss.archived = s->extra.contains("archive");
     list.push_back(ss);
   }
@@ -551,7 +552,7 @@ bool ArchiveWorker::move_one(const Config& c) {
   bool counted = false;
   for (auto it = dirs.rbegin(); it != dirs.rend(); ++it) {  // oldest first
     auto s = load_session(*it / L"session.json");
-    if (!s || s->kept || s->state == SessionState::Recording || s->files.empty() || age_days(*s) < c.retention_days) continue;
+    if (!s || s->kept || s->state == SessionState::Recording || s->files.empty() || age_days(*s) < c.retention_days || waits_for_lan(*s, unix_ms())) continue;
     if (c.archive_enabled && !s->extra.contains("archive")) continue;  // it's shrunk first
     if (!counted) for (auto& x : stored(arch)) held += x.bytes;
     counted = true;
@@ -585,7 +586,7 @@ bool ArchiveWorker::compress_one(const Config& c) {
   std::error_code ec;
   for (auto& dir : match_dirs(paths::matches(c))) {
     auto s = load_session(dir / L"session.json");
-    if (!s || s->kept || s->state == SessionState::Recording || s->files.empty()) continue;
+    if (!s || s->kept || s->state == SessionState::Recording || s->files.empty() || waits_for_lan(*s, unix_ms())) continue;
     if (s->extra.contains("archive")) {
       // Done or given up on, unless it was only this format that wouldn't play and there's a new choice now.
       const auto& a = s->extra["archive"];

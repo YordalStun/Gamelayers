@@ -94,7 +94,13 @@ void CrewView::paint_crew() {
   // What friends shared.
   section(L"Shared with the crew");
   std::vector<const CrewVideo*> vids;
-  for (auto& v : d.videos) if (v.owner != d.me) vids.push_back(&v);
+  for (auto& v : d.videos) {
+    if (v.owner == d.me) continue;
+    // From LAN Mode there's a small copy and the original of the same game: one row, see video_row.
+    if (v.kind == "multicam" && std::any_of(d.videos.begin(), d.videos.end(), [&](auto& o) { return o.kind == "game" && o.owner == v.owner && o.session_id == v.session_id && crew_cached(o); })) continue;
+    if (v.kind == "game" && !crew_cached(v) && std::any_of(d.videos.begin(), d.videos.end(), [&](auto& o) { return o.kind == "multicam" && o.owner == v.owner && o.session_id == v.session_id; })) continue;
+    vids.push_back(&v);
+  }
   if (vids.empty())
     empty_note(L"When a friend finishes a game, a 720p copy of their view lands here. If you played the same match, you can switch between your views while you watch. "
                L"Clips they share show up here too.");
@@ -129,14 +135,16 @@ void CrewView::video_row(const CrewVideo& v) {
   avatar(r.left + 38, r.top + 38, 20, widen(v.owner_name));
   const float tx = r.left + 72, tr = r.right - 210;
   const std::wstring game = game_of(v.game, v.game_id);
-  cv_.text(widen(v.owner_name) + L" \u00b7 " + (v.kind == "clip" && !v.title.empty() ? widen(v.title) : game), {tx, r.top + 9, tr, r.top + 31}, 15, kText, 1,
-           DWRITE_FONT_WEIGHT_SEMI_BOLD);
+  const std::wstring head = widen(v.owner_name) + L" \u00b7 " + (v.kind == "clip" && !v.title.empty() ? widen(v.title) : game);
+  cv_.text(head, {tx, r.top + 9, tr - 44, r.top + 31}, 15, kText, 1, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+  if (v.lan) cv_.tag(tx + std::min(cv_.text_width(head, 15, DWRITE_FONT_WEIGHT_SEMI_BOLD), tr - 44 - tx) + 9, r.top + 21, L"LAN", kCyan);
   std::wstring line = local_day(v.start_utc.empty() ? v.shared_utc : v.start_utc) + L" \u00b7 " + widen(format_duration(v.duration_ms)) + L" \u00b7 " + size_words(v.bytes);
-  line += v.kind == "clip" ? L" \u00b7 clip from " + game : v.kind == "full" ? L" \u00b7 full quality, " + span_text(v.range_start_ms, v.range_end_ms) : L" \u00b7 whole game";
+  line += v.kind == "clip" ? L" \u00b7 clip from " + game : v.kind == "full" ? L" \u00b7 full quality, " + span_text(v.range_start_ms, v.range_end_ms) : v.kind == "game" ? L" \u00b7 whole game, full quality" : L" \u00b7 whole game";
   cv_.text(line, {tx, r.top + 31, tr, r.top + 50}, 12.5f, kMuted);
   if (v.kind != "clip" && was_there && was_there(v)) cv_.text(L"You were in this match too", {tx, r.top + 49, tr, r.top + 67}, 12.5f, kCyan);
+  else if (v.lan) cv_.text(L"From LAN Mode, stays on the server", {tx, r.top + 49, tr, r.top + 67}, 12.5f, kMuted, 0.75f);
   else if (!v.until_utc.empty()) cv_.text(L"Here until " + local_day(v.until_utc, false), {tx, r.top + 49, tr, r.top + 67}, 12.5f, kMuted, 0.75f);
-  video_button(v, r.right - 18, r.top + 23);
+  video_button(v, r.right - 18, r.top + (v.kind == "multicam" && v.lan ? 14.f : 23.f));
   if (v.kind != "multicam" && crew_cached(v)) {
     // A clip is something you may want to keep.
     link(r.right - 210, r.top + 49, L"Save a copy\u2026", [this, v] {
@@ -161,6 +169,19 @@ void CrewView::video_row(const CrewVideo& v) {
       }, [this](const CrewHub::Answer& a) { toast(a.ok ? L"Saved" : L"Couldn\u2019t save it: " + widen(a.error)); });
     }, 12.5f);
   }
+  // LAN Mode: the same game in full quality is there too.
+  if (v.kind == "multicam" && v.lan)
+    for (auto& o : hub_->data().videos) {
+      if (o.kind != "game" || o.owner != v.owner || o.session_id != v.session_id) continue;
+      if (auto t = hub_->transfers().find(o.id); t && t->state < Transfer::Done)
+        cv_.text(std::format(L"Full quality: {}%", t->total > 0 ? t->done * 100 / t->total : 0), {r.right - 210, r.top + 52, r.right - 18, r.top + 70}, 12.5f, kMuted, 1, DWRITE_FONT_WEIGHT_NORMAL,
+                 DWRITE_TEXT_ALIGNMENT_TRAILING);
+      else {
+        const std::wstring t2 = L"Get it in full quality (" + size_words(o.bytes) + L")";
+        link(r.right - 18 - cv_.text_width(t2, 12.5f), r.top + 53, t2, [this, o] { hub_->download(o); }, 12.5f);
+      }
+      break;
+    }
   y_ += 86;
 }
 

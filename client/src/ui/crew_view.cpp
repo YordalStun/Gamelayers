@@ -22,6 +22,7 @@ const NavItem kNavItems[] = {
     {CrewView::Page::Crew, L"Crew", false},          {CrewView::Page::Clips, L"Clips", false},
     {CrewView::Page::Transfers, L"Transfers", false}, {CrewView::Page::You, L"You", false},
     {CrewView::Page::Overview, L"Overview", true},   {CrewView::Page::People, L"People", true},
+    {CrewView::Page::Lan, L"LAN Mode", true},
     {CrewView::Page::Storage, L"Storage", true},     {CrewView::Page::Encoding, L"Encoding", true},
     {CrewView::Page::Address, L"Speed & address", true}, {CrewView::Page::Log, L"Log", true}};
 bool admin_page(CrewView::Page p) { return p >= CrewView::Page::Overview; }
@@ -129,7 +130,7 @@ void CrewView::tick() {
     last_crew = now;
     hub_->refresh();
   }
-  const int64_t every = page_ == Page::Overview || page_ == Page::Encoding ? 3000 : 20'000;
+  const int64_t every = page_ == Page::Overview || page_ == Page::Encoding || page_ == Page::Lan ? 3000 : 20'000;
   if (admin_page(page_) && now - last_load_ > every && unsent_.empty()) load_page();
   if (const uint64_t v = hub_->transfers().version(); v != seen_transfers_) {
     seen_transfers_ = v;
@@ -276,6 +277,7 @@ void CrewView::paint() {
       case Page::You: paint_you(); break;
       case Page::Overview: paint_overview(); break;
       case Page::People: paint_people(); break;
+      case Page::Lan: paint_lan(); break;
       case Page::Storage: paint_storage(); break;
       case Page::Encoding: paint_encoding(); break;
       case Page::Address: paint_address(); break;

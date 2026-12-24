@@ -1,6 +1,8 @@
 #include "testing.h"
 #include "gl/invite.h"
 #include "gl/lan.h"
+#include "gl/session.h"
+#include "gl/util.h"
 
 using namespace gl;
 
@@ -81,4 +83,27 @@ TEST("LAN Mode: the question and the answer") {
   CHECK_EQ(plain_ip("::FFFF:10.0.0.7"), std::string("10.0.0.7"));
   CHECK_EQ(plain_ip("fd00::12"), std::string("fd00::12"));
   CHECK_EQ(plain_ip("8.8.8.8"), std::string("8.8.8.8"));
+}
+
+TEST("LAN Mode: this PC's networks, and matches that still have to be sent") {
+  for (auto& n : local_networks()) {
+    const auto a = parse_address(n.ip);
+    CHECK(a.has_value() && n.ip.rfind("127.", 0) != 0);
+    CHECK(n.broadcast != n.ip);
+  }
+  Session s;
+  s.started_utc = "2026-12-30T20:00:00Z";
+  const int64_t then = *parse_utc_iso(s.started_utc), day = 86'400'000;
+  CHECK(!waits_for_lan(s, then));
+  s.extra["lan"] = {{"status", "waiting"}};
+  CHECK(waits_for_lan(s, then + day));
+  CHECK(!waits_for_lan(s, then + 15 * day));
+  s.extra["lan"]["status"] = "uploading";
+  CHECK(waits_for_lan(s, then + day));
+  for (const char* done : {"uploaded", "cancelled", "?"}) {
+    s.extra["lan"]["status"] = done;
+    CHECK(!waits_for_lan(s, then));
+  }
+  s.extra["lan"] = "waiting";  // not what this app writes
+  CHECK(!waits_for_lan(s, then));
 }

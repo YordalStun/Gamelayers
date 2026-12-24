@@ -24,6 +24,7 @@ add_executable(LobbyTapes WIN32
   src/audio_encoder.cpp
   src/capture_wgc.cpp
   src/hdr.cpp
+  src/lan.cpp
   src/scaler.cpp
   src/d3d.cpp
   src/film.cpp
