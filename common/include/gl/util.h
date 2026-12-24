@@ -28,6 +28,7 @@ fs::path take_over_folder(const fs::path& old, const fs::path& now, const fs::pa
 
 std::string to_lower(std::string s);
 std::string trim(std::string s);
+std::string safe_utf8(std::string_view s);  // whatever a game wrote, as proper UTF-8: wrong bytes become ?
 std::string format_duration(int64_t ms);  // "1:02:03" or "42:10"
 std::string format_bytes(uint64_t bytes); // "3.1 GB"
 std::string random_hex(size_t bytes);     // from std::random_device

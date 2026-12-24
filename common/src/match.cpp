@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstdlib>
 #include "gl/cs2.h"
+#include "gl/pack_engine.h"
 #include "gl/session.h"
 
 namespace gl {
@@ -22,10 +23,12 @@ static std::optional<std::pair<cs2::Anchor, cs2::Anchor>> both(const std::string
 bool same_match(const std::string& mine, const std::string& theirs) {
   if (mine.empty() || theirs.empty()) return false;
   if (mine.rfind("cs2|", 0) == 0 || theirs.rfind("cs2|", 0) == 0) return both(mine, theirs).has_value();
+  if (const auto a = packs::parse_pack_key(mine), b = packs::parse_pack_key(theirs); a && b) return packs::same_pack_match(*a, *b);
   return mine == theirs;
 }
 
 std::optional<int64_t> shared_moment_offset(const std::string& mine, const std::string& theirs) {
+  if (const auto a = packs::parse_pack_key(mine), b = packs::parse_pack_key(theirs); a && b) return packs::pack_offset(*a, *b);
   auto p = both(mine, theirs);
   if (!p) return std::nullopt;
   return p->first.rec_ms - p->second.rec_ms;

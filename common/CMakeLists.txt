@@ -14,6 +14,8 @@ add_library(gl_common STATIC
   src/league.cpp
   src/cs2.cpp
   src/packs.cpp
+  src/pack_expr.cpp
+  src/pack_engine.cpp
   src/match.cpp
   src/util.cpp
   src/background.cpp
