@@ -64,7 +64,8 @@ struct Out {
 };
 
 AVCodecContext* open_encoder(int w, int h) {
-  for (const char* name : {"h264_nvenc", "h264_mf"}) {
+  // The graphics card's encoder, or else Windows' own.
+  for (const auto& [name, card] : {std::pair{"h264_nvenc", true}, {"h264_mf", true}, {"h264_mf", false}}) {
     const AVCodec* c = avcodec_find_encoder_by_name(name);
     if (!c) continue;
     AVCodecContext* e = avcodec_alloc_context3(c);
@@ -85,9 +86,9 @@ AVCodecContext* open_encoder(int w, int h) {
       av_opt_set(e->priv_data, "rc", "vbr", 0);
     } else {
       av_opt_set(e->priv_data, "rate_control", "cbr", 0);
-      av_opt_set_int(e->priv_data, "hw_encoding", 1, 0);
+      av_opt_set_int(e->priv_data, "hw_encoding", card ? 1 : 0, 0);
     }
-    if (avcodec_open2(e, c, nullptr) == 0) { log_info("multicam: encoding with {}", name); return e; }
+    if (avcodec_open2(e, c, nullptr) == 0) { log_info("multicam: encoding with {}{}", name, card ? "" : " (without the graphics card)"); return e; }
     avcodec_free_context(&e);
   }
   return nullptr;

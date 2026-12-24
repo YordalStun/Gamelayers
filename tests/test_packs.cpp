@@ -2,9 +2,12 @@
 #include <cstring>
 #include <filesystem>
 #include <format>
+#include <fstream>
 #include <map>
 #include "gl/match.h"
 #include "gl/pack_engine.h"
+#include "gl/pack_index.h"
+#include "gl/pack_io.h"
 #include "gl/util.h"
 #include "testing.h"
 
@@ -87,7 +90,7 @@ TEST("packs: a wrong rule says what's wrong, and never crashes") {
 
 static json small() {
   return json::parse(R"j({"schema": 2, "id": "test-game", "name": "Test", "version": 1, "runs": ["test.exe"],
-    "from": {"api": {"kind": "http", "url": "http://127.0.0.1:1/x"}, "log": {"kind": "log", "file": "x.log", "time": "^\\[(\\d\\d):(\\d\\d):(\\d\\d)\\]"}, "net": {"kind": "udp", "port": 1000}},
+    "from": {"api": {"kind": "http", "url": "http://127.0.0.1:1/x"}, "log": {"kind": "log", "files": ["{local}/x.log"], "time": "^\\[(\\d\\d):(\\d\\d):(\\d\\d)\\]"}, "net": {"kind": "udp", "port": 5000}},
     "vars": {"me": "", "kills": 0, "round": 0}, "ask": [{"name": "nick", "text": "Your name"}], "fresh": ["kills"],
     "reads": [
       {"as": "s", "of": "api", "take": {"on": "/match/on", "id": "/match/id", "clock": "/match/time", "hp": "/me/hp"}},
@@ -203,7 +206,7 @@ TEST("packs: numbers out of a packet, and a jolt is a crash") {
 TEST("packs: me in a list of players, JSON in a text, and JSON in a log") {
   std::string why;
   const auto p = read_pack(std::string_view(R"j({"schema": 2, "id": "x", "name": "X", "version": 1, "runs": ["x.exe"],
-    "from": {"api": {"kind": "tcp", "port": 5, "inner": "Data"}, "log": {"kind": "log", "file": "x", "json": true}},
+    "from": {"api": {"kind": "tcp", "port": 5000, "inner": "Data"}, "log": {"kind": "log", "files": ["{local}/x"], "json": true}},
     "vars": {"me": "Bob", "seen": ""},
     "reads": [{"as": "s", "of": "api", "take": {"goals": "/Data/Players/[Name=%me%]/Goals", "third": "/Data/Players/2/Name", "count": "/Data/Players"}},
               {"as": "l", "of": "log", "take": {"id": "/match/id", "msg": "/match/msg"}}],
@@ -326,4 +329,154 @@ TEST("packs: every pack in the store finds the moments in its sample") {
     if (s.contains("match") && e.match_id() != s["match"].get<std::string>()) gltest::fail(__FILE__, __LINE__, id + ": the match is " + e.match_id());
     if (!e.heard()) gltest::fail(__FILE__, __LINE__, id + " heard nothing");
   }
+}
+
+// ---------------------------------------------------------------- files, streams, switches
+
+TEST("packs: places, and no way out of them") {
+  const Places p = places_for_game("/games/rocketleague/Binaries/Win64/RocketLeague.exe", {{"local", "/home/l"}});
+  CHECK_EQ(place_file("{game2}/TAGame/Config/A.ini", p)->generic_string(), "/games/rocketleague/TAGame/Config/A.ini");
+  CHECK_EQ(place_file("{local}/x/y.ini", p)->generic_string(), "/home/l/x/y.ini");
+  CHECK(!place_file("{documents}/x.ini", p));  // not on this PC
+  for (const char* bad : {"", "x.ini", "/etc/x.ini", "{home}/x.ini", "{local}", "{local}/", "{local}x.ini", "{local}/../x.ini", "{local}/a/..", "{local}/C:/x.ini", "{local}/a\\b.ini", "{local}/*.ini", "{local}//x"})
+    if (wrong_path(bad, false).empty()) gltest::fail(__FILE__, __LINE__, std::string("allowed: ") + bad);
+  CHECK_EQ(wrong_path("{local}/*/x?.log", true), "");
+  CHECK(!places_for_game("/x.exe", {}).contains("game"));  // not a whole drive
+}
+
+TEST("packs: a log is followed while the game writes it, from one file to the next") {
+  const auto d = std::filesystem::temp_directory_path() / ("gl-tail-" + gl::random_hex(6));
+  std::filesystem::create_directories(d / "Logs" / "log_1");
+  auto write = [&](const std::string& f, const std::string& t, bool more = true) { std::ofstream(d / "Logs" / f, more ? std::ios::app | std::ios::binary : std::ios::trunc | std::ios::binary) << t; };
+  write("log_1/a application.log", "one\r\ntwo\nthr");
+  write("log_1/a other.log", "no\n");
+  LogTail t({"{game}/Logs/log_*/*application*.log"}, {{"game", d}});
+  std::string got;
+  auto poll = [&] { got.clear(); t.poll([&](std::string_view l, bool old) { got += (old ? "-" : "+") + std::string(l) + " "; }); return got; };
+  CHECK_EQ(poll(), "-one -two ");
+  write("log_1/a application.log", "ee\nfour\n");
+  CHECK_EQ(poll(), "+three +four ");
+  CHECK_EQ(poll(), "");
+  write("log_1/a application.log", "new\n", false);  // the game started its log again
+  CHECK_EQ(poll(), "+new ");
+  // UTF-16, and nothing there at first.
+  LogTail w({"{game}/Logs/wide.txt"}, {{"game", d}});
+  w.poll([&](std::string_view, bool) { gltest::fail(__FILE__, __LINE__, "nothing yet"); });
+  std::string b = "\xFF\xFE";
+  for (char c : std::string("caf\xE9\r\nx\n")) { b += c; b += '\0'; }
+  std::ofstream(d / "Logs" / "wide.txt", std::ios::binary) << b;
+  LogTail w2({"{game}/Logs/wide.txt"}, {{"game", d}});
+  got.clear();
+  w2.poll([&](std::string_view l, bool old) { got += (old ? "-" : "+") + std::string(l) + " "; });
+  CHECK_EQ(got, "-caf\xC3\xA9 -x ");
+  std::filesystem::remove_all(d);
+}
+
+TEST("packs: a stream of JSON is cut into whole ones") {
+  JsonStream s;
+  std::string got;
+  auto feed = [&](std::string_view b) { s.feed(b, [&](std::string_view j) { got += "[" + std::string(j) + "]"; }); };
+  const std::string all = R"({"a":"}{\"","b":{"c":1}}{"d":2}  xx {"e":[{"f":"\\"}]})";
+  feed(all);
+  const std::string want = got;
+  CHECK_EQ(got, R"([{"a":"}{\"","b":{"c":1}}][{"d":2}][{"e":[{"f":"\\"}]}])");
+  for (size_t step : {1u, 2u, 7u}) {
+    got.clear();
+    for (size_t i = 0; i < all.size(); i += step) feed(std::string_view(all).substr(i, step));
+    CHECK_EQ(got, want);
+  }
+}
+
+TEST("packs: iRacing's own description of its memory") {
+  std::vector<uint8_t> m(112 + 3 * 144 + 2 * 64);
+  auto put = [&](size_t at, auto v) { std::memcpy(m.data() + at, &v, sizeof v); };
+  const int at = 112 + 3 * 144;
+  put(0, 2); put(4, 1); put(24, 3); put(28, 112); put(32, 2); put(36, 64);
+  put(48, 10); put(52, at); put(64, 11); put(68, at + 64);  // the second one is newer
+  auto var = [&](int i, int type, int off, const char* n) { put(112 + i * 144, type); put(116 + i * 144, off); std::strcpy((char*)m.data() + 128 + i * 144, n); };
+  var(0, 5, 0, "SessionTime"); var(1, 1, 8, "IsOnTrack"); var(2, 4, 12, "Speed");
+  put(at + 64, 12.5); m[at + 64 + 8] = 1; put(at + 64 + 12, 40.0f);
+  const auto j = irsdk_json(m);
+  CHECK(j.has_value());
+  if (j) CHECK_EQ(j->dump(), R"({"IsOnTrack":true,"SessionTime":12.5,"Speed":40.0})");
+  put(4, 0);
+  CHECK(!irsdk_json(m));
+  put(4, 1); put(28, 2'000'000'000);  // rubbish never reads outside
+  CHECK(!irsdk_json(m));
+  CHECK(!irsdk_json({}));
+}
+
+TEST("packs: switching things on in a game's own files, and back") {
+  CHECK_EQ(ini_set("[A]\r\nx=1\r\n\r\n[Power]\r\nLogLevel = 0\r\n\r\n[B]\r\ny=2\r\n", "power", {{"LogLevel", "1"}, {"FilePrinting", "true"}}),
+           "[A]\r\nx=1\r\n\r\n[Power]\r\nLogLevel=1\r\nFilePrinting=true\r\n\r\n[B]\r\ny=2\r\n");
+  CHECK_EQ(ini_set("", "S", {{"a", "1"}}), "[S]\na=1\n");
+  CHECK_EQ(ini_set("[T]\nb=1", "S", {{"a", "1"}}), "[T]\nb=1\n\n[S]\na=1\n");
+  CHECK_EQ(ini_set("[S]\nb=1", "S", {{"a", "1"}}), "[S]\nb=1\na=1\n");
+  CHECK_EQ(xml_set(R"(<x><!-- <udp enabled="no" /> --><custom_udp enabled="false"/><udp enabled="false" extradata="0" ip='1.2.3.4' /></x>)", {"udp", "motion"}, {{"enabled", "true"}, {"extradata", "3"}, {"ip", "127.0.0.1"}, {"port", "20777"}}).value_or("nothing"),
+           R"(<x><!-- <udp enabled="no" /> --><custom_udp enabled="false"/><udp enabled="true" extradata="3" ip='127.0.0.1' port="20777" /></x>)");
+  CHECK_EQ(xml_set("<motion ip=\"dbox\"/>", {"udp", "motion"}, {{"ip", "127.0.0.1"}}).value_or("nothing"), "<motion ip=\"127.0.0.1\"/>");
+  CHECK(!xml_set("<motion_platform/>", {"udp", "motion"}, {{"ip", "1"}}));
+
+  const auto d = std::filesystem::temp_directory_path() / ("gl-setup-" + gl::random_hex(6));
+  std::filesystem::create_directories(d / "cfg");
+  const Places places = {{"game", d}};
+  std::ofstream(d / "a.ini", std::ios::binary) << "[S]\nx=0\n";
+  const json ini = {{"kind", "ini"}, {"file", "{game}/a.ini"}, {"section", "S"}, {"set", {{"x", "1"}}}};
+  const json own = {{"kind", "file"}, {"file", "{game}/cfg/gsi/b.cfg"}, {"text", "\"Lobby Tapes\" {token} {token}"}};
+  CHECK(apply_setup(ini, places, "T").what == SetupResult::Done);
+  CHECK(apply_setup(ini, places, "T").what == SetupResult::Already);
+  CHECK(apply_setup(own, places, "T").what == SetupResult::Done);
+  CHECK_EQ(read_file(d / "a.ini").value_or(""), "[S]\nx=1\n");
+  CHECK_EQ(read_file(d / "cfg" / "gsi" / "b.cfg").value_or(""), "\"Lobby Tapes\" T T");
+  undo_setup(ini, places, "T");
+  undo_setup(own, places, "T");
+  CHECK_EQ(read_file(d / "a.ini").value_or(""), "[S]\nx=0\n");
+  CHECK(!std::filesystem::exists(d / "cfg" / "gsi" / "b.cfg") && !std::filesystem::exists(d / "a.ini.before-lobby-tapes"));
+  // Not there, not ours to make, or not allowed at all.
+  CHECK(apply_setup({{"kind", "file"}, {"file", "{game}/no/no/b.cfg"}, {"text", "x"}}, places, "T").what == SetupResult::NotThere);
+  CHECK(apply_setup({{"kind", "xml"}, {"file", "{game}/no.xml"}, {"tag", {"udp"}}, {"set", {{"a", "1"}}}}, places, "T").what == SetupResult::NotThere);
+  for (const char* f : {"{game}/x.exe", "{game}/x.dll", "{game}/x.bat", "{game}/x", "{game}/../x.ini", "C:/x.ini"})
+    CHECK(apply_setup({{"kind", "file"}, {"file", f}, {"text", "x"}}, places, "T").what == SetupResult::Failed);
+  std::filesystem::remove_all(d);
+}
+
+// ---------------------------------------------------------------- the store's list
+
+TEST("packs: the store's list has every pack, and finds them") {
+  const auto text = read_file(std::filesystem::path(GL_PACKS_DIR) / "index.json");
+  const auto x = read_index(text.value_or(""));
+  CHECK(x.has_value());
+  if (!x) return;
+  CHECK_EQ(x->packs.size(), pack_dirs().size());  // else: tools/make-pack-index.py
+  for (auto& p : x->packs) {
+    const auto f = read_file(std::filesystem::path(GL_PACKS_DIR) / p.id / "pack.json").value_or("");
+    const auto full = read_pack(std::string_view(f), nullptr);
+    if ((int64_t)f.size() != p.size || !full || full->version != p.version || full->name != p.name) gltest::fail(__FILE__, __LINE__, p.id + ": run tools/make-pack-index.py");
+    if (full && (p.needs == StorePack::Steps) != !full->guide.empty()) gltest::fail(__FILE__, __LINE__, p.id + ": the guide");
+  }
+  auto first = [&](const char* typed) { const auto v = search(x->packs, typed); return v.empty() ? std::string("nothing") : v[0]->id; };
+  CHECK_EQ(search(x->packs, "").size(), x->packs.size());
+  CHECK_EQ(first("minec"), "minecraft");
+  CHECK_EQ(first("MINECRAFT "), "minecraft");
+  CHECK_EQ(first("csgo"), "counter-strike-global-offensive");
+  CHECK_EQ(first("counterstrike"), "counter-strike-global-offensive");
+  CHECK_EQ(first("rally"), "dirt-rally");
+  CHECK_EQ(first("poe2"), "path-of-exile-2");
+  CHECK_EQ(first("exile 2"), "path-of-exile-2");
+  CHECK_EQ(first("wow"), "world-of-warcraft");
+  CHECK_EQ(first("neotokyo"), "neotokyo");
+  CHECK_EQ(first("war thunder"), "war-thunder");
+  CHECK_EQ(first("solitaire"), "nothing");
+
+  auto game = [&](const char* exe, const char* title, const char* name) { const auto* p = for_game(x->packs, exe, title, name); return p ? p->id : std::string("nothing"); };
+  CHECK_EQ(game("javaw.exe", "Minecraft 1.21.4 - Singleplayer", ""), "minecraft");
+  CHECK_EQ(game("javaw.exe", "Some other program", "OpenJDK"), "nothing");
+  CHECK_EQ(game("HL2.exe", "Team Fortress 2 - Direct3D 9", ""), "team-fortress-2");
+  CHECK_EQ(game("hl2.exe", "HALF-LIFE 2", "Half-Life 2"), "nothing");
+  CHECK_EQ(game("hl2.exe", "", "Half-Life 2: Deathmatch"), "half-life-2-deathmatch");
+  CHECK_EQ(game("rocketleague.exe", "", ""), "rocket-league");
+
+  CHECK(!read_index("[]"));
+  CHECK(!read_index(R"({"schema": 2, "packs": []})"));
+  CHECK_EQ(read_index(R"({"schema": 1, "serial": 3, "packs": [{"id": "../x", "name": "x"}, 5]})")->packs.size(), 0u);
 }

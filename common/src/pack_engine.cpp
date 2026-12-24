@@ -1,4 +1,5 @@
 #include "gl/pack_engine.h"
+#include "gl/pack_io.h"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -222,6 +223,17 @@ static bool read_all(const json& j, Pack2& p, Reader& r) {
     if (const auto re = r.text(s, "time"); !re.empty()) p.log_time[name] = {re, r.flag(s, "utc"), r.flag(s, "running")};
     r.text(s, "inner", 40);
     r.flag(s, "json");
+    r.flag(s, "make");
+    const int64_t port = r.whole(s, "port", 0, 65'535), every = r.whole(s, "every_ms", 0, 60'000);
+    if (every && every < 10) return r.bad(name + ": \"every_ms\" is too often");
+    if ((kind == "tcp" || kind == "udp" || kind == "http_in") && port < 1024) return r.bad(name + " needs a \"port\"");
+    // Only this PC is ever asked.
+    if (kind == "http" && r.text(s, "url").rfind("http://127.0.0.1:", 0) != 0) return r.bad(name + " needs a \"url\" that starts with http://127.0.0.1:");
+    if (kind == "memory" && (r.text(s, "name", 80).empty() || r.whole(s, "size", 0, 4'000'000) < 1)) return r.bad(name + " needs a \"name\" and a \"size\"");
+    if (kind == "log" || kind == "replay") {
+      if (!s.contains("files") || !s["files"].is_array() || s["files"].empty()) return r.bad(name + " needs \"files\"");
+      for (auto& f : s["files"]) if (const auto w = f.is_string() ? wrong_path(f.get<std::string>(), true) : "a file is a text"; !w.empty()) return r.bad(name + ": " + w);
+    }
   }
 
   const json names = j.value("names", json::object());
@@ -364,7 +376,10 @@ static bool read_all(const json& j, Pack2& p, Reader& r) {
   const json stats = j.value("stats", json::object());
   if (!stats.is_object()) return r.bad("\"stats\" is wrong");
   for (auto& [name, e] : stats.items()) p.stats.push_back({name, r.expr(e)});
-  for (auto& s : j.value("setup", json::array())) p.setup.push_back(s);
+  for (auto& s : j.value("setup", json::array())) {
+    if (const auto w = wrong_setup(s); !w.empty()) return r.bad("\"setup\": " + w);
+    p.setup.push_back(s);
+  }
   if (const auto g = j.find("guide"); g != j.end()) {
     p.guide_link = r.text(*g, "link");
     if (!p.guide_link.empty() && p.guide_link.rfind("https://", 0) != 0) return r.bad("the guide's link has to start with https://");

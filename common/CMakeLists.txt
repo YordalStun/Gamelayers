@@ -16,6 +16,8 @@ add_library(gl_common STATIC
   src/packs.cpp
   src/pack_expr.cpp
   src/pack_engine.cpp
+  src/pack_io.cpp
+  src/pack_index.cpp
   src/match.cpp
   src/util.cpp
   src/background.cpp
