@@ -81,6 +81,9 @@ If the video is black, set League's window mode to **Borderless**. Some PCs can'
 - [ ] Start `gl_server.exe`. It shows one line. In the app: **Crew**, paste it under **Self-hosted**, press **Continue**
 - [ ] Pick a name, user name, password and crew name. The Crew page opens, and **Admin** is there
 - [ ] The Library header says `Crew Clips: in sync (both build N)`
+- [ ] Open a match a friend was in too: they're next to the video with their score, and their kills are under the timeline
+- [ ] **Start multicam**: the friend's view joins in when it's here, both show the same moment, clicking the small one makes it the big one
+- [ ] **Full quality**, "Ask for this minute": the friend gets the question on their Crew page
 
 **With a friend (or a second PC)**
 - [ ] Admin › Speed & address: set the address friends use. On the Crew page, **Copy invite** and send it

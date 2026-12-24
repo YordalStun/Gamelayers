@@ -131,6 +131,22 @@ std::string send(Client& c, const json& meta, const std::string& data) {
   return id;
 }
 
+// The server under test takes any free TCP port. That number may be in use for UDP, which LAN Mode needs.
+bool udp_free(int port) {
+  const auto s = ::socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+  sockaddr_in at{};
+  at.sin_family = AF_INET;
+  at.sin_port = htons(static_cast<unsigned short>(port));
+  at.sin_addr.s_addr = htonl(INADDR_ANY);
+  const bool ok = ::bind(s, reinterpret_cast<sockaddr*>(&at), sizeof at) == 0;
+#ifdef _WIN32
+  closesocket(s);
+#else
+  ::close(s);
+#endif
+  return ok;
+}
+
 // Asks this PC whether the server is here, the way the app asks a network. 0 = nobody answered.
 int ask_lan(int port, const std::string& tag, int wait_ms) {
   const LanQuestion q{tag, random_hex(4)};
@@ -758,7 +774,9 @@ TEST("server: shared games get smaller, the sound stays exactly the same") {
 }
 
 TEST("server: LAN Mode is found on the network, and only while it's on") {
-  Crew c;
+  auto one = std::make_unique<Crew>();
+  for (int i = 0; i < 20 && !udp_free(one->e.srv->port()); ++i) one = std::make_unique<Crew>();
+  Crew& c = *one;
   const std::string tag = parse_invite(c.invite)->tag;
   const int port = c.e.srv->port();
   auto beat = [&] { return body(c.alex->post("/api/presence", {{"state", "idle"}, {"client_build", this_build().build}, {"lan", true}, {"lan_waiting", 3}, {"lan_waiting_bytes", 5000}})); };
