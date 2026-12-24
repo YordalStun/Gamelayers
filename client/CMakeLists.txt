@@ -47,6 +47,7 @@ add_executable(LobbyTapes WIN32
   src/ui/canvas.cpp
   src/ui/gfx.cpp
   src/ui/library.cpp
+  src/ui/match_crew.cpp
   src/ui/overlay.cpp
   src/ui/player.cpp
   src/ui/crew_view.cpp

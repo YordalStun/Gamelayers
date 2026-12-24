@@ -58,6 +58,8 @@ class LibraryWindow {
 
   // Stops playback, e.g. when a game starts.
   void stop_playback();
+  void show_multicam(bool grid);  // for test pictures: as if every view was here
+  void hide_multicam() { stop_multicam(); demo_here_ = false; }
 
  private:
   enum class Page { Home, Game, Match, Crew, Settings };
@@ -67,6 +69,27 @@ class LibraryWindow {
     int64_t offset_ms = 0; // their video time + offset = this match's time
     bool cached = false;
   };
+  struct Mate {            // someone else of your crew who was in the open match
+    std::string owner;
+    std::wstring name;
+    UINT32 color = 0;
+    int copy = -1, full = -1;  // into the crew's videos: the small copy, the original (LAN Mode)
+    int64_t offset_ms = 0; // their recording's time + offset = this match's time
+    int played = -1;       // into played_: score and moments
+    bool lan = false;
+  };
+  struct Cam {             // multicam: one of the small views
+    std::string id;        // upload id, "" = yours
+    std::unique_ptr<VideoPlayer> p;
+    D2D1_RECT_F at{};      // where it's drawn
+    bool jump = true;      // the big one jumped: follow at once
+    ULONGLONG jumped = 0;
+  };
+  struct Source {          // the file someone's view is in at a moment of this match
+    std::filesystem::path file;
+    int64_t start_ms = 0, length_ms = 0;
+  };
+  struct MateKill { int mate = 0; int64_t t = 0; std::wstring label; };
   struct Entry {
     std::wstring folder;
     Session s;
@@ -92,9 +115,34 @@ class LibraryWindow {
   void paint_game();
   void paint_match();
   void paint_timeline(D2D1_RECT_F r, const Entry& e);
-  void paint_moments(D2D1_RECT_F r, const Entry& e);
-  void download_video(int video, bool then_play);
+  // ---- the crew next to the video, and everyone's view at once (match_crew.cpp)
+  void paint_crew(D2D1_RECT_F r, const Entry& e);
+  void paint_multicam(D2D1_RECT_F r, bool grid);
+  void paint_tile(D2D1_RECT_F pic, const std::string& id);
+  void pill(D2D1_RECT_F r, const std::wstring& t, int id, int arg = 0, bool accent = false);
+  std::vector<Mate> mates() const;
+  std::vector<MateKill> mate_kills(const std::vector<Mate>& ms) const;  // in this match's time, in order
+  int64_t offset_of(const std::string& owner, const std::string& session_id, const std::string& match_key, const std::string& start_utc) const;
+  bool here(int video) const;                              // downloaded, every part of it
+  std::vector<int> parts_of(int video) const;              // an original comes in more parts if the game changed resolution
+  int64_t bytes_of(int video) const;
+  double progress_of(int video) const;                     // 0..1 on its way, -1 not, -2 it failed
+  std::string view_of(const Mate& m) const;                // the best view of theirs that's here, "" = none
+  std::vector<std::string> all_views() const;              // you ("") and every friend whose view is here
+  std::wstring name_of(const std::string& id) const;
+  UINT32 color_of(const std::string& id) const;
+  Source source_of(const std::string& id, int64_t t) const;
+  void ask_who_played(bool now);
+  void watch_mate(int mate, int64_t at);
+  void full_quality_menu(int mate);
+  void start_multicam();
+  void stop_multicam();
+  void show_big(const std::string& id);                    // swap it with the one that's big now
+  void follow();                                           // every small view keeps up with the big one
+  void place_cams();
+  void download_video(int video, bool then_play, int64_t at = -1);
   void ask_full_quality();
+  void ask_for(const CrewVideo& v, int64_t from, int64_t to);
   std::vector<Angle> angles() const;
   int64_t pos_ms() const;  // the playhead in this match's time, whichever view is playing
   std::wstring game_title(const std::string& game_id) const;
@@ -134,9 +182,8 @@ class LibraryWindow {
   std::string match_id_;
   float scroll_ = 0, content_h_ = 0, view_h_ = 0;
   float marker_scroll_ = 0, marker_content_h_ = 0;
-  float moments_scroll_ = 0, moments_content_h_ = 0;
-  bool moments_user_scrolled_ = false;
-  D2D1_RECT_F moments_box_{};
+  float crew_scroll_ = 0, crew_content_h_ = 0;
+  D2D1_RECT_F crew_box_{};
   D2D1_RECT_F markers_box_{}, timeline_{}, video_{};
   int64_t timeline_ms_ = 0;
   float mouse_x_ = -1, mouse_y_ = -1;
@@ -160,6 +207,14 @@ class LibraryWindow {
   CrewView* crew_view_ = nullptr;
   const CrewData& crew() const;
   std::string angle_id_;   // upload id of the friend's view playing, empty = yours
+  std::vector<CrewPlayed> played_;  // the crew's matches around the open one
+  std::string played_for_;          // which match that was asked for
+  ULONGLONG played_at_ = 0;
+  bool multicam_ = false, grid_ = false, demo_here_ = false;
+  std::vector<Cam> cams_;
+  std::vector<MateKill> kills_;     // what's drawn now, for the clicks
+  int hover_kill_ = -1;             // the friend's kill on the timeline under the mouse
+  std::vector<std::string> shown_;  // multicam: whose tile is where, for the clicks
   std::wstring toast_;
   DWORD toast_until_ = 0;
 };

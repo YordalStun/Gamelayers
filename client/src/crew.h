@@ -44,6 +44,16 @@ struct CrewRequest {
   bool open() const { return status == "pending" || status == "uploading" || status == "awaiting_owner"; }
   bool needs_me() const { return for_me && open() && !owner_ok; }
 };
+// Someone's match as they played it: for the crew panel next to a video.
+struct CrewPlayed {
+  std::string owner, owner_name, session_id, game_id, game, match_key;
+  int64_t start_ms = 0, duration_ms = 0;
+  std::optional<int64_t> zero_ms;  // where the game's clock is at zero on their recording
+  nlohmann::json score;            // like Session.extra.stats
+  struct Moment { int64_t t = 0; std::string label, weight, source; };
+  std::vector<Moment> moments;
+};
+std::vector<CrewPlayed> read_played(const nlohmann::json& body);
 struct CrewPc { bool this_pc = false; std::string added_utc, expires_utc; };
 struct CrewData {
   bool ok = false;

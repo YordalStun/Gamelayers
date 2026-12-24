@@ -1,6 +1,9 @@
 #include "gl/match.h"
+#include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include "gl/cs2.h"
+#include "gl/session.h"
 
 namespace gl {
 
@@ -26,6 +29,24 @@ std::optional<int64_t> shared_moment_offset(const std::string& mine, const std::
   auto p = both(mine, theirs);
   if (!p) return std::nullopt;
   return p->first.rec_ms - p->second.rec_ms;
+}
+
+std::optional<int64_t> game_clock_zero(const std::vector<Marker>& markers) {
+  std::vector<int64_t> zeros;
+  for (auto& m : markers) {
+    if (!m.detail.is_object()) continue;
+    auto t = m.detail.find("game_time_s");
+    if (t != m.detail.end() && t->is_number() && m.time_ms > 0) zeros.push_back(m.time_ms - std::llround(t->get<double>() * 1000));
+  }
+  if (zeros.empty()) return std::nullopt;
+  std::nth_element(zeros.begin(), zeros.begin() + (ptrdiff_t)(zeros.size() / 2), zeros.end());
+  return zeros[zeros.size() / 2];
+}
+
+float catch_up_rate(int64_t ahead_ms, float rate) {
+  const int64_t d = std::llabs(ahead_ms);
+  if (d < 25 || (rate == 1.f && d < 60)) return 1.f;
+  return (float)std::clamp(1.0 - (double)ahead_ms / 1000.0, 0.8, 1.25);
 }
 
 }  // namespace gl

@@ -1,6 +1,7 @@
 #include "testing.h"
 #include "gl/invite.h"
 #include "gl/lan.h"
+#include "gl/match.h"
 #include "gl/session.h"
 #include "gl/util.h"
 
@@ -106,4 +107,35 @@ TEST("LAN Mode: this PC's networks, and matches that still have to be sent") {
   }
   s.extra["lan"] = "waiting";  // not what this app writes
   CHECK(!waits_for_lan(s, then));
+}
+
+TEST("multicam: recordings line up on the game's clock, and videos get back in step") {
+  std::vector<Marker> ms;
+  CHECK(!game_clock_zero(ms));
+  auto add = [&](int64_t rec, double game) {
+    Marker m;
+    m.time_ms = rec;
+    if (game >= 0) m.detail = {{"game_time_s", game}};
+    ms.push_back(m);
+  };
+  add(5'000, -1);  // a mark of your own has no game time
+  CHECK(!game_clock_zero(ms));
+  add(312'400, 300.0);
+  add(612'390, 600.0);
+  add(700'000, 640.0);  // one that came in late
+  CHECK(game_clock_zero(ms) == 12'400);
+  ms.clear();
+  add(100'000, 160.0);  // the recording began a minute into the game
+  CHECK(game_clock_zero(ms) == -60'000);
+
+  CHECK(catch_up_rate(0, 1) == 1 && catch_up_rate(50, 1) == 1 && catch_up_rate(-50, 1) == 1);
+  CHECK(catch_up_rate(50, 0.9f) < 1 && catch_up_rate(20, 0.9f) == 1);  // once it's at it, it finishes the job
+  CHECK(catch_up_rate(300, 1) < 1 && catch_up_rate(-300, 1) > 1);
+  CHECK(catch_up_rate(5000, 1) == 0.8f && catch_up_rate(-5000, 1) == 1.25f);
+  // From 700 ms behind to in step, looking ten times a second.
+  double off = -700;
+  float r = 1;
+  int looks = 0;
+  for (; looks < 200 && std::abs(off) >= 25; ++looks) { r = catch_up_rate((int64_t)off, r); off += 100 * (r - 1); }
+  CHECK(looks < 60);
 }

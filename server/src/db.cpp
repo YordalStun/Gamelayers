@@ -154,7 +154,7 @@ CREATE TABLE played (
   id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, group_id INTEGER,
   session_id TEXT NOT NULL, game_id TEXT NOT NULL DEFAULT '', game_name TEXT NOT NULL DEFAULT '', match_key TEXT NOT NULL DEFAULT '',
   start_ms INTEGER NOT NULL DEFAULT 0, duration_ms INTEGER NOT NULL DEFAULT 0, score TEXT NOT NULL DEFAULT '{}',
-  moments TEXT NOT NULL DEFAULT '[]', created_ms INTEGER NOT NULL, UNIQUE(user_id, session_id));
+  moments TEXT NOT NULL DEFAULT '[]', zero_ms TEXT NOT NULL DEFAULT '', created_ms INTEGER NOT NULL, UNIQUE(user_id, session_id));
 CREATE INDEX played_group ON played(group_id, start_ms);
 UPDATE settings SET value='3' WHERE key='schema';
 COMMIT;

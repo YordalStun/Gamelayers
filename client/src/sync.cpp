@@ -10,6 +10,7 @@
 #include "crew_hub.h"
 #include "gl/json_safe.h"
 #include "gl/lan.h"
+#include "gl/match.h"
 #include "gl/log.h"
 #include "gl/session.h"
 #include "gl/version.h"
@@ -569,8 +570,9 @@ void SyncWorker::tell_played(ServerApi& api, const MatchFolders& folders) {
     json moments = json::array();
     for (auto& m : s->markers)
       if (moments.size() < 600) moments.push_back({{"t", m.time_ms}, {"label", m.label.substr(0, 60)}, {"weight", m.weight}, {"source", to_string(m.source)}});
-    const json b = {{"session_id", s->id}, {"game_id", s->game_id}, {"game_name", s->game_name}, {"match_key", jstr(s->extra, "match_key")},
+    json b = {{"session_id", s->id}, {"game_id", s->game_id}, {"game_name", s->game_name}, {"match_key", jstr(s->extra, "match_key")},
                     {"start_ms", *began}, {"duration_ms", s->duration_ms()}, {"score", score}, {"moments", moments}};
+    if (const auto zero = game_clock_zero(s->markers)) b["zero_ms"] = *zero;  // lines it up with a friend's recording
     const std::string print = std::format("{:x}", std::hash<std::string>{}(dump(b)));
     if (jstr(s->extra, "played") == print) continue;
     const auto r = api.call("POST", "/api/played", dump(b));

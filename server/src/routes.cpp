@@ -524,10 +524,11 @@ void FriendServer::routes() {
     };
     const std::string score = part("score", false), moments = part("moments", true);
     if (score.size() > 4096 || moments.size() > 128 * 1024) return error(res, 413, "too many moments", "too_big");
-    d.run("INSERT INTO played(user_id,group_id,session_id,game_id,game_name,match_key,start_ms,duration_ms,score,moments,created_ms) VALUES(?,?,?,?,?,?,?,?,?,?,?) "
+    d.run("INSERT INTO played(user_id,group_id,session_id,game_id,game_name,match_key,start_ms,duration_ms,score,moments,zero_ms,created_ms) VALUES(?,?,?,?,?,?,?,?,?,?,?,?) "
           "ON CONFLICT(user_id,session_id) DO UPDATE SET group_id=excluded.group_id,game_id=excluded.game_id,game_name=excluded.game_name,match_key=excluded.match_key,"
-          "start_ms=excluded.start_ms,duration_ms=excluded.duration_ms,score=excluded.score,moments=excluded.moments",
-          {c->user_id, c->group_id, session, text(*b, "game_id", 80), text(*b, "game_name", 80), text(*b, "match_key", 200), whole(*b, "start_ms"), whole(*b, "duration_ms"), score, moments, now_ms()});
+          "start_ms=excluded.start_ms,duration_ms=excluded.duration_ms,score=excluded.score,moments=excluded.moments,zero_ms=excluded.zero_ms",
+          {c->user_id, c->group_id, session, text(*b, "game_id", 80), text(*b, "game_name", 80), text(*b, "match_key", 200), whole(*b, "start_ms"), whole(*b, "duration_ms"), score, moments,
+           b->contains("zero_ms") && (*b)["zero_ms"].is_number() ? std::to_string(whole(*b, "zero_ms")) : std::string(), now_ms()});
     changed();
     reply(res, 200, {{"ok", true}});
   });
@@ -538,7 +539,7 @@ void FriendServer::routes() {
     int64_t from = 0, to = 0;
     try { from = std::stoll(req.get_param_value("from")); to = std::stoll(req.get_param_value("to")); } catch (...) { return error(res, 400, "from and to are needed"); }
     std::lock_guard lk(d.mutex());
-    Stmt s(d.raw(), "SELECT u.username,u.display_name,p.session_id,p.game_id,p.game_name,p.match_key,p.start_ms,p.duration_ms,p.score,p.moments "
+    Stmt s(d.raw(), "SELECT u.username,u.display_name,p.session_id,p.game_id,p.game_name,p.match_key,p.start_ms,p.duration_ms,p.score,p.moments,p.zero_ms "
                     "FROM played p JOIN users u ON u.id=p.user_id WHERE p.group_id=? AND p.start_ms>=? AND p.start_ms<=? ORDER BY p.start_ms LIMIT 200");
     s.bind(1, c->group_id).bind(2, from).bind(3, to);
     json out = json::array();
@@ -546,9 +547,11 @@ void FriendServer::routes() {
       auto j = json::parse(t, nullptr, false);
       return j.is_discarded() ? none : j;
     };
-    while (s.step())
+    while (s.step()) {
       out.push_back({{"owner", s.str(0)}, {"owner_name", s.str(1)}, {"session_id", s.str(2)}, {"game_id", s.str(3)}, {"game", s.str(4)}, {"match_key", s.str(5)},
                      {"start_ms", s.i64(6)}, {"duration_ms", s.i64(7)}, {"score", read(s.str(8), json::object())}, {"moments", read(s.str(9), json::array())}});
+      if (const auto z = s.str(10); !z.empty()) out.back()["zero_ms"] = std::stoll(z);
+    }
     reply(res, 200, {{"played", out}});
   });
 
@@ -565,7 +568,7 @@ void FriendServer::routes() {
     const bool any = text(*b, "kind") == "any";
     const int64_t a = any ? 0 : whole(*b, "range_start_ms", -1), z = any ? 0 : whole(*b, "range_end_ms", -1);
     if (any && note.empty()) return error(res, 400, "say which moment you'd like");
-    if (!any && (a < 0 || z <= a || z - a > 30 * 60 * 1000)) return error(res, 400, "pick a range of up to 30 minutes");
+    if (!any && (a < 0 || z <= a || z - a > 4 * 60 * 60 * 1000)) return error(res, 400, "pick a range of up to 4 hours");
     std::lock_guard lk(d.mutex());
     Stmt o(d.raw(), "SELECT id FROM users WHERE username=? AND group_id=?");
     o.bind(1, text(*b, "owner")).bind(2, c->group_id);

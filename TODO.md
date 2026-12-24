@@ -166,6 +166,13 @@ The user picks the archive codec and quality in settings:
 - Switch the main view at any time. All views stay in sync, including while scrubbing.
 - Views stream from the server.
 - **Acceptance:** synced views stay within 100 ms while scrubbing and switching.
+- **Built (December 2026):** the space next to the video is the **crew panel** (it was a second list of your own moments).
+  - Who from the crew was in the same match, with their score, and who was playing something else meanwhile.
+  - **Start multicam:** one big view and everyone else's next to it, or all the same size. It starts with the small 720p copies. Clicking a view makes it the big one, and the one you hear.
+  - **Full quality** per friend: the minute you're at or the whole match. From LAN Mode the original is on the server already, so nobody has to be asked.
+  - **Their kills**, in their own colour, in the panel and under the timeline. Clicking one shows it from their side.
+  - Lined up on the game's own clock (League) or on a moment both saw (CS2), not on the PCs' clocks.
+  - The videos are downloaded first, then played. Not streamed.
 
 ### 4.6 Friend mic control
 - Each friend's mic can be turned up or down.
@@ -178,6 +185,12 @@ The user picks the archive codec and quality in settings:
 - Downloads need the owner's consent.
 - Group admin sets a **weekly upload cap per friend**. The client warns before the cap is reached. If the friend ignores the warning, the oldest uploaded footage is deleted.
 - Leaving a group keeps that friend's footage until the 7-day retention ends.
+
+### 4.8 LAN Mode (built, December 2026)
+For a LAN party: the owner switches it on for a day under Crew > Admin > LAN Mode. How it works: `docs/SERVER.md`.
+- PCs find the crew's server on the network by themselves and send the **original** recording straight after each match, also while the next one is being played. Only the games, no desktop.
+- Everything recorded in LAN Mode ignores the space limits and the 7 days, and has a small **LAN** tag. The owner deletes by hand, several at a time.
+- [ ] Try it with a real server and two PCs before the party.
 
 ---
 

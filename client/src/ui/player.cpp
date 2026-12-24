@@ -30,7 +30,10 @@ LRESULT CALLBACK video_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
   }
   if (m == WM_ERASEBKGND) return 1;
   if (m == WM_LBUTTONUP) {  // click the picture: play / pause
-    if (auto* p = reinterpret_cast<VideoPlayer*>(GetWindowLongPtrW(h, GWLP_USERDATA))) p->toggle();
+    if (auto* p = reinterpret_cast<VideoPlayer*>(GetWindowLongPtrW(h, GWLP_USERDATA))) {
+      if (p->on_click) { const auto f = p->on_click; f(); }  // it may give this window another player
+      else p->toggle();
+    }
     InvalidateRect(GetParent(h), nullptr, FALSE);
     return 0;
   }
@@ -325,7 +328,37 @@ bool VideoPlayer::open(HWND parent, const std::filesystem::path& file, int audio
   }
   log_info("player: {} audio tracks, playing track {}", audio_streams.size(), audio_ + 1);
   file_ = file;
+  rate_ = 1;
+  if (muted_) player_->SetMute(TRUE);
   return true;
+}
+
+void VideoPlayer::mute(bool on) {
+  muted_ = on;
+  if (player_) player_->SetMute(on);
+}
+
+bool VideoPlayer::rate(float r) {
+  if (!player_) return false;
+  if (r == rate_) return true;
+  if (FAILED(player_->SetRate(r))) return false;
+  rate_ = r;
+  return true;
+}
+
+void VideoPlayer::swap(VideoPlayer& o) {
+  std::swap(player_, o.player_);
+  std::swap(video_, o.video_);
+  std::swap(file_, o.file_);
+  std::swap(pending_seek_, o.pending_seek_);
+  std::swap(want_play_, o.want_play_);
+  std::swap(was_playing_, o.was_playing_);
+  std::swap(audio_, o.audio_);
+  std::swap(rate_, o.rate_);
+  for (auto* p : {this, &o}) {
+    if (p->video_) SetWindowLongPtrW(p->video_, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(p));
+    p->mute(p->muted_);
+  }
 }
 
 void VideoPlayer::close() {

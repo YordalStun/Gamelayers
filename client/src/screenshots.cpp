@@ -330,7 +330,9 @@ int run_screenshots(HINSTANCE inst, const fs::path& out) {
     for (auto& e : fs::directory_iterator(root, ec))
       if (auto s = load_session(e.path() / L"session.json"); s && s->extra.value("match_key", "") == "demo-match-1") start = s->started_utc;
     hub.start(inst);
-    hub.set_demo(demo_crew(start), demo_admin());
+    auto pages = demo_admin();
+    pages["/api/played"] = demo_played(start);
+    hub.set_demo(demo_crew(start), std::move(pages));
     demo_transfers(hub.transfers());
     crew.create(inst, lib.hwnd(), &hub);
     crew.recordings = [root] { return MatchFolders{root}; };
@@ -370,7 +372,13 @@ int run_screenshots(HINSTANCE inst, const fs::path& out) {
   lib.point_at_timeline(0.42f);  // its label mustn't reach into the video, which would hide it
   saved += shoot(lib.hwnd(), out / L"3a-library-timeline-label.png");
   lib.point_at_timeline(-1);
-  // A short window (like a wide one): the space beside the video shows the moments panel.
+  // Everyone's view at once: one big and the others next to it, then all the same size.
+  lib.show_multicam(false);
+  saved += shoot(lib.hwnd(), out / L"3f-library-multicam.png");
+  lib.show_multicam(true);
+  saved += shoot(lib.hwnd(), out / L"3g-library-multicam-same-size.png");
+  lib.hide_multicam();
+  // A short window (like a wide one): the space beside the video shows the crew panel.
   SetWindowPos(lib.hwnd(), HWND_TOP, 0, 0, 1040, 640, SWP_SHOWWINDOW);  // short: the video is height-bound
   pump(300);
   saved += shoot(lib.hwnd(), out / L"3e-library-match-wide.png");

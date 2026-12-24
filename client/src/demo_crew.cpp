@@ -129,6 +129,24 @@ void demo_transfers(TransferBoard& b) {
   put("clip:2", true, "Ace on Dust II", "Dee", Transfer::Done, 58 * kMB, 58 * kMB, 0);
 }
 
+json demo_played(const std::string& match_utc) {
+  const int64_t start = parse_utc_iso(match_utc).value_or(unix_ms() - 3 * 60 * kMin);
+  auto moments = [](std::initializer_list<std::pair<int64_t, const char*>> l) {
+    json out = json::array();
+    for (auto& [t, label] : l) out.push_back({{"t", t * 1000}, {"label", label}, {"weight", "high"}, {"source", "api"}});
+    return out;
+  };
+  auto one = [&](const char* user, const char* name, const char* game_id, const char* game, const char* key, int64_t from, int64_t len, json score, json ms) {
+    return json{{"owner", user}, {"owner_name", name}, {"session_id", std::string("s-") + user[0] + "1"}, {"game_id", game_id}, {"game", game}, {"match_key", key}, {"start_ms", from}, {"duration_ms", len},
+                {"score", std::move(score)}, {"moments", std::move(ms)}};
+  };
+  return {{"played", {one("ana", "Ana \U0001F525", "lol", "League of Legends", "demo-match-1", start + 2000, 31 * kMin, {{"champion", "Jinx"}, {"kills", 11}, {"deaths", 4}, {"assists", 6}},
+                          moments({{212, "Kill"}, {431, "Kill"}, {640, "Double kill"}, {905, "Death"}, {1120, "Kill"}, {1388, "Triple kill"}, {1700, "Kill"}})),
+                      one("bo", "Big Bo", "lol", "League of Legends", "demo-match-1", start - 1500, 30 * kMin, {{"champion", "Thresh"}, {"kills", 2}, {"deaths", 6}, {"assists", 21}},
+                          moments({{350, "Kill"}, {980, "Assist"}, {1544, "Kill"}})),
+                      one("cy", "Cy", "cs2", "Counter-Strike 2", "other-2", start - 9 * kMin, 41 * kMin, {{"map_name", "Mirage"}, {"kills", 19}, {"deaths", 14}, {"assists", 3}}, json::array())}}};
+}
+
 std::map<std::string, json> demo_admin() {
   const int build = this_build().build;
   const json test = {{"tested_utc", at(3 * kDay)},

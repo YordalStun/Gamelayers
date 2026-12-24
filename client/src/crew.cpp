@@ -175,6 +175,31 @@ CrewData fetch_crew() {
   return d;
 }
 
+std::vector<CrewPlayed> read_played(const json& body) {
+  std::vector<CrewPlayed> out;
+  for (auto& x : jlist(body, "played")) {
+    CrewPlayed p;
+    p.owner = jstr(x, "owner");
+    p.owner_name = jstr(x, "owner_name");
+    if (p.owner_name.empty()) p.owner_name = p.owner;
+    p.session_id = jstr(x, "session_id");
+    p.game_id = jstr(x, "game_id");
+    p.game = jstr(x, "game");
+    p.match_key = jstr(x, "match_key");
+    p.start_ms = jint(x, "start_ms");
+    p.duration_ms = jint(x, "duration_ms");
+    if (x.contains("zero_ms") && x["zero_ms"].is_number()) p.zero_ms = jint(x, "zero_ms");
+    p.score = jobj(x, "score");
+    for (auto& m : jlist(x, "moments")) {
+      if (!m.is_object()) continue;
+      p.moments.push_back({jint(m, "t"), jstr(m, "label"), jstr(m, "weight"), jstr(m, "source")});
+      if (p.moments.size() >= 1000) break;
+    }
+    out.push_back(std::move(p));
+  }
+  return out;
+}
+
 fs::path crew_cache_file(const std::string& upload_id) {
   std::string safe;
   for (char c : upload_id)

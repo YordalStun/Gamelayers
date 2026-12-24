@@ -888,6 +888,7 @@ TEST("server: who played a match, with score and moments") {
                {"score", {{"kills", 12}, {"deaths", 3}, {"assists", 7}}}, {"moments", {{{"t", 61000}, {"type", "kill"}, {"label", "Kill"}}}}};
   CHECK_EQ(c.alex->post("/api/played", mine)->status, 200);
   mine["score"]["kills"] = 13;  // sent again: replaces it
+  mine["zero_ms"] = -4200;      // where the game's clock is at zero: lines two recordings up
   CHECK_EQ(c.alex->post("/api/played", mine)->status, 200);
   CHECK_EQ(c.alex->post("/api/played", {{"game_id", "lol"}})->status, 400);
   mine["moments"] = json::array();
@@ -898,6 +899,13 @@ TEST("server: who played a match, with score and moments") {
   CHECK_EQ(got[0]["owner"].get<std::string>(), std::string("alex"));
   CHECK_EQ(got[0]["score"]["kills"].get<int>(), 13);
   CHECK_EQ(got[0]["moments"][0]["t"].get<int>(), 61000);
+  CHECK_EQ(got[0].value("zero_ms", 0), -4200);
+  // Someone who isn't sure of it leaves it out, and it stays out.
+  CHECK_EQ(c.sam->post("/api/played", {{"session_id", "s2"}, {"start_ms", 900000}})->status, 200);
+  for (auto& p : body(c.alex->get("/api/played?from=0&to=2000000"))["played"]) if (p["owner"] == "sam") CHECK(!p.contains("zero_ms"));
+  // A whole match may be asked for in full quality.
+  CHECK_EQ(c.sam->post("/api/requests", {{"owner", "alex"}, {"session_id", "s1"}, {"range_start_ms", 0}, {"range_end_ms", 1800000 * 2}})->status, 201);
+  CHECK_EQ(c.sam->post("/api/requests", {{"owner", "alex"}, {"session_id", "s1"}, {"range_start_ms", 0}, {"range_end_ms", 1800000 * 9}})->status, 400);
   CHECK_EQ(body(c.sam->get("/api/played?from=1000001&to=2000000"))["played"].size(), size_t{0});
   CHECK_EQ(c.sam->get("/api/played?from=x")->status, 400);
 }

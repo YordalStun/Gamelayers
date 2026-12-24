@@ -14,6 +14,7 @@
 #include "d3d.h"
 #include "scaler.h"
 #include "gl/log.h"
+#include "gl/match.h"
 #include "gl/session.h"
 #include "gl/version.h"
 #include "hotkeys.h"
@@ -277,7 +278,7 @@ bool hdr_works(std::string* why) {
 
 // One track per frequency (0 = silence), plus video when an encoder works: the
 // tracks are told apart by their tone, the way the player has to tell them apart.
-bool write_tone_mkv(const fs::path& mkv, const std::vector<float>& freqs) {
+bool write_tone_mkv(const fs::path& mkv, const std::vector<float>& freqs, int tens_of_ms = 200) {
   GpuDevice gpu;
   VideoEncoder venc;
   bool video = false;
@@ -305,7 +306,7 @@ bool write_tone_mkv(const fs::path& mkv, const std::vector<float>& freqs) {
   std::string err;
   if (!mux.open(mkv, streams, &err)) return false;
   std::vector<float> chunk(480 * 2);
-  for (int i = 0; i < 200; ++i) {  // 2 s in 10 ms chunks
+  for (int i = 0; i < tens_of_ms; ++i) {
     for (size_t t = 0; t < freqs.size(); ++t) {
       for (int k = 0; k < 480; ++k)
         chunk[k * 2] = chunk[k * 2 + 1] =
@@ -321,6 +322,48 @@ bool write_tone_mkv(const fs::path& mkv, const std::vector<float>& freqs) {
 }
 
 }  // namespace
+
+// Multicam: two players at once, one a second behind, catch up and stay together; and they trade places.
+void check_multicam(const fs::path& where, Report& rep) {
+  std::string err;
+  std::error_code ec;
+  fs::create_directories(where, ec);
+  if (!write_tone_mkv(where / L"a.mkv", {440}, 1500) || !remux_to_mp4(where / L"a.mkv", where / L"a.mp4", &err) || !fs::copy_file(where / L"a.mp4", where / L"b.mp4", fs::copy_options::overwrite_existing, ec))
+    return rep.check(false, "multicam test videos" + (err.empty() ? "" : ": " + err), false);
+  const HWND top = CreateWindowExW(0, L"STATIC", L"", WS_OVERLAPPEDWINDOW, 0, 0, 640, 240, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+  {
+    ui::VideoPlayer big, small;
+    small.mute(true);
+    const bool opened = big.open(top, where / L"a.mp4", 0) && small.open(top, where / L"b.mp4", 0);
+    auto run = [&](int ms, const std::function<void()>& each) {
+      const DWORD end = GetTickCount() + ms;
+      for (MSG m; GetTickCount() < end; Sleep(10)) {
+        while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage(&m); DispatchMessageW(&m); }
+        if (GetTickCount() % 100 < 12) each();
+      }
+    };
+    big.place({0, 0, 320, 180});
+    small.place({320, 0, 640, 180});
+    if (opened) { big.play(); small.play(); }
+    run(2500, [&] { big.tick(); small.tick(); });
+    // A PC without a sound card can't play a file with sound: nothing to see there.
+    if (!opened || !big.playing() || big.position_ms() < 300) {
+      rep.check(false, std::format("multicam: two videos play at once (opened {}, at {} and {} ms)", opened, big.position_ms(), small.position_ms()), false);
+    } else {
+      small.seek(std::max<int64_t>(0, big.position_ms() - 600));
+      const bool can = small.rate(1.1f);
+      run(6000, [&] { big.tick(); small.tick(); small.rate(catch_up_rate(small.position_ms() - big.position_ms(), small.rate())); });
+      const int64_t apart = std::llabs(small.position_ms() - big.position_ms());
+      rep.check(apart < 150, std::format("multicam: the small video caught up ({} ms apart, changing speed {})", apart, can ? "works" : "doesn't work"), can);
+      const int64_t was = small.position_ms();
+      small.rate(1);
+      big.swap(small);
+      rep.check(big.file().filename() == L"b.mp4" && small.file().filename() == L"a.mp4" && std::llabs(big.position_ms() - was) < 200 && big.playing(), "multicam: they trade places and play on");
+    }
+  }
+  DestroyWindow(top);
+  fs::remove_all(where, ec);
+}
 
 // Old matches going to the archive folder, also between drives and when something goes wrong half-way.
 void check_moves(const fs::path& where, Report& rep) {
@@ -523,6 +566,7 @@ int run_selftest() {
       rep.check(false, "audio track test file" + (terr.empty() ? "" : ": " + terr), false);
     }
     fs::remove_all(tdir, ec);
+    check_multicam(fs::temp_directory_path() / L"LobbyTapesMulticam", rep);
   } else {
     rep.check(false, "Media Foundation available", false);
   }

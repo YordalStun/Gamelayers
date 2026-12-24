@@ -2,6 +2,7 @@
 #include <windows.h>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -46,6 +47,12 @@ class VideoPlayer {
   int64_t duration_ms() const;
   void tick();                 // apply a pending seek once the file is ready
   void repaint();
+  // Several videos side by side (multicam): one is heard, the others follow it.
+  void mute(bool on);
+  bool rate(float r);          // 1 = normal speed; false if Windows can't for this file
+  float rate() const { return rate_; }
+  void swap(VideoPlayer& o);   // they trade videos, both play on; the click stays where it is
+  std::function<void()> on_click;  // instead of play / pause
 
  private:
   IMFPMediaPlayer* player_ = nullptr;
@@ -54,6 +61,8 @@ class VideoPlayer {
   int64_t pending_seek_ = -1;
   bool want_play_ = false;
   bool was_playing_ = false;
+  bool muted_ = false;
+  float rate_ = 1;
   int audio_ = 0;
 };
 

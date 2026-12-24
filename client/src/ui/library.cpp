@@ -1,4 +1,5 @@
 #include "ui/library.h"
+#include "ui/library_parts.h"
 #include <dwmapi.h>
 #include <shellapi.h>
 #include <windowsx.h>
@@ -33,29 +34,34 @@ bool track_contains(const Session& s, int a, int b) {
 }
 }  // namespace
 
+using nlohmann::json;
+
+std::wstring kda_text(const json& st) {
+  return std::format(L"{} / {} / {}", ji(st, "kills"), ji(st, "deaths"), ji(st, "assists"));
+}
+
+std::wstring headline(const json& st) {
+  if (auto c = js(st, "champion"); !c.empty()) return w(c);
+  return w(js(st, "map_name"));
+}
+
+fs::path thumb_of(const std::wstring& folder, const Session& s) {
+  auto t = js(s.extra, "thumb");
+  return t.empty() ? fs::path() : fs::path(folder) / widen(t);
+}
+
+bool is_kill(const std::string& l) {
+  return l.find("kill") != std::string::npos || l == "Kill" || l == "Pentakill" || l == "First blood" || l == "Ace" || l == "Headshot" || l == "3K" || l == "4K" ||
+         l == "MVP";
+}
+
 namespace {
 
-constexpr float kHead = 76, kPad = 28, kGap = 18;
-constexpr UINT_PTR TIMER_PLAYHEAD = 1, TIMER_TOAST = 2, TIMER_CREW_ANIM = 3, TIMER_CREW_POLL = 4;
 constexpr UINT WM_CLIP_DONE = WM_APP + 50;  // wParam ok, lParam std::wstring* message
 constexpr UINT WM_LEVELS_DONE = WM_APP + 54;  // track levels measured for an older recording
 
-enum Hit {
-  H_NONE, H_BACK, H_GAME, H_MATCH, H_SETTINGS, H_CREW, H_ROOT, H_UPDATE, H_PLAY, H_TIMELINE, H_FRAME, H_MARKER,
-  H_FOLDER, H_EXTERNAL, H_DELETE, H_REFRESH, H_CLIP_MODE, H_CLIP_IN, H_CLIP_OUT, H_CLIP_SAVE, H_CLIP_CANCEL,
-  H_CLIP_PREVIEW, H_TAB, H_HL_SAVE, H_CLIP_PLAY, H_CLIP_SHOW, H_CLIP_SHARE, H_KEEP,
-  H_ANGLE, H_ASK_FULL, H_AUDIO, H_EXP_MODE, H_EXP_TRACK
-};
-
-std::wstring w(const std::string& s) { return widen(s); }
 
 using nlohmann::json;
-int64_t ji(const json& j, const char* k) {
-  return j.is_object() && j.contains(k) && j[k].is_number() ? (int64_t)std::llround(j[k].get<double>()) : 0;
-}
-std::string js(const json& j, const char* k) {
-  return j.is_object() && j.contains(k) && j[k].is_string() ? j[k].get<std::string>() : std::string();
-}
 
 uint64_t folder_bytes(const fs::path& p) {
   uint64_t n = 0;
@@ -106,32 +112,19 @@ UINT32 marker_color(const Marker& m) {
   if (l == "Assist") return kBlue;
   if (l == "Round won") return kGreen;
   if (l == "Round lost") return kMuted;
-  if (l.find("kill") != std::string::npos || l == "Kill" || l == "Pentakill" || l == "First blood" || l == "Ace" ||
-      l == "Headshot" || l == "3K" || l == "4K" || l == "MVP")
-    return kCyan;
+  if (is_kill(l)) return kCyan;
   return kGold;  // objectives
 }
 
-std::wstring kda_text(const json& st) {
-  return std::format(L"{} / {} / {}", ji(st, "kills"), ji(st, "deaths"), ji(st, "assists"));
-}
 
 std::wstring result_text(const json& st) {
   auto r = js(st, "result");
   return r == "Win" ? L"WIN" : r == "Lose" ? L"LOSS" : r == "Tie" ? L"DRAW" : L"";
 }
 
-// What a match is called on its card: the champion in League, the map in CS2.
-std::wstring headline(const json& st) {
-  if (auto c = js(st, "champion"); !c.empty()) return w(c);
-  return w(js(st, "map_name"));
-}
+// Worth showing on a card.
 bool shows_kda(const json& st) { return !headline(st).empty() && st.contains("kills"); }
 
-fs::path thumb_of(const std::wstring& folder, const Session& s) {
-  auto t = js(s.extra, "thumb");
-  return t.empty() ? fs::path() : fs::path(folder) / widen(t);
-}
 
 fs::path video_of(const std::wstring& folder, const Session& s) {
   for (const auto& f : s.files) {
@@ -182,6 +175,7 @@ void LibraryWindow::set_recordings_dir(const std::wstring& dir) {
 
 void LibraryWindow::stop_playback() {
   if (player_.is_open()) player_.pause();
+  for (auto& c : cams_) if (c.p) c.p->pause();
 }
 
 float LibraryWindow::dip(int px) const { return px * 96.f / (float)GetDpiForWindow(hwnd_); }
@@ -230,6 +224,8 @@ LRESULT LibraryWindow::handle(UINT m, WPARAM wp, LPARAM lp) {
     }
     case WM_ERASEBKGND: return 1;
     case WM_CLOSE:
+      multicam_ = false;
+      cams_.clear();
       player_.close();
       ShowWindow(hwnd_, SW_HIDE);  // stays in the tray
       go(Page::Home);
@@ -240,7 +236,10 @@ LRESULT LibraryWindow::handle(UINT m, WPARAM wp, LPARAM lp) {
         toast_.clear();
         InvalidateRect(hwnd_, nullptr, FALSE);
       }
-      if (wp == TIMER_CREW_POLL && hub_ && IsWindowVisible(hwnd_) && !IsIconic(hwnd_)) hub_->refresh();
+      if (wp == TIMER_CREW_POLL && hub_ && IsWindowVisible(hwnd_) && !IsIconic(hwnd_)) {
+        hub_->refresh();
+        ask_who_played(false);
+      }
       if (wp == TIMER_CREW_ANIM) {
         if (!hub_ || !hub_->transfers().active()) KillTimer(hwnd_, TIMER_CREW_ANIM);
         InvalidateRect(hwnd_, nullptr, FALSE);
@@ -249,6 +248,8 @@ LRESULT LibraryWindow::handle(UINT m, WPARAM wp, LPARAM lp) {
         // In clip mode, preview loops inside the clip.
         if (clip_mode_ && player_.is_open() && player_.playing() && pos_ms() >= clip_out_) player_.pause();
         player_.tick();
+        follow();
+        ask_who_played(false);
         InvalidateRect(hwnd_, nullptr, FALSE);
       }
       return 0;
@@ -424,6 +425,8 @@ void LibraryWindow::go(Page p) {
     player_.close();
     KillTimer(hwnd_, TIMER_PLAYHEAD);
   }
+  multicam_ = false;
+  cams_.clear();
   angle_id_.clear();
   audio_ = 0;
   page_ = p;
@@ -431,18 +434,17 @@ void LibraryWindow::go(Page p) {
   tab_ = 0;
   scroll_ = 0;
   marker_scroll_ = 0;
-  moments_scroll_ = 0;
-  moments_user_scrolled_ = false;
+  crew_scroll_ = 0;
   hover_id_ = 0;
   place_child();
+  ask_who_played(false);
   InvalidateRect(hwnd_, nullptr, FALSE);
 }
 
 void LibraryWindow::scroll(float dy) {
-  if (page_ == Page::Match && inside(moments_box_, mouse_x_, mouse_y_)) {
-    const float view = moments_box_.bottom - moments_box_.top;
-    moments_scroll_ = std::clamp(moments_scroll_ + dy, 0.f, std::max(0.f, moments_content_h_ - view));
-    moments_user_scrolled_ = true;
+  if (page_ == Page::Match && inside(crew_box_, mouse_x_, mouse_y_)) {
+    const float view = crew_box_.bottom - crew_box_.top;
+    crew_scroll_ = std::clamp(crew_scroll_ + dy, 0.f, std::max(0.f, crew_content_h_ - view));
   } else if (page_ == Page::Match) {
     if (inside(markers_box_, mouse_x_, mouse_y_)) {
       const float max = std::max(0.f, marker_content_h_ - (markers_box_.bottom - markers_box_.top));
@@ -496,11 +498,20 @@ void LibraryWindow::click(float x, float y) {
         const auto& a = list[h->arg - 1];
         angle_id_ = crew().videos[a.video].id;
         if (a.cached) play_from(at);
-        else download_video(a.video, true);
+        else download_video(a.video, true, at);
       }
       break;
     }
     case H_ASK_FULL: ask_full_quality(); break;
+    case H_MULTICAM: multicam_ ? stop_multicam() : start_multicam(); break;
+    case H_GRID: grid_ = !grid_; break;
+    case H_VIEW: if (h->arg >= 0 && h->arg < (int)shown_.size()) show_big(std::string(shown_[(size_t)h->arg])); break;
+    case H_MATE_WATCH: watch_mate(h->arg, player_.is_open() ? pos_ms() : 0); break;
+    case H_MATE_FULL: full_quality_menu(h->arg); break;
+    case H_MATE_KILL:
+      // A few seconds before it, from the eyes of whoever made it.
+      if (h->arg >= 0 && h->arg < (int)kills_.size()) watch_mate(kills_[(size_t)h->arg].mate, std::max<int64_t>(0, kills_[(size_t)h->arg].t - 5000));
+      break;
     case H_CLIP_SHARE: share_clip(h->arg); break;
     case H_AUDIO: choose_audio(audio_btn_); break;
     case H_EXP_MODE: ensure_export_defaults(); export_mixed_ = h->arg == 0; break;
@@ -530,12 +541,17 @@ void LibraryWindow::click(float x, float y) {
       else player_.toggle();
       break;
     case H_TIMELINE: {
+      if (hover_kill_ >= 0 && hover_kill_ < (int)kills_.size()) {  // a friend's kill: from their eyes
+        const auto k = kills_[(size_t)hover_kill_];
+        watch_mate(k.mate, std::max<int64_t>(0, k.t - 5000));
+        break;
+      }
       const float f = std::clamp((x - timeline_.left) / std::max(1.f, timeline_.right - timeline_.left), 0.f, 1.f);
       play_from((int64_t)(f * timeline_ms_));
       break;
     }
     case H_FRAME:
-    case H_MARKER: moments_user_scrolled_ = false; play_from(h->arg); break;
+    case H_MARKER: play_from(h->arg); break;
     case H_FOLDER:
       if (auto* e = match()) ShellExecuteW(hwnd_, L"open", e->folder.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
       break;
@@ -547,7 +563,7 @@ void LibraryWindow::click(float x, float y) {
       }
       break;
     case H_DELETE: delete_match(); break;
-    case H_CLIP_MODE: start_clip_mode(); break;
+    case H_CLIP_MODE: stop_multicam(); start_clip_mode(); break;
     case H_KEEP:
       if (auto* e = match()) {
         auto s = load_session(fs::path(e->folder) / L"session.json");
@@ -605,25 +621,14 @@ void LibraryWindow::play_from(int64_t ms) {
   const Entry* e = match();
   if (!e) return;
   ms = std::max<int64_t>(0, ms);
-  fs::path file;
-  int64_t start = 0;
-  if (!angle_id_.empty()) {
-    for (auto& a : angles())
-      if (crew().videos[a.video].id == angle_id_ && a.cached) {
-        file = crew_cache_file(angle_id_);
-        start = a.offset_ms;
-      }
-    if (file.empty()) angle_id_.clear();  // not here (yet): back to your own view
+  Source src = source_of(angle_id_, ms);
+  if (src.file.empty() && !angle_id_.empty()) {
+    angle_id_.clear();  // not here (yet): back to your own view
+    src = source_of("", ms);
   }
-  // A session has one file unless the game changed resolution: find the part.
-  const MediaFile* part = nullptr;
-  for (auto& f : e->s.files)
-    if (ms >= f.start_ms || !part) part = &f;
-  if (file.empty()) {
-    if (!part) return;
-    file = fs::path(e->folder) / widen(part->name);
-    start = part->start_ms;
-  }
+  if (src.file.empty()) return;
+  const fs::path file = src.file;
+  const int64_t start = src.start_ms;
   const int want_audio = angle_id_.empty() ? audio_ : 0;  // a friend's copy has one track
   if (!player_.is_open() || player_.file() != file || player_.audio_track() != want_audio) {
     if (!player_.open(hwnd_, file, want_audio)) {
@@ -631,11 +636,12 @@ void LibraryWindow::play_from(int64_t ms) {
                   MB_ICONWARNING);
       return;
     }
-    SetTimer(hwnd_, TIMER_PLAYHEAD, 200, nullptr);
+    SetTimer(hwnd_, TIMER_PLAYHEAD, multicam_ ? 100 : 200, nullptr);
   }
   place_player();
   player_.seek(std::max<int64_t>(0, ms - start));
   player_.play();
+  for (auto& c : cams_) c.jump = true;
 }
 
 void LibraryWindow::place_player() {
@@ -888,38 +894,37 @@ std::vector<LibraryWindow::Angle> LibraryWindow::angles() const {
   const Entry* e = match();
   if (!e) return out;
   const std::string key = e->s.extra.value("match_key", "");
-  const auto mine = parse_utc_iso(e->s.started_utc);
-  if (key.empty() || !mine) return out;
+  if (key.empty() || !parse_utc_iso(e->s.started_utc)) return out;
   for (int i = 0; i < (int)crew().videos.size(); ++i) {
     const auto& v = crew().videos[i];
     if (v.kind == "clip" || !same_match(key, v.match_key) || v.owner == crew().me) continue;
     Angle a;
     a.video = i;
     a.name = w(v.owner_name) + (v.kind == "full" ? L" \u00b7 full" : v.kind == "game" ? L" \u00b7 full quality" : L"") + (v.lan ? L" \u00b7 LAN" : L"");
-    // CS2: lined up on a moment you both saw in the game, whatever your PC clocks say.
-    // League: by when each recording started.
-    if (auto shared = shared_moment_offset(key, v.match_key)) {
-      a.offset_ms = *shared + v.range_start_ms;
-    } else {
-      const auto theirs = parse_utc_iso(v.start_utc);
-      if (!theirs) continue;
-      a.offset_ms = *theirs - *mine + v.range_start_ms;
-    }
-    a.cached = crew_cached(v);
+    if (!shared_moment_offset(key, v.match_key) && !parse_utc_iso(v.start_utc)) continue;
+    a.offset_ms = offset_of(v.owner, v.session_id, v.match_key, v.start_utc) + v.range_start_ms;
+    a.cached = here(i);
     out.push_back(a);
   }
   return out;
 }
 
-void LibraryWindow::download_video(int i, bool then_play) {
+void LibraryWindow::download_video(int i, bool then_play, int64_t at) {
   if (!hub_ || i < 0 || i >= (int)crew().videos.size()) return;
   const CrewVideo v = crew().videos[i];
   SetTimer(hwnd_, TIMER_CREW_ANIM, 400, nullptr);
   toast(L"Getting " + w(v.owner_name) + L"\u2019s view\u2026");
-  hub_->download(v, [this, then_play, id = v.id] {
-    if (then_play && page_ == Page::Match && id == angle_id_) play_from(pos_ms());
-    InvalidateRect(hwnd_, nullptr, FALSE);
-  }, true);
+  for (int p : parts_of(i)) {
+    if (crew_cached(crew().videos[(size_t)p])) continue;
+    hub_->download(CrewVideo(crew().videos[(size_t)p]), [this, then_play, at, id = v.id] {
+      if (then_play && page_ == Page::Match && id == angle_id_) {
+        bool all = false;
+        for (int k = 0; k < (int)crew().videos.size(); ++k) if (crew().videos[(size_t)k].id == id) all = here(k);
+        if (all) play_from(at >= 0 ? at : pos_ms());
+      }
+      InvalidateRect(hwnd_, nullptr, FALSE);
+    }, true);
+  }
 }
 
 // The minute around what you're watching, in the quality your friend recorded it.
@@ -928,6 +933,13 @@ void LibraryWindow::ask_full_quality() {
     const auto& v = crew().videos[a.video];
     if (v.id != angle_id_ || v.kind != "multicam") continue;
     const int64_t t = pos_ms() - a.offset_ms;  // their time
+    ask_for(v, std::max<int64_t>(0, t - 30'000), std::min<int64_t>(v.duration_ms > 0 ? v.duration_ms : t + 30'000, t + 30'000));
+    return;
+  }
+}
+
+void LibraryWindow::ask_for(const CrewVideo& v, int64_t from, int64_t to) {
+    if (!hub_ || to <= from) return;
     ClipAsk ask;
     ask.owner = v.owner;
     ask.session_id = v.session_id;
@@ -935,9 +947,8 @@ void LibraryWindow::ask_full_quality() {
     ask.game = v.game;
     ask.match_key = v.match_key;
     ask.start_utc = v.start_utc;
-    ask.range_start_ms = std::max<int64_t>(0, t - 30'000);
-    ask.range_end_ms = std::min<int64_t>(v.duration_ms > 0 ? v.duration_ms : t + 30'000, t + 30'000);
-    if (ask.range_end_ms <= ask.range_start_ms) return;
+    ask.range_start_ms = from;
+    ask.range_end_ms = to;
     const std::wstring who = w(v.owner_name);
     toast(std::format(L"Asking {} for {} \u2013 {} in full quality\u2026", who, w(format_duration(ask.range_start_ms)), w(format_duration(ask.range_end_ms))));
     hub_->run([ask] {
@@ -948,8 +959,6 @@ void LibraryWindow::ask_full_quality() {
       toast(r.ok ? L"Asked " + who + L". You\u2019ll hear when it\u2019s here." : L"Couldn\u2019t ask: " + widen(r.error));
       hub_->refresh();
     });
-    return;
-  }
 }
 
 std::wstring LibraryWindow::share_state(const json& c) const {
@@ -996,75 +1005,10 @@ void LibraryWindow::paint() {
     cv_.text(toast_, r, 14, kText, 1, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_CENTER);
   }
   cv_.end();
-  if (page_ == Page::Match) place_player();
-}
-
-void LibraryWindow::paint_moments(D2D1_RECT_F r, const Entry& e) {
-  cv_.fill(r, kPanel, 1, 12);
-  const int64_t now = player_.is_open() ? pos_ms() : 0;
-  float y = r.top + 14;
-  const float x = r.left + 16, rw = r.right - 16;
-  cv_.text(L"AT " + w(format_duration(now)), {x, y, rw, y + 18}, 12, kMuted, 1, DWRITE_FONT_WEIGHT_SEMI_BOLD);
-  y += 22;
-  // Your score so far, counted from the markers up to the playhead.
-  int k = 0, d = 0, a = 0, obj = 0;
-  for (auto& m : e.s.markers) {
-    if (m.time_ms > now) break;
-    const UINT32 c = marker_color(m);
-    k += c == kCyan;
-    d += c == kRed && m.label == "Death";
-    a += c == kBlue;
-    obj += c == kGold;
+  if (page_ == Page::Match) {
+    place_player();
+    place_cams();
   }
-  const bool has_kda = !e.stats.empty() || k + d + a > 0;
-  if (has_kda) {
-    cv_.text(std::format(L"{} / {} / {}", k, d, a), {x, y, rw, y + 34}, 26, kText, 1, DWRITE_FONT_WEIGHT_BOLD);
-    y += 34;
-    cv_.text(std::format(L"kills / deaths / assists \u00b7 {} objective{}", obj, obj == 1 ? L"" : L"s"), {x, y, rw, y + 18}, 12, kMuted);
-    y += 26;
-  }
-  // The next moment, so you know what's coming.
-  const Marker* next = nullptr;
-  for (auto& m : e.s.markers)
-    if (m.time_ms > now) { next = &m; break; }
-  if (next) {
-    cv_.text(std::format(L"Next: {} in {}", w(next->label), w(format_duration(next->time_ms - now))), {x, y, rw, y + 18}, 12.5f,
-             marker_color(*next));
-    y += 26;
-  }
-  cv_.line({r.left + 12, y}, {r.right - 12, y}, 0xFFFFFF, 0.07f);
-  y += 8;
-  cv_.text(std::format(L"MOMENTS ({})", e.s.markers.size()), {x, y, rw, y + 18}, 12, kMuted, 1, DWRITE_FONT_WEIGHT_SEMI_BOLD);
-  y += 24;
-  moments_box_ = {r.left, y, r.right, r.bottom - 8};
-  if (e.s.markers.empty()) {
-    cv_.para(L"No moments yet. Press Ctrl+Alt+M in a game to mark one.", {x, y, rw, y + 60}, 12.5f, kMuted);
-    return;
-  }
-  // Keep the moment you're at in view unless you've scrolled the list yourself.
-  const float row = 28, view = moments_box_.bottom - moments_box_.top;
-  int cur = -1;
-  for (int i = 0; i < (int)e.s.markers.size(); ++i)
-    if (e.s.markers[i].time_ms <= now) cur = i;
-  moments_content_h_ = e.s.markers.size() * row;
-  if (!moments_user_scrolled_) moments_scroll_ = std::clamp(cur * row - view / 3, 0.f, std::max(0.f, moments_content_h_ - view));
-  cv_.push_clip(moments_box_);
-  float my = y - moments_scroll_;
-  for (int i = 0; i < (int)e.s.markers.size(); ++i, my += row) {
-    if (my + row < moments_box_.top || my > moments_box_.bottom) continue;
-    const auto& m = e.s.markers[i];
-    D2D1_RECT_F rr{r.left + 6, my, r.right - 6, my + row - 2};
-    const int arg = (int)std::max<int64_t>(0, m.time_ms - 3000);
-    const bool hov = hover_id_ == H_MARKER && hover_arg_ == arg;
-    if (i == cur) cv_.fill(rr, kPanel2, 1, 6), cv_.fill({rr.left, rr.top + 4, rr.left + 3, rr.bottom - 4}, kCyan, 1, 1);
-    else if (hov) cv_.fill(rr, kPanel2, 0.7f, 6);
-    const bool past = m.time_ms <= now;
-    cv_.text(w(format_duration(m.time_ms)), {rr.left + 10, rr.top, rr.left + 62, rr.bottom}, 12.5f, kMuted);
-    cv_.circle({rr.left + 70, (rr.top + rr.bottom) / 2}, 4, marker_color(m), past ? 1.f : 0.6f);
-    cv_.text(w(m.label), {rr.left + 82, rr.top, rr.right - 8, rr.bottom}, 13, past ? kText : kMuted);
-    cv_.hit({rr.left, std::max(rr.top, moments_box_.top), rr.right, std::min(rr.bottom, moments_box_.bottom)}, H_MARKER, arg);
-  }
-  cv_.pop_clip();
 }
 
 void LibraryWindow::paint_header() {
@@ -1331,6 +1275,16 @@ void LibraryWindow::paint_timeline(D2D1_RECT_F r, const Entry& e) {
     const float dd = std::fabs(mouse_x_ - x);
     if (hover_id_ == H_TIMELINE && dd < closest_d) { closest_d = dd; closest = &m; }
   }
+  // Friends' kills: small diamonds in their colour, under your own marks.
+  const auto ms = mates();
+  int closest_kill = -1;
+  for (int i = 0; i < (int)kills_.size(); ++i) {
+    const float x = xat(kills_[(size_t)i].t), y = r.bottom - 1;
+    const float dd = std::fabs(mouse_x_ - x);
+    if (hover_id_ == H_TIMELINE && mouse_y_ > mid + 12 && dd < 8 && (closest_kill < 0 || dd < std::fabs(mouse_x_ - xat(kills_[(size_t)closest_kill].t)))) closest_kill = i;
+    cv_.fill({x - 2, y - 5, x + 2, y + 5}, ms[(size_t)kills_[(size_t)i].mate].color, 0.95f, 1.5f);
+  }
+  hover_kill_ = clip_mode_ ? -1 : closest_kill;
   if (pos >= 0) {
     const float x = xat(pos);
     cv_.line({x, r.top}, {x, r.bottom}, kText, 0.9f, 2);
@@ -1352,7 +1306,8 @@ void LibraryWindow::paint_timeline(D2D1_RECT_F r, const Entry& e) {
   // Hover: time under the mouse, and the marker if close.
   if (hover_id_ == H_TIMELINE && mouse_x_ >= r.left) {
     const int64_t t = (int64_t)((mouse_x_ - r.left) / (r.right - r.left) * dur);
-    std::wstring tip = closest ? w(format_duration(closest->time_ms)) + L"  " + w(closest->label) : w(format_duration(t));
+    std::wstring tip = closest_kill >= 0 ? w(format_duration(kills_[(size_t)closest_kill].t)) + L"  " + ms[(size_t)kills_[(size_t)closest_kill].mate].name + L" \u00b7 " + kills_[(size_t)closest_kill].label
+                       : closest ? w(format_duration(closest->time_ms)) + L"  " + w(closest->label) : w(format_duration(t));
     const float tw = cv_.text_width(tip, 12.5f) + 18;
     const float tx = std::clamp(mouse_x_ - tw / 2, r.left, r.right - tw);
     // Between the video and the markers: the video is a window of its own, so whatever reaches into it is hidden.
@@ -1421,14 +1376,23 @@ void LibraryWindow::paint_match() {
 
   // Left column: video, controls + timeline, frames. Right column: stats, markers, actions.
   const float right_w = 340, left_w = W - kPad * 2 - right_w - 24;
-  const float frames_h = (left_w - 7 * 8) / 8 * 9 / 16 + 26;
+  const bool frames = !(multicam_ && grid_);  // the space goes to everyone's view then
+  const float frames_h = frames ? (left_w - 7 * 8) / 8 * 9 / 16 + 26 : 0.f;
   const auto views = angles();
-  const float views_h = views.empty() ? 0.f : 42.f;
-  const float vid_h = std::max(160.f, std::min(left_w * 9 / 16, H - y - 30 - 96 - frames_h - 20 - views_h - (clip_mode_ ? 72.f : 0.f)));
+  const float views_h = views.empty() || multicam_ ? 0.f : 42.f;
+  // The crew panel gets its place next to it, unless the window is really small.
+  const float room_w = left_w >= 760 ? left_w - 276 : left_w;
+  const float vid_h = std::max(160.f, std::min((multicam_ && grid_ ? left_w : room_w) * 9 / 16, H - y - 30 - 96 - frames_h - 20 - views_h - (clip_mode_ ? 72.f : 0.f)));
   const float vid_w = std::min(left_w, vid_h * 16 / 9);
+  const bool panel = left_w - vid_w >= 230;
   video_ = {kPad, y, kPad + vid_w, y + vid_h};
+  kills_ = mate_kills(mates());
+  const bool all = multicam_ && (grid_ || !panel);  // everyone the same size, over the whole width
+  if (all) paint_multicam({kPad, y, kPad + left_w, y + vid_h}, true);
+  else {
   cv_.fill(video_, 0x000000, 1, 12);
-  if (!player_.is_open()) {
+  if (demo_here_ && multicam_) paint_tile(video_, angle_id_);
+  else if (!player_.is_open()) {
     if (!cv_.picture(thumb_of(e->folder, e->s), video_, 12, 0.75f)) cv_.hgrad(video_, 0x1C1836, 0x2A1F4F, 1, 12);
     const D2D1_POINT_2F c{(video_.left + video_.right) / 2, (video_.top + video_.bottom) / 2};
     const bool hov = hover_id_ == H_PLAY;
@@ -1436,10 +1400,10 @@ void LibraryWindow::paint_match() {
     draw_mark(cv_.rt(), {c.x - 22, c.y - 22, c.x + 26, c.y + 26});
     cv_.hit(video_, H_PLAY);
   }
-  // Space beside the video (a wide window with a 16:9 picture): the match as it stands
-  // at the playhead, and every moment, clickable.
-  moments_box_ = {};
-  if (left_w - vid_w >= 230) paint_moments({video_.right + 16, video_.top, kPad + left_w, video_.bottom}, *e);
+  }
+  // Space beside the video (a wide window with a 16:9 picture): who else of the crew was there.
+  crew_box_ = {};
+  if (!all && panel) paint_crew({video_.right + 16, video_.top, kPad + left_w, video_.bottom}, *e);
   y += vid_h + 22;  // room for the timeline's label, see paint_timeline
 
   // Controls
@@ -1550,7 +1514,7 @@ void LibraryWindow::paint_match() {
   }
 
   // Friends' views of the same match, kept in sync by start time.
-  if (!views.empty()) {
+  if (views_h > 0) {
     float ax = kPad;
     cv_.text(L"Views", {ax, y, ax + 60, y + 30}, 13, kMuted);
     ax += 52;
@@ -1565,10 +1529,16 @@ void LibraryWindow::paint_match() {
       cv_.hit(c, H_ANGLE, arg);
       ax += cw + 8;
     };
+    auto chip2 = [&](const std::wstring& t, int id) {
+      const float cw = cv_.text_width(t, 12.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 26;
+      pill({ax, y, ax + cw, y + 30}, t, id, 0, true);
+      ax += cw + 8;
+    };
     chip(L"You", 0, angle_id_.empty());
     bool multicam_on = false;
     for (int i = 0; i < (int)views.size(); ++i) {
       const auto& v = crew().videos[views[i].video];
+      if (parts_of(views[i].video).front() != views[i].video) continue;  // the rest of an original in more parts
       std::wstring t = views[i].name;
       if (auto d = hub_->transfers().find(v.id); d && d->state < Transfer::Done) t += std::format(L"  {}%", d->total > 0 ? d->done * 100 / d->total : 0);
       else if (!views[i].cached) t += L"  \u2193";
@@ -1576,7 +1546,8 @@ void LibraryWindow::paint_match() {
       multicam_on |= on && v.kind == "multicam";
       chip(t, i + 1, on);
     }
-    if (multicam_on && !clip_mode_) {
+    if (!panel) chip2(L"\u25b6  Multicam", H_MULTICAM);  // a small window: no panel to start it from
+    if (multicam_on && !clip_mode_ && !panel) {
       const std::wstring t = L"Ask for this minute in full quality";
       const float bw = cv_.text_width(t, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 26;
       small_btn(kPad + left_w - bw, y + 1, t, H_ASK_FULL);
@@ -1585,7 +1556,7 @@ void LibraryWindow::paint_match() {
   }
 
   // Frames strip
-  if (e->s.extra.contains("thumbs") && e->s.extra["thumbs"].is_array()) {
+  if (frames && e->s.extra.contains("thumbs") && e->s.extra["thumbs"].is_array()) {
     const auto& th = e->s.extra["thumbs"];
     const int n = std::min<int>(8, (int)th.size());
     const float fw = (left_w - 7 * 8) / 8, fh = fw * 9 / 16;
