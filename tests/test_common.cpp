@@ -20,6 +20,9 @@
 #include "gl/storage_policy.h"
 #include "gl/util.h"
 #include "gl/version.h"
+#ifdef _WIN32
+#include <windows.h>
+#endif
 
 using namespace gl;
 using nlohmann::json;
@@ -106,6 +109,25 @@ TEST("take_over_folder: what the app kept under its old name moves along, nothin
   CHECK(take_over_folder(old, dir / "file" / "LobbyTapes") == old);
   CHECK(read_file(old / "config.json") == "older");
   fs::remove_all(dir);
+
+#ifdef _WIN32
+  // Something else holds a file for a moment (a virus scan): it waits, and still moves everything.
+  put(old / "2026-12-02_2010" / "recording.mp4", "b");
+  HANDLE held = CreateFileW((old / "2026-12-02_2010" / "recording.mp4").c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+  CHECK(held != INVALID_HANDLE_VALUE);
+  std::thread lets_go([&] { Sleep(500); CloseHandle(held); });
+  CHECK(take_over_folder(old, now) == now);
+  lets_go.join();
+  CHECK(read_file(now / "2026-12-02_2010" / "recording.mp4") == "b");
+  CHECK(!fs::exists(old));
+  // Held for good: Windows moves nothing then. Whichever folder is used from now on, the recording is in it.
+  fs::rename(now, old);
+  held = CreateFileW((old / "2026-12-02_2010" / "recording.mp4").c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+  const auto used = take_over_folder(old, now);
+  CloseHandle(held);
+  CHECK(read_file(used / "2026-12-02_2010" / "recording.mp4") == "b");
+  fs::remove_all(dir);
+#endif
 }
 
 TEST("config: defaults include the game packs and decided badge settings") {

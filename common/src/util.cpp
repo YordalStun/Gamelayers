@@ -6,6 +6,7 @@
 #include <fstream>
 #include <random>
 #include <sstream>
+#include <thread>
 #include <vector>
 #ifdef _WIN32
 #include <windows.h>
@@ -97,9 +98,20 @@ std::optional<std::string> read_file(const fs::path& path) {
 fs::path take_over_folder(const fs::path& old, const fs::path& now, const fs::path& key) {
   std::error_code ec;
   if (!fs::is_directory(old, ec)) return now;
+  // A virus scan or the search index can hold a file for a moment, and then nothing around it moves. Try for two seconds;
+  // what still doesn't move stays where it is, and gets another chance the next time the app starts.
+  int tries = 20;
+  auto move = [&](const fs::path& from, const fs::path& to, std::error_code& e) {
+    for (;; --tries) {
+      fs::rename(from, to, e);
+      if (!e || tries <= 0) return;
+      std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+  };
   if (!fs::exists(now, ec)) {
     fs::create_directories(now.parent_path(), ec);
-    fs::rename(old, now, ec);
+    if (!fs::is_directory(now.parent_path(), ec)) return old;
+    move(old, now, ec);
     return ec ? old : now;
   }
   std::vector<fs::path> items;  // listed first: the folder changes while its contents move
@@ -107,7 +119,7 @@ fs::path take_over_folder(const fs::path& old, const fs::path& now, const fs::pa
   for (auto& from : items) {
     const fs::path to = now / from.filename();
     std::error_code e;
-    if (!fs::exists(to, e) && !e) fs::rename(from, to, e);
+    if (!fs::exists(to, e) && !e) move(from, to, e);
   }
   fs::remove(old, ec);  // only works once it's empty
   if (!key.empty() && !fs::exists(now / key, ec) && fs::exists(old / key, ec)) return old;
