@@ -5,6 +5,7 @@ add_library(gl_common STATIC
   src/session.cpp
   src/clip_edit.cpp
   src/games.cpp
+  src/game_lines.cpp
   src/highlights.cpp
   src/storage_policy.cpp
   src/schedule.cpp

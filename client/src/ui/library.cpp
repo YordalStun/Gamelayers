@@ -4,10 +4,12 @@
 #include <shellapi.h>
 #include <windowsx.h>
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <format>
 #include <map>
 #include "gl/background.h"
+#include "gl/games.h"
 #include "gl/lan.h"
 #include "gl/match.h"
 #include "gl/packs.h"
@@ -84,6 +86,15 @@ std::wstring hours(int64_t ms) {
   const int64_t min = ms / 60000;
   if (min < 60) return std::format(L"{}m", min);
   return std::format(L"{}h {}m", min / 60, min % 60);
+}
+
+// "45 Rush B meetings": every game has its own words, another one each day.
+std::wstring recordings_line(const std::string& id, const std::wstring& name, int n) {
+  SYSTEMTIME now;
+  GetLocalTime(&now);
+  const auto day = std::chrono::sys_days(std::chrono::year(now.wYear) / now.wMonth / now.wDay).time_since_epoch().count();
+  const auto* pack = packs::find(id);
+  return w(games::recordings_text(pack ? pack->name : narrow(name), n, day));
 }
 
 std::wstring gb(uint64_t b) { return w(format_bytes(b)); }
@@ -552,7 +563,7 @@ void LibraryWindow::click(float x, float y) {
       if (auto* e = match()) {
         bool kept = false;
         if (edit_session(fs::path(e->folder) / L"session.json", [&](Session& s) { kept = s.kept = !s.kept; })) {
-          toast(kept ? L"Kept: this match is never removed or compressed automatically"
+          toast(kept ? L"Kept: this recording is never removed or compressed automatically"
                      : L"No longer kept: the storage cap and compression can include it");
           refresh();
         }
@@ -637,7 +648,7 @@ void LibraryWindow::place_player() {
 void LibraryWindow::delete_match() {
   const Entry* e = match();
   if (!e) return;
-  auto msg = std::format(L"Delete this {} match from {}?\n\nIt goes to the Recycle Bin ({}), so you can still get it back.",
+  auto msg = std::format(L"Delete this {} recording from {}?\n\nIt goes to the Recycle Bin ({}), so you can still get it back.",
                          w(e->s.game_name), when(e->s), gb(e->bytes));
   if (MessageBoxW(hwnd_, msg.c_str(), L"Lobby Tapes", MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) != IDYES) return;
   stop_multicam();  // your own video may be one of the small ones
@@ -1039,8 +1050,8 @@ void LibraryWindow::paint_home() {
     draw_mark(cv_.rt(), {W / 2 - 40, y + 40, W / 2 + 40, y + 120}, 0.9f);
     cv_.text(L"No recordings yet", {kPad, y + 138, W - kPad, y + 170}, 20, kText, 1, DWRITE_FONT_WEIGHT_SEMI_BOLD,
              DWRITE_TEXT_ALIGNMENT_CENTER);
-    cv_.para(L"Start a League of Legends match and Lobby Tapes records it by itself.\nPress Ctrl+Alt+M during a game "
-             L"to mark a moment. Your matches show up here when the game closes.",
+    cv_.para(L"Start a game and Lobby Tapes records it by itself.\nPress Ctrl+Alt+M during a game "
+             L"to mark a moment. Your recordings show up here when the game closes.",
              {W / 2 - 330, y + 178, W / 2 + 330, y + 260}, 14.5f, kMuted, 1, DWRITE_TEXT_ALIGNMENT_CENTER);
     content_h_ = 0;
     return;
@@ -1080,10 +1091,9 @@ void LibraryWindow::paint_home() {
     }
     cv_.text(gr.name, {r.left + 20, r.bottom - 84, r.right - 20, r.bottom - 52}, 22, kText, 1, DWRITE_FONT_WEIGHT_SEMI_BOLD);
     const int n = (int)gr.idx.size();
-    cv_.text(std::format(L"{} match{} \u00b7 {} played", n, n == 1 ? L"" : L"es", hours(gr.total_ms)),
-             {r.left + 20, r.bottom - 52, r.right - 20, r.bottom - 32}, 14, kText, 0.85f);
-    cv_.text(L"Last played " + when(entries_[gr.idx.front()].s), {r.left + 20, r.bottom - 32, r.right - 20, r.bottom - 12},
-             12.5f, kMuted);
+    cv_.text(recordings_line(gr.id, gr.name, n), {r.left + 20, r.bottom - 52, r.right - 20, r.bottom - 32}, 14, kText, 0.85f);
+    cv_.text(std::format(L"{} played \u00b7 last {}", hours(gr.total_ms), when(entries_[gr.idx.front()].s)),
+             {r.left + 20, r.bottom - 32, r.right - 20, r.bottom - 12}, 12.5f, kMuted);
     cv_.hit(r, H_GAME, g);
   }
   const int rows = ((int)groups_.size() + cols - 1) / cols;
@@ -1141,7 +1151,7 @@ void LibraryWindow::paint_game() {
     }
   }
   std::vector<std::pair<std::wstring, std::wstring>> chips;
-  chips.push_back({L"Matches", std::to_wstring(g->idx.size())});
+  chips.push_back({L"Recordings", std::to_wstring(g->idx.size())});
   chips.push_back({L"Time played", hours(g->total_ms)});
   if (wins + losses) chips.push_back({L"Wins \u2013 losses", std::format(L"{} \u2013 {}  ({}%)", wins, losses, wins * 100 / (wins + losses))});
   if (with_stats) {
@@ -1162,7 +1172,7 @@ void LibraryWindow::paint_game() {
   }
   y += 190 + 28;
 
-  cv_.text(L"Matches", {kPad, y, W - kPad, y + 30}, 19, kText, 1, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+  cv_.text(recordings_line(g->id, g->name, (int)g->idx.size()), {kPad, y, W - kPad, y + 30}, 19, kText, 1, DWRITE_FONT_WEIGHT_SEMI_BOLD);
   y += 42;
   const float card_w = 300;
   const int cols = std::max(1, (int)((W - 2 * kPad + kGap) / (card_w + kGap)));

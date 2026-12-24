@@ -115,13 +115,13 @@ The user picks the archive codec and quality in settings:
 - Highlights and sessions marked "keep" are never removed automatically.
 
 ### 3.4 Discord export (to build, one open question)
-- The user selects any time range in a recording (any length) and exports it as a clip that fits Discord's upload limit of **8 MB**.
-- The client picks the video bitrate from the clip length and the size budget, so the file lands under 8 MB. Target: about 95% of the limit, to leave room for the container.
+- The user selects any time range in a recording (any length) and exports it as a clip that fits Discord's upload limit for free accounts, **20 MB**.
+- The client picks the video bitrate from the clip length and the size budget, so the file lands under 20 MB. Target: about 95% of the limit, to leave room for the container.
 - Resolution and frame rate drop as the clip gets longer, to keep the file under the limit.
 - Output is an MP4 that plays in Discord's preview.
-- **Length limit reality:** 8 MB is about 1 minute at good quality, and a 10-minute clip drops to a very low resolution. A 1-hour clip can only be a very low-quality preview.
+- **Length limit reality:** 20 MB is about 2 minutes at good quality, and a 10-minute clip drops to a very low resolution. A 1-hour clip can only be a very low-quality preview.
 - **Heads-up before export (decided):** after the user picks a range and layers, the app shows a read-only summary:
-  - **Expected size** (for example "7.6 MB of 8 MB"), with the size of each chosen track.
+  - **Expected size** (for example "19 MB of 20 MB"), with the size of each chosen track.
   - **Expected quality:** the resolution, frame rate and a plain-words rating (for example "Good", "Fair", "Low, preview only").
   - A note if the clip is too long for a good result.
 - The user **cannot change** any setting from this screen. It is a heads-up only. Export uses the values shown.
@@ -129,7 +129,7 @@ The user picks the archive codec and quality in settings:
 - **Audio (decided):** the user picks which layers go into the export (for example mic and game). Each chosen track is copied untouched. Unselected layers are left out. Nothing is mixed or re-encoded.
 - The export is a **new file**. The original recording and its five tracks are never changed.
 - The size budget is shared between video and the chosen tracks. The client works out the video bitrate after the audio is counted.
-- **Acceptance:** any clip length exports to under 8 MB, the chosen tracks are bit-for-bit copies of the originals, and the original recording stays untouched.
+- **Acceptance:** any clip length exports to under 20 MB, the chosen tracks are bit-for-bit copies of the originals, and the original recording stays untouched.
 
 ---
 
@@ -381,6 +381,8 @@ The three old welcome pages are gone. The new setup is in the app: `client/src/u
 - Packs update without an app update.
 - Packs are specified in `GAME_PACKS.md`.
 - First packs: **Valorant** (template matching), **League of Legends** (API adapter), **Counter-Strike 2** (API adapter).
+- **More games (24 December):** the user's list of 404 names is sorted in `docs/GAMES.md`: 51 can tell us directly, 341 need picture recognition (67 of those have nothing to spot), 12 are tools. The user wants the talking part as a game pack per game, and the funny names built in.
+- [x] **Funny names for recordings:** ten for each of 343 games (`common/src/game_lines.inc`), another one every day; "45 recordings" for games without. Texts no longer call every recording a match.
 
 ### 7.1 Counter-Strike 2 API support (to build)
 - Uses Valve's **Game State Integration (GSI)**: the app writes a config file into the CS2 cfg folder, and CS2 sends game state as JSON to a listener on `127.0.0.1` that the app runs.

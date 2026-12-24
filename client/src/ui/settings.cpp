@@ -720,9 +720,9 @@ void SettingsWindow::paint() {
       button(K_DIR, L"Recordings folder", w(narrow(paths::recordings(cfg_).wstring())), L"Change\u2026");
       stepper(K_CAP, L"Storage cap", cfg_.archive_dir.empty() ? L"When recordings pass this, the oldest unkept ones are removed first." : L"When recordings pass this, the oldest unkept ones move to the archive.",
               std::format(L"{} GB", cfg_.storage_cap_gb));
-      button(K_ARCH_DIR, L"Archive folder", cfg_.archive_dir.empty() ? L"None: old matches stay in the recordings folder." : w(cfg_.archive_dir), cfg_.archive_dir.empty() ? L"Choose\u2026" : L"Change\u2026");
+      button(K_ARCH_DIR, L"Archive folder", cfg_.archive_dir.empty() ? L"None: old recordings stay in the recordings folder." : w(cfg_.archive_dir), cfg_.archive_dir.empty() ? L"Choose\u2026" : L"Change\u2026");
       if (!cfg_.archive_dir.empty())
-        stepper(K_ARCH_CAP, L"Archive cap", L"When the archive passes this, its oldest unkept matches are removed.",
+        stepper(K_ARCH_CAP, L"Archive cap", L"When the archive passes this, its oldest unkept recordings are removed.",
                 cfg_.archive_cap_gb ? std::format(L"{} GB", cfg_.archive_cap_gb) : std::wstring(L"Shared"));
       stepper(K_RETENTION, L"Keep full quality for", L"After this, recordings are compressed overnight (if turned on below).",
               std::format(L"{} day{}", cfg_.retention_days, cfg_.retention_days == 1 ? L"" : L"s"));

@@ -105,6 +105,11 @@ std::optional<OtherGame> foreground_game(const Config& cfg) {
   o.exe = exe;
   o.name = games::display_name(version_string(path, L"FileDescription"), version_string(path, L"ProductName"),
                                narrow(title), exe);
+  o.id = games::slug(o.name);
+  static std::pair<std::wstring, std::string> steam;  // this runs every second while a game is in front
+  if (steam.first != path) steam = {path, games::steam_name(path)};
+  if (!steam.second.empty()) o.name = steam.second;
+  if (games::is_tool(o.name)) return std::nullopt;
   return o;
 }
 

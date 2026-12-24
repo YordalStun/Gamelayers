@@ -10,7 +10,8 @@ struct OtherGame {
   DWORD pid = 0;
   HWND hwnd = nullptr;
   std::string exe;    // "FSD-Win64-Shipping.exe"
-  std::string name;   // "Deep Rock Galactic"
+  std::string name;   // "Deep Rock Galactic": Steam's own name for it, or the best the exe knows
+  std::string id;     // folder and Library group, from the exe alone, so it stays the same
 };
 
 // The foreground window, if it looks like a game without a game pack:

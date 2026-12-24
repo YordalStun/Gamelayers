@@ -130,7 +130,7 @@ std::string bench_details(const BenchResult& r) {
   for (auto& s : r.steps)
     if (s.template_id == r.template_id) won = &s;
   if (r.struggles) {
-    out = "Recording had trouble at every quality, so matches may stutter. ";
+    out = "Recording had trouble at every quality, so recordings may stutter. ";
     if (!r.hw_encoder) out += "This PC has no graphics card that can record video, so the processor does all the work. ";
   } else if (won) {
     const double spare = won->fps > 0 ? won->max_fps / won->fps : 0;
@@ -155,11 +155,11 @@ std::string bench_archive_text(const BenchResult& r) {
   std::string out;
   bool needs_av1_addon = false;  // the PC does it well, only the player is missing
   for (auto& a : r.archive)
-    if (a.codec == r.archive_codec) out = std::format("Old matches shrink to {}. An hour takes {}. ", codec_name(a.codec), archive_takes(a.speed));
+    if (a.codec == r.archive_codec) out = std::format("Old recordings shrink to {}. An hour takes {}. ", codec_name(a.codec), archive_takes(a.speed));
     else if (a.codec == "av1" && a.file_ok && a.speed >= kArchiveMinSpeed && !a.plays) needs_av1_addon = true;
   if (out.empty())
-    out = needs_av1_addon ? "Old matches stay as they were recorded for now. This PC can shrink them to AV1 once Microsoft's free AV1 Video Extension is installed. "
-                          : "Old matches stay as they were recorded, because this PC can't shrink them well. ";
+    out = needs_av1_addon ? "Old recordings stay as they are for now. This PC can shrink them to AV1 once Microsoft's free AV1 Video Extension is installed. "
+                          : "Old recordings stay as they are, because this PC can't shrink them well. ";
   for (auto& a : r.archive) {
     if (a.codec == r.archive_codec) continue;
     switch (judge(a)) {

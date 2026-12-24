@@ -185,14 +185,14 @@ TEST("benchmark: old matches get the smallest format that is quick enough and pl
 
 TEST("benchmark: the archive result is said in plain words") {
   CHECK_EQ(bench_archive_text(pc_with({arch("av1", 8.3), arch("vvc", 0.2)})),
-           std::string("Old matches shrink to AV1. An hour takes about 7 minutes. H.266 is too slow here."));
+           std::string("Old recordings shrink to AV1. An hour takes about 7 minutes. H.266 is too slow here."));
   CHECK_EQ(bench_archive_text(pc_with({arch("av1", 0.7), arch("vvc", 0.1, false)})),
-           std::string("Old matches shrink to AV1. An hour takes about an hour and a half. Windows can't play H.266 on this PC."));
+           std::string("Old recordings shrink to AV1. An hour takes about an hour and a half. Windows can't play H.266 on this PC."));
   CHECK_EQ(bench_archive_text(pc_with({arch("av1", 2, false)})),
-           std::string("Old matches stay as they were recorded for now. This PC can shrink them to AV1 once "
+           std::string("Old recordings stay as they are for now. This PC can shrink them to AV1 once "
                        "Microsoft's free AV1 Video Extension is installed."));
   CHECK_EQ(bench_archive_text(pc_with({arch("av1", 0.2), arch("vvc", 0.1, false)})),
-           std::string("Old matches stay as they were recorded, because this PC can't shrink them well. "
+           std::string("Old recordings stay as they are, because this PC can't shrink them well. "
                        "AV1 is too slow here. Windows can't play H.266 on this PC."));
   CHECK_EQ(bench_archive_text(pc_with({})), std::string(""));
 }

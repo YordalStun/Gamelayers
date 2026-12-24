@@ -38,7 +38,7 @@ double out3(double x) { x = std::clamp(x, 0.0, 1.0); return 1 - (1 - x) * (1 - x
 
 struct Shrink { const char* id; const wchar_t* name; const wchar_t* note; };
 constexpr Shrink kShrinks[] = {
-    {"", L"Off", L"Old matches stay as they were recorded"},
+    {"", L"Off", L"Old recordings stay as they are"},
     {"hevc", L"H.265", L"About half the size, plays nearly everywhere"},
     {"av1", L"AV1", L"About a third of the size"},
     {"vvc", L"H.266", L"The smallest files, but slow to make"},
@@ -1362,8 +1362,8 @@ void SetupWindow::welcome_page() {
     order_.push_back(id);
   };
   card(B_REC, 256, 3.05, L"Recommended", L"We set it all up for you. With your OK, a quick test finds the best video quality for this PC.", true);
-  card(B_CUSTOM, 652, 3.17, L"Custom", kThemes ? L"Choose it yourself: video quality, old matches, your look and your folders."
-                                                 : L"Choose it yourself: video quality, what happens to old matches, and your folders.", false);
+  card(B_CUSTOM, 652, 3.17, L"Custom", kThemes ? L"Choose it yourself: video quality, old recordings, your look and your folders."
+                                                 : L"Choose it yourself: video quality, what happens to old recordings, and your folders.", false);
   if (float a = in(3.6, 8, &dy); a > 0)
     shadowed(L"You can change everything later in Settings.", rect(140, 694 + dy, 1000, 20), 14, 0xB9B6C8, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_CENTER, a, 10, 0.95f, 1);
 }
@@ -1478,13 +1478,13 @@ void SetupWindow::result_page() {
   std::wstring size = said_quality(cfg_);
   if (tested_) for (auto& s : r.steps) if (s.template_id == r.template_id && t && r.template_id == t->id) size = std::format(L"{}p at {} fps", s.height, s.fps);
   result_row(0, kCamera, L"Recording quality", t ? widen(t->name) : L"Your own", size, std::format(L"about {:.1f} GB an hour", hour_gb(cfg_)), top);
-  std::wstring shrink = L"Off", how = L"Old matches stay as they were recorded", why = tested_ ? widen(archive_note(r)) : L"The test finds out if this PC can shrink them";
+  std::wstring shrink = L"Off", how = L"Old recordings stay as they are", why = tested_ ? widen(archive_note(r)) : L"The test finds out if this PC can shrink them";
   if (cfg_.archive_enabled) {
     shrink = widen(codec_name(cfg_.archive_codec));
-    how = L"Makes old matches much smaller";
+    how = L"Makes old recordings much smaller";
     for (auto& a : r.archive) if (tested_ && a.codec == cfg_.archive_codec) how = L"An hour shrinks in " + widen(archive_takes(a.speed));
   }
-  result_row(1, kBox, L"Shrinking old matches", shrink, how, why, top);
+  result_row(1, kBox, L"Shrinking old recordings", shrink, how, why, top);
   const bool low = cfg_.theme == "low";
   if (kThemes) result_row(2, kTree, L"Look", low ? L"Low performance" : L"Forest", low ? L"No moving pictures" : L"All animations on", low ? L"Leaves everything to your game" : L"", top);
   if (tested_) {
@@ -1543,7 +1543,7 @@ void SetupWindow::change_page() {
                : v == ArchiveVerdict::CantPlay ? L"Windows can\u2019t play it here yet" : L"Doesn\u2019t work on this PC";
       }
   }
-  stepper(P_SHRINK, top + 101, "Shrinking old matches", kShrinks[k].name, kShrinks[k].note, note, false);
+  stepper(P_SHRINK, top + 101, "Shrinking old recordings", kShrinks[k].name, kShrinks[k].note, note, false);
   const bool low = cfg_.theme == "low";
   if (kThemes) stepper(P_LOOK, top + 201, "Look", low ? L"Low performance" : L"Forest", low ? L"No moving pictures" : L"All animations on", low ? L"Leaves everything to your game" : L"", false);
   button(B_NEXT, rect(528, top + h + 36, 224, 52), L"Next", true);
@@ -1590,7 +1590,7 @@ void SetupWindow::quality_page() {
 
 void SetupWindow::old_page() {
   const float top = kThemes ? 200 : 276;
-  title(L"What about old matches?", top - 118, 50);
+  title(L"What about old recordings?", top - 118, 50);
   sub(L"We can shrink them at night, when nobody\u2019s at the PC.", top - 52, 19);
   panel(rect(272, top, 736, 58 * 4 + 20));
   for (int i = 0; i < 4; ++i) {
@@ -1606,9 +1606,9 @@ void SetupWindow::old_page() {
 }
 
 void SetupWindow::folders_page() {
-  title(L"Where should matches go?", 128, 50);
-  sub(cfg_.archive_enabled ? L"New matches land in the first folder. Older ones are shrunk and move to the second."
-                           : L"New matches land in the first folder. Older ones move to the second.", 194, 19);
+  title(L"Where should recordings go?", 128, 50);
+  sub(cfg_.archive_enabled ? L"New recordings land in the first folder. Older ones are shrunk and move to the second."
+                           : L"New recordings land in the first folder. Older ones move to the second.", 194, 19);
   auto card = [&](float y, const wchar_t* what, const std::wstring& dir, const wchar_t* tag, int id) {
     panel(rect(272, y, 736, 134));
     cv_.text(what, rect(302, y + 24, 300, 21), 14.5f, kQuiet);
@@ -1640,7 +1640,7 @@ void SetupWindow::folders_page() {
 
 void SetupWindow::space_page() {
   title(L"How much space can we use?", 118, 50);
-  sub(L"When it\u2019s full, the oldest matches make room. Ones you keep are never removed.", 184, 19);
+  sub(L"When it\u2019s full, the oldest recordings make room. Ones you keep are never removed.", 184, 19);
   auto card = [&](float y, const std::wstring& what, int gb, double all, double each, bool shrunk, int id) {
     panel(rect(272, y, 736, 162));
     cv_.text(what, rect(302, y + 22, 420, 21), 14.5f, kQuiet);
@@ -1658,7 +1658,7 @@ void SetupWindow::space_page() {
 
 void SetupWindow::start_page() {
   title(L"Start with your PC?", 196, 50);
-  sub(L"Then no match is missed, even when you forget about us.", 266, 19);
+  sub(L"Then no game is missed, even when you forget about us.", 266, 19);
   panel(rect(352, 326, 576, 176));
   const wchar_t* rows[] = {L"Opens quietly in the tray, no window", L"Only records when a game starts", L"Change it any time in Settings"};
   const char* icons[] = {kTray, kRing, kKnobs};

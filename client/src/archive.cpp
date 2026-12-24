@@ -642,7 +642,7 @@ bool ArchiveWorker::compress_one(const Config& c) {
       fs::remove(tmp, ec);
       log_warn("archive: Windows can't play {} here; original kept", c.archive_codec);
       unplayable_ = c.archive_codec;
-      set_status(std::format("This PC can't play {}, so old matches stay as they are", codec_name(c.archive_codec)));
+      set_status(std::format("This PC can't play {}, so old recordings stay as they are", codec_name(c.archive_codec)));
       auto s = load_session(cd.dir / L"session.json");
       if (s) {
         s->extra["archive"] = {{"skipped", "can't be played on this PC"}, {"tried", c.archive_codec}, {"at", utc_iso(unix_ms())}};

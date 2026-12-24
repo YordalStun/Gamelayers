@@ -60,7 +60,7 @@ double hour_gb_archived(const Config& c) {
 
 std::string hours_text(double gb, double each, bool shrunk) {
   const double h = each > 0 ? gb / each : 0;
-  const std::string tail = shrunk ? ", shrunk" : " of matches";
+  const std::string tail = shrunk ? ", shrunk" : " of games";
   if (h < 1.5) return "about an hour" + tail;
   return std::format("about {:.0f} hours{}", h < 20 ? std::floor(h) : h < 100 ? std::floor(h / 5) * 5 : std::floor(h / 10) * 10, tail);
 }

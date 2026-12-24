@@ -611,7 +611,7 @@ void App::detect() {
     other_seen_ = 0;
   }
   if (++other_seen_ < 3) return;
-  other_ = GameEntry{games::slug(og->name), og->name, og->exe, true};
+  other_ = GameEntry{og->id, og->name, og->exe, true};
   log_info("recording a game without a game pack: {} ({})", og->name, og->exe);
   other_seen_ = 0;
   start_recording({&other_, og->pid, og->hwnd});

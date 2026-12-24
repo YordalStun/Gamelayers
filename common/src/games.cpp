@@ -31,7 +31,9 @@ bool is_never_a_game(std::string_view exe_in) {
       "mstsc.exe", "msrdc.exe", "vmware.exe", "virtualboxvm.exe", "photos.exe", "microsoft.photos.exe",
       // creative apps that use the GPU
       "blender.exe", "unity.exe", "unrealeditor.exe", "photoshop.exe", "afterfx.exe", "premiere pro.exe",
-      "resolve.exe", "davinci resolve.exe"};
+      "resolve.exe", "davinci resolve.exe", "blender-launcher.exe",
+      // Wallpaper Engine, SteamVR
+      "wallpaper32.exe", "wallpaper64.exe", "ui32.exe", "vrmonitor.exe", "vrcompositor.exe", "vrdashboard.exe"};
   for (auto* n : never)
     if (exe == n) return true;
   return false;
@@ -77,6 +79,46 @@ std::string display_name(std::string_view description, std::string_view product,
   if (auto dot = stem.rfind('.'); dot != std::string::npos) stem.erase(dot);
   stem = tidy(stem);
   return stem.empty() ? std::string("Game") : stem;
+}
+
+std::string manifest_name(std::string_view acf, std::string_view folder) {
+  // "installdir"		"Counter-Strike Global Offensive"
+  auto value = [&](std::string_view key) {
+    std::string out;
+    auto at = to_lower(std::string(acf)).find("\"" + std::string(key) + "\"");
+    if (at == std::string::npos) return out;
+    at = acf.find('"', at + key.size() + 2);
+    if (at == std::string_view::npos) return out;
+    for (++at; at < acf.size() && acf[at] != '"'; ++at) {
+      if (acf[at] == '\\' && at + 1 < acf.size()) ++at;
+      out += acf[at];
+    }
+    return out;
+  };
+  if (to_lower(value("installdir")) != to_lower(std::string(folder))) return {};
+  std::string name = value("name");
+  for (std::string_view mark : {"\u2122", "\u00AE", "\u00A9"})
+    for (size_t at; (at = name.find(mark)) != std::string::npos;) name.erase(at, mark.size());
+  return trim(name);
+}
+
+std::string steam_name(const std::filesystem::path& exe_path) {
+  namespace fs = std::filesystem;
+  auto low = [](const fs::path& p) { auto s = p.filename().u8string(); return to_lower(std::string(s.begin(), s.end())); };
+  // <library>/steamapps/common/<folder>/.../game.exe
+  for (fs::path dir = exe_path.parent_path(); dir.has_parent_path() && dir != dir.parent_path(); dir = dir.parent_path()) {
+    const fs::path common = dir.parent_path(), apps = common.parent_path();
+    if (low(common) != "common" || low(apps) != "steamapps") continue;
+    const auto folder = dir.filename().u8string();
+    std::error_code ec;
+    for (fs::directory_iterator it(apps, ec), end; !ec && it != end; it.increment(ec)) {
+      if (!low(it->path()).starts_with("appmanifest_")) continue;
+      if (auto text = read_file(it->path()))
+        if (auto n = manifest_name(*text, std::string(folder.begin(), folder.end())); !n.empty()) return n;
+    }
+    return {};
+  }
+  return {};
 }
 
 std::string slug(std::string_view name) {

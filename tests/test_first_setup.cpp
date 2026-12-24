@@ -43,9 +43,9 @@ TEST("first setup: sizes and hours in words") {
   CHECK_EQ(space_text(180), std::string("180 GB"));
   CHECK_EQ(space_text(1640), std::string("1.6 TB"));
   CHECK_EQ(space_text(999.9), std::string("999 GB"));
-  CHECK_EQ(hours_text(100, 4.7, false), std::string("about 20 hours of matches"));
+  CHECK_EQ(hours_text(100, 4.7, false), std::string("about 20 hours of games"));
   CHECK_EQ(hours_text(300, 1.6, true), std::string("about 180 hours, shrunk"));
-  CHECK_EQ(hours_text(5, 4.7, false), std::string("about an hour of matches"));
+  CHECK_EQ(hours_text(5, 4.7, false), std::string("about an hour of games"));
   Config c = Config::defaults();
   CHECK(hour_gb(c) > 4.4 && hour_gb(c) < 5);
   c.archive_codec = "av1";

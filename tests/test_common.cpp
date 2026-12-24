@@ -1,9 +1,12 @@
 #include "testing.h"
+#define FAIL(what) gltest::fail(__FILE__, __LINE__, what)
 #include <array>
 #include <atomic>
 #include <chrono>
 #include <filesystem>
+#include <fstream>
 #include <memory>
+#include <set>
 #include <thread>
 #include "gl/background.h"
 #include "gl/config.h"
@@ -373,6 +376,138 @@ TEST("games: names for games without a game pack") {
   CHECK(games::is_never_a_game("LeagueClientUx.exe"));
   CHECK(!games::is_never_a_game("League of Legends.exe"));
   CHECK(!games::is_never_a_game("FSD-Win64-Shipping.exe"));
+}
+
+TEST("games: every game has ten lines that read well after a number") {
+  std::set<std::string_view> all;
+  CHECK(games::all_lines().size() >= 340);
+  for (auto& g : games::all_lines()) {
+    const std::string who(g.names[0]);
+    if (g.lines.size() != 10) FAIL(who + ": not ten lines");
+    std::set<std::string_view> own(g.lines.begin(), g.lines.end());
+    if (own.size() != g.lines.size()) FAIL(who + ": the same line twice");
+    for (auto l : g.lines) {
+      if (l.empty() || l.size() > 48) FAIL(who + ": too long: " + std::string(l));
+      // "45 66 days to live" doesn't read; "45 0/10 power spikes" was liked.
+      if (std::isdigit((unsigned char)l[0]) && !l.starts_with("0/10")) FAIL(who + ": starts with a number: " + std::string(l));
+    }
+    for (auto n : g.names) {
+      if (!all.insert(n).second) FAIL(std::string(n) + ": listed twice");
+      if (games::lines_for(n) != &g) FAIL(std::string(n) + ": finds another game's lines");
+    }
+  }
+}
+
+TEST("games: the whole wish list has lines, and its tools are never recorded") {
+  static const char* wanted[] = {
+      "Counter-Strike 2", "Dota 2", "Path of Exile 2", "PUBG: BATTLEGROUNDS", "ROB RUN", "Deadlock", "Bongo Cat", "Team Fortress 2",
+      "Tom Clancy's Rainbow Six Siege", "Crab Game", "Marvel Rivals", "Slay the Spire 2", "Call of Duty\302\256", "Wallpaper Engine",
+      "Apex Legends\342\204\242", "Warframe", "TBH: Task Bar Hero", "Rust", "AION 2", "Limbus Company", "VRChat", "War Thunder", "Overwatch\302\256",
+      "Stardew Valley", "Dead by Daylight", "Palworld", "Cyberpunk 2077", "Baldur's Gate 3", "Red Dead Redemption 2", "Left 4 Dead 2",
+      "HELLDIVERS\342\204\242 2", "Grand Theft Auto V Enhanced", "Geometry Dash", "Crosshair X", "Project Zomboid", "ARC Raiders",
+      "EA SPORTS FC\342\204\242 27", "Hollow Knight: Silksong", "Delta Force", "WARDOGS", "ARK: Survival Ascended", "Terraria", "ELDEN RING", "DayZ",
+      "Sid Meier\342\200\231s Civilization\302\256 VI", "Football Manager 27", "Grand Theft Auto V Legacy", "The Binding of Isaac: Rebirth",
+      "The Elder Scrolls V: Skyrim Special Edition", "RimWorld", "Probably Stolen - Cyberpunk Shopkeeper Sim", "Hearts of Iron IV", "Valheim",
+      "Battlefield\342\204\242 6", "Melvor Idle 2: A RuneScape Adventure", "Mount & Blade II: Bannerlord", "The Sims\342\204\242 4", "tModLoader",
+      "Moon Sweepers", "Garry's Mod", "Rocket League\302\256", "Monster Hunter Wilds", "MapleStory", "Don't Starve Together", "FINAL FANTASY XIV Online",
+      "The Isle", "Dirt Town", "R.E.P.O.", "Total War: WARHAMMER III", "Destiny 2", "Age of Empires II: Definitive Edition", "NARAKA: BLADEPOINT",
+      "7 Days to Die", "BeamNG.drive", "Escape from Tarkov", "Enshrouded", "Unturned", "Phantom Blade Zero", "OBS Studio", "Blender", "Satisfactory",
+      "Black Desert", "Dressmaker", "Marathon", "Euro Truck Simulator 2", "EA SPORTS FC\342\204\242 26", "Hollow Knight", "Crusader Kings III",
+      "Wuthering Waves", "Schedule I", "The Witcher 3: Wild Hunt \342\200\224 Remastered", "THE FINALS",
+      "\345\245\207\345\205\275\346\235\202\350\264\247\351\223\272", "Farming Simulator 25", "Warhammer 40,000: Dawn of War IV", "ARK: Survival Evolved",
+      "PEAK", "NBA 2K27", "Stellaris", "Sid Meier's Civilization\302\256 V", "Fortnite", "Minecraft", "Roblox", "League of Legends", "VALORANT",
+      "Teamfight Tactics", "World of Warcraft", "Diablo IV", "Hearthstone", "StarCraft II", "Heroes of the Storm", "Genshin Impact", "Honkai: Star Rail",
+      "Zenless Zone Zero", "Old School RuneScape", "RuneScape", "World of Tanks", "World of Warships", "Forza Horizon 6", "Gears of War: E-Day",
+      "Halo Infinite", "Sea of Thieves", "Microsoft Flight Simulator 2024", "Starfield", "DOOM: The Dark Ages", "Call of Duty: Modern Warfare 4",
+      "Assassin's Creed Black Flag Resynced", "Anno 1800", "The Division 2", "Watch Dogs: Legion", "Alan Wake 2", "Fall Guys", "Trackmania",
+      "Magic: The Gathering Arena", "Star Wars: The Old Republic", "Guild Wars 2", "EVE Online", "Albion Online", "iRacing", "Assetto Corsa Competizione",
+      "Star Citizen", "Tarkov Arena", "Smite 2", "Rogue Company", "Dragon Age: The Veilguard", "Star Wars Jedi: Survivor", "It Takes Two", "F1 25",
+      "Dead Space", "Resident Evil Requiem", "PlanetSide 2", "Monster Hunter: World", "Prison Architect", "3DMark", "Phasmophobia", "Evolve Stage 2",
+      "OpenTTD", "Lethal Company", "Portal 2", "Cities: Skylines", "Space Engineers", "Dying Light 2: Reloaded Edition", "Planet Coaster",
+      "The Last of Us\342\204\242 Part I", "Arma 2: Operation Arrowhead", "Far Cry\302\256 3", "Haste", "Rise of the Tomb Raider",
+      "Horizon Forbidden West\342\204\242 Complete Edition", "London 2012: The Official Video Game of the Olympic Games", "The Elder Scrolls V: Skyrim",
+      "Mirror's Edge", "Tomb Raider", "Guns of Icarus Online", "Risk of Rain 2", "Movavi Video Converter 2024", "Rocksmith\302\256 2014 Edition - Remastered",
+      "Assassin's Creed IV Black Flag", "Far Cry\302\256 3 Blood Dragon", "Just Cause 2: Multiplayer Mod", "Dirty Bomb", "Raft", "Big Walk", "Overcooked! 2",
+      "Bully: Scholarship Edition", "Robocraft", "Natural Selection 2", "Game Dev Tycoon", "Borderlands 2", "DEAD OR ALIVE 6", "Battlerite", "Among Us",
+      "Chivalry: Medieval Warfare", "Abiotic Factor", "RollerCoaster Tycoon 3: Platinum!", "Just Cause 3", "Sanctum 2", "Crazy Machines 2",
+      "The Jackbox Party Pack 6", "GONE Fishing", "Cry of Fear", "Warface: Clutch", "Spectre Divide", "Horizon Zero Dawn\342\204\242 Complete Edition",
+      "SMITE", "Tom Clancy's Ghost Recon Future Soldier", "Loadout", "Just Cause 2", "The Forest",
+      "BIT.TRIP Presents... Runner2: Future Legend of Rhythm Alien", "No More Room in Hell", "THE FINALS PLAYTEST",
+      "Monster Hunter Wilds: Ascendance Beta test", "Besiege", "ROUNDS", "UNO", "Paladins", "Battlefield: Bad Company\342\204\242 2", "Arma 2",
+      "Blacklight: Retribution", "Dustforce", "Insurgency", "Awesomenauts", "The Jackbox Megapicker", "The Ship", "Infestation: The New Beginning",
+      "Happy Wars", "Beat Saber", "Portal", "Gunpoint", "Worms Revolution", "Half-Life 2", "Crawl", "Driver San Francisco", "Subterror",
+      "Tiny Tina's Assault on Dragon Keep: A Wonderlands One-shot Adventure", "Slender: The Arrival", "Star Wars: Battlefront 2 (Classic, 2005)",
+      "Sir, You Are Being Hunted", "The Long Drive", "Titanfall\302\256 2", "ORION: Prelude", "Hitman: Absolution", "SYNCED", "Predator: Hunting Grounds",
+      "NieR:Automata\342\204\242", "ENDLESS Dungeon\342\204\242 \342\200\223 Closed Beta", "Ghostbusters: Sanctum of Slime", "skate.", "theHunter Classic",
+      "NEOTOKYO\302\260", "The Jackbox Party Pack 8", "Memoir '44 Online", "Super Splatters", "Dead Space 2", "Heroes & Generals", "DEEP SPACE WAIFU",
+      "Sven Co-op", "Trine 2", "The Jackbox Survey Scramble", "Intralism", "Dino D-Day", "Hextech Mayhem: A League of Legends Story\342\204\242",
+      "Hotline Miami", "Ace of Spades", "Reus", "Ultra Street Fighter IV", "ZOMBI", "Rayman Origins", "SCP: Secret Laboratory", "Google Earth VR",
+      "The Jackbox Party Pack", "Viscera Cleanup Detail: Santa's Rampage", "Fallen Earth Classic", "HAWKEN", "The Jackbox Party Pack 7", "Worms Crazy Golf",
+      "Counter-Strike:Global Offensive", "Killing Floor 2", "Drawful 2", "Geometry Wars: Retro Evolved", "Thief", "Wreckfest", "Sniper Elite 3",
+      "Portal 2 - The Final Hours", "Vegas Infinite by PokerStars", "The Lab", "DiRT Rally 2.0", "DiRT Rally", "Outlast",
+      "Wreckfest Throw-A-Santa + Sneak Peek 2.0", "Sportsfriends", "PAC-MAN Championship Edition DX+",
+      "Middle-earth\342\204\242: Shadow of Mordor\342\204\242", "LIV", "One-armed robber", "Street Fighter V", "DLC Quest", "FragPunk", "Hand Simulator",
+      "The Darkness II", "Once Human", "ACE - Arena: Cyber Evolution", "Aperture Desk Job", "The Jackbox Party Pack 5", "Planet Zoo", "Papers, Please",
+      "Cubemen", "DiRT 3 Complete Edition", "The First Descendant", "SNOW", "Archeblade", "Arma: Cold War Assault Remastered", "Helltaker",
+      "The Jackbox Party Pack 4", "Race: The WTCC Game", "Shelter 2", "YouTube VR", "The Binding of Isaac", "Defiance", "TUG", "House Flipper",
+      "Aperture Hand Lab", "Arma 2: DayZ Mod", "Monaco", "Muse Dash", "Space Hack", "Half-Life 2 RTX", "The Ship Single Player", "Dead Island: Epidemic",
+      "Tomb Raider: Legend", "VeeR VR", "Crucible", "Firefall", "Loadout Campaign Beta", "Tiny and Big: Grandpa's Leftovers",
+      "Battlefield\342\204\242 6 Open Beta", "Counter-Strike Nexon", "Grow Home", "Arma 2: Free", "Contraption Maker", "The Cycle: Frontier",
+      "Human Fall Flat", "Star Trek Online", "FEZ", "Quake Live", "Cities in Motion", "DeadCore", "Double Action: Boogaloo", "Max Gentlemen", "OlliOlli",
+      "Universe Sandbox Legacy", "Floating Point", "Gear Up", "Highguard", "Movavi Video Editor Plus 2021", "Only If", "Project Highrise",
+      "Prologue: Go Wayback!", "SKYBOX VR Video Player", "140", "ACE COMBAT\342\204\242 ASSAULT HORIZON Enhanced Edition",
+      "Arma 2: Operation Arrowhead Beta (Obsolete)", "Call of Juarez Gunslinger", "Colin McRae Rally", "Dead or Alive 5 Last Round",
+      "Deus Ex: Human Revolution - Director's Cut", "DiRT Showdown", "ENSLAVED\342\204\242: Odyssey to the West\342\204\242 Premium Edition", "GRID",
+      "GRID 2", "GRID Autosport", "Half-Life 2: Deathmatch", "Half-Life Deathmatch: Source", "Hospital Tycoon", "How to Survive", "Kane & Lynch: Dead Men",
+      "Kane & Lynch 2: Dog Days", "La-Mulana", "Lara Croft and the Guardian of Light", "Lost Ark", "MirrorMoon EP", "MURDERED: SOUL SUSPECT\342\204\242",
+      "NeuroVoider", "Operation Flashpoint: Dragon Rising", "Operation Flashpoint: Red River", "Overlord", "Overlord: Raising Hell", "Overlord II",
+      "Paladins - Public Test", "Pixel Piracy", "Planar Conquest", "PlanetSide 2 - Test", "Platformines", "Quake Champions", "RACE: Caterham Expansion",
+      "Ridge Racer\342\204\242 Unbounded", "Rise of the Argonauts", "Rust - Staging Branch", "The Ship Tutorial", "Sleeping Dogs\342\204\242",
+      "SMITE - Public Test", "Startopia", "Super Meat Boy"};
+  int games_n = 0, tools = 0;
+  for (auto* n : wanted) {
+    const bool tool = games::is_tool(n);
+    tools += tool;
+    games_n += !tool;
+    if (!tool && !games::lines_for(n)) FAIL(std::string(n) + ": no lines");
+  }
+  CHECK_EQ(games_n, 392);
+  CHECK_EQ(tools, 12);
+}
+
+TEST("games: what a number of recordings is called") {
+  std::set<std::string> week;
+  for (int day = 20'000; day < 20'010; ++day) {
+    const auto t = games::recordings_text("Counter-Strike 2", 45, day);
+    CHECK(t.starts_with("45 "));
+    week.insert(t);
+  }
+  CHECK_EQ((int)week.size(), 10);  // another one every day, all of them in ten
+  CHECK_EQ(games::recordings_text("Counter-Strike 2", 45, 20'000), games::recordings_text("counter-strike 2", 45, 20'000));
+  CHECK(games::recordings_text("Rust", 1, 3).starts_with("First of many "));
+  CHECK_EQ(games::recordings_text("A game nobody knows", 45, 3), std::string("45 recordings"));
+  CHECK_EQ(games::recordings_text("A game nobody knows", 1, 3), std::string("1 recording"));
+  CHECK(games::lines_for("Minecraft 1.21.4 - Singleplayer") == games::lines_for("Minecraft"));
+  CHECK(games::lines_for("Minecraft* 1.21.4") == games::lines_for("Minecraft"));
+  CHECK(games::lines_for("Portal Knights") == nullptr);  // another game, not Portal
+  CHECK(games::lines_for("Portal 2") != games::lines_for("Portal"));
+  CHECK(games::lines_for("") == nullptr);
+  CHECK(!games::is_tool("Live A Live"));
+  CHECK(!games::is_tool("Rust"));
+}
+
+TEST("games: Steam's own name for a game") {
+  const char* acf = "\"AppState\"\n{\n\t\"appid\"\t\t\"3472040\"\n\t\"name\"\t\t\"NBA 2K27\\\"X\\\"\xE2\x84\xA2\"\n\t\"installdir\"\t\t\"NBA 2K27\"\n}\n";
+  CHECK_EQ(games::manifest_name(acf, "nba 2k27"), std::string("NBA 2K27\"X\""));
+  CHECK_EQ(games::manifest_name(acf, "Rust"), std::string());
+  const fs::path lib = fs::temp_directory_path() / "gl-steam-names" / "steamapps";
+  fs::create_directories(lib / "common" / "FSD Folder" / "Binaries" / "Win64");
+  std::ofstream(lib / "appmanifest_1.acf") << "\"AppState\" { \"name\" \"Other\" \"installdir\" \"Other\" }";
+  std::ofstream(lib / "appmanifest_548430.acf") << "\"AppState\" { \"name\" \"Deep Rock Galactic\" \"installdir\" \"FSD Folder\" }";
+  CHECK_EQ(games::steam_name(lib / "common" / "FSD Folder" / "Binaries" / "Win64" / "FSD-Win64-Shipping.exe"), std::string("Deep Rock Galactic"));
+  CHECK_EQ(games::steam_name(lib / "common" / "Gone" / "gone.exe"), std::string());
+  CHECK_EQ(games::steam_name(fs::temp_directory_path() / "game.exe"), std::string());
+  fs::remove_all(lib.parent_path());
 }
 
 #include "gl/audio_match.h"

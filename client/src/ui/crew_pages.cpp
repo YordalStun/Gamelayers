@@ -356,7 +356,7 @@ void CrewView::paint_pick() {
   title(q ? L"Pick a clip for " + widen(q->requester_name) : std::wstring(L"Share a clip with the crew"),
         q ? L"They asked: \u201c" + widen(q->note) + L"\u201d" : std::wstring(L"Everyone in the crew can watch it. It\u2019s sent exactly as you saved it."));
   if (clips_.empty()) {
-    empty_note(L"You haven\u2019t saved any clips yet. Open a match, press \u2702 Make a clip or save one of its highlights, then come back here.");
+    empty_note(L"You haven\u2019t saved any clips yet. Open a recording, press \u2702 Make a clip or save one of its highlights, then come back here.");
     return;
   }
   for (auto& c : clips_) {
