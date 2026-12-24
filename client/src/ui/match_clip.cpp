@@ -13,24 +13,13 @@
 
 namespace gl::ui {
 
-namespace {
-
-constexpr UINT32 kWell = 0x0A0818, kWarn = 0xFDBA74, kSoft = 0xA9A4C4;
-constexpr float kLineH = 34, kRunH = 44, kStripH = 60, kRulerH = 20, kActsH = 40;
-constexpr ULONGLONG kQuietMs = 2400;  // full screen: this long without a touch, and only the video is left
-
-constexpr const char* kIconBack = "M12 5a8 8 0 1 1-7.6 5.5M12 1.5 8.4 5 12 8.5";
-constexpr const char* kIconOn = "M12 5a8 8 0 1 0 7.6 5.5M12 1.5 15.6 5 12 8.5";
-constexpr const char* kIconFull = "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5";
-constexpr const char* kIconSmall = "M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5";
-constexpr const char* kIconPlay = "M7 4.5 20 12 7 19.5Z";
-constexpr const char* kIconPause = "M7 5h3.6v14H7ZM13.4 5H17v14h-3.6Z";
-constexpr const char* kIconSpeaker = "M4 9.5h3.5L12 5.5v13l-4.5-4H4Z";
-constexpr const char* kIconSound = "M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11";
-constexpr const char* kIconSilent = "M16 9.5l5 5M21 9.5l-5 5";
+const char* const kIconSpeaker = "M4 9.5h3.5L12 5.5v13l-4.5-4H4Z";
+const char* const kIconSound = "M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11";
+const char* const kIconSilent = "M16 9.5l5 5M21 9.5l-5 5";
+const char* const kIconSliders = "M6 4v6M6 15v5M3 12.5h6M12 4v3M12 12v8M9 9.5h6M18 4v9M18 18v2M15 15.5h6";
 
 // A picture made of lines, 24 x 24, drawn `size` large.
-void icon(Canvas& c, const char* d, float x, float y, float size, UINT32 col, float a = 1, bool filled = false, float width = 1.8f) {
+void icon(Canvas& c, const char* d, float x, float y, float size, UINT32 col, float a, bool filled, float width) {
   static std::map<const char*, ComPtr<ID2D1PathGeometry>> known;
   auto& g = known[d];
   if (!g) g = svg_path(d);
@@ -55,6 +44,24 @@ void meter(Canvas& c, D2D1_RECT_F r, D2D1_POINT_2F a, D2D1_POINT_2F b) {
   c.rt()->FillRoundedRectangle({r, 4, 4}, br.Get());
 }
 
+// Half as loud is still a long way up.
+float loudness(const std::vector<float>& levels, int track) {
+  const float v = track >= 0 && (size_t)track < levels.size() ? levels[(size_t)track] : 0.f;
+  return std::clamp(((v > 0 ? 20 * std::log10(v) : -60.f) + 54) / 54, 0.f, 1.f);
+}
+
+namespace {
+
+constexpr float kLineH = 34, kRunH = 44, kStripH = 60, kRulerH = 20, kActsH = 40;
+constexpr ULONGLONG kQuietMs = 2400;  // full screen: this long without a touch, and only the video is left
+
+constexpr const char* kIconBack = "M12 5a8 8 0 1 1-7.6 5.5M12 1.5 8.4 5 12 8.5";
+constexpr const char* kIconOn = "M12 5a8 8 0 1 0 7.6 5.5M12 1.5 15.6 5 12 8.5";
+constexpr const char* kIconFull = "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5";
+constexpr const char* kIconSmall = "M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5";
+constexpr const char* kIconPlay = "M7 4.5 20 12 7 19.5Z";
+constexpr const char* kIconPause = "M7 5h3.6v14H7ZM13.4 5H17v14h-3.6Z";
+
 // Behind the buttons over a video: nothing at the top, dark enough to read on from the timeline down.
 void shade(Canvas& c, float top, float W, float bottom) {
   c.fade({0, top, W, top + 74}, 0x05040C, 0.f, 0.74f);
@@ -76,7 +83,7 @@ std::wstring tenths(int64_t ms) {
 }
 
 HCURSOR cursor_for(int id) {
-  const bool sideways = id == H_CLIP_IN || id == H_CLIP_OUT || id == H_PIECE;
+  const bool sideways = id == H_CLIP_IN || id == H_CLIP_OUT || id == H_PIECE || id == H_CUT;
   return LoadCursorW(nullptr, sideways ? IDC_SIZEWE : id == H_SAVE_NAME ? IDC_IBEAM : id ? IDC_HAND : IDC_ARROW);
 }
 
@@ -91,6 +98,7 @@ void LibraryWindow::start_clip_mode() {
   if (player_.is_open()) mid = pos_ms();
   else if (!e->s.highlights.empty()) mid = (e->s.highlights[0].start_ms + e->s.highlights[0].end_ms) / 2;
   // Still inside the clip you were working on? Then that one goes on.
+  const bool same = clip_.match == e->s.id && mid >= clip_.edit.in() && mid <= clip_.edit.out();
   if (clip_.match != e->s.id || mid < clip_.edit.in() || mid > clip_.edit.out()) {
     const int64_t in = std::clamp<int64_t>(mid - 15'000, 0, std::max<int64_t>(0, dur - ClipEdit::kShortest));
     clip_.edit = ClipEdit(in, std::clamp<int64_t>(mid + 15'000, in + ClipEdit::kShortest, dur), dur);
@@ -99,9 +107,15 @@ void LibraryWindow::start_clip_mode() {
     // A super wide screen fills the clip like every other video. A screen that's nearly as wide as that keeps its own shape.
     clip_.edit.set_view(0, 0.5f, !is_wide(sw, sh));
   }
-  clip_.edit.one_view(owner_of(angle_id_));
+  // With everyone's view on, a clip can go from one to the other. It starts with the one that's big now.
+  if (!multicam_ || !same || !clip_.edit.crew()) {
+    clip_.edit.one_view(owner_of(angle_id_));
+    if (multicam_) clip_.edit.set_view(0, 0.5f, false);  // next to the others it fills the frame like they do
+  }
   clip_.on = true;
   clip_.preview = false;
+  clip_.shown = clip_.edit.part_at(mid);
+  clip_.sel = clip_.pressed = -1;
   fit_strip();
   int64_t at = std::clamp<int64_t>(mid, 0, dur);
   if (!player_.is_open() && !demo_here_ && open_at(&at, true)) player_.show(at);
@@ -112,8 +126,8 @@ void LibraryWindow::start_clip_mode() {
 void LibraryWindow::stop_clip_mode() {
   if (!clip_.on) return;
   clip_.on = clip_.preview = clip_.mixer_open = false;
-  clip_.sound.close();
-  clip_.sound_of.clear();
+  clip_.sound = nullptr;
+  clip_.sounds.clear();
   player_.mute(false);
   player_.piece({0, 0, 1, 1});
   set_pace();
@@ -134,46 +148,62 @@ void LibraryWindow::fit_strip() {
 
 // How large the picture of the view you're seeing is.
 std::pair<int, int> LibraryWindow::picture_size() const {
-  const Entry* e = match();
-  if (e && angle_id_.empty() && !e->s.files.empty()) {
-    const int64_t t = pos_ms();
-    const MediaFile* f = &e->s.files.front();
-    for (auto& x : e->s.files) if (t >= x.start_ms) f = &x;
-    if (f->width > 0 && f->height > 0) return {f->width, f->height};
-  }
-  return {1920, 1080};
+  const Frame f = frame_of(angle_id_, pos_ms());
+  return {f.in.w, f.in.h};
 }
 
 bool LibraryWindow::is_wide(int w, int h) { return h > 0 && (double)w / h > 1.9; }
-static bool own_shape(int w, int h) { return h > 0 && std::abs((double)w / h - 16.0 / 9) > 0.03; }
 
 // ---------------------------------------------------------------- its sound
 
-std::vector<ClipTrack> LibraryWindow::sound_tracks() const {
+std::vector<ClipTrack> LibraryWindow::sound_tracks() const { return tracks_of(angle_id_); }
+
+std::vector<ClipTrack> LibraryWindow::tracks_of(const std::string& id) const {
   const Entry* e = match();
-  if (e && angle_id_.empty()) return clip_tracks(e->s);
-  return {{0, ClipSound::All}};  // a friend's copy has one track
+  if (e && id.empty()) return clip_tracks(e->s);
+  for (auto& v : crew().videos) if (v.id == id) return clip_tracks(v.tracks);
+  return {{0, ClipSound::All}};
 }
 
 // What the sliders say, while it plays: the video itself is silent then, and the tracks play next to it.
 void LibraryWindow::hear() {
   if (!clip_.on || !player_.is_open()) return;
   player_.mute(true);
-  if (clip_.sound_of != player_.file()) {
-    clip_.sound_of = player_.file();
-    clip_.sound.close();
-    if (!clip_.sound.open(clip_.sound_of)) log_warn("clip editor: no sound from this recording");
+  const bool on = player_.playing() && !player_.seeking() && scrub_ < 0;
+  // Which files are heard, and where each of them starts in this match.
+  std::map<fs::path, int64_t> want{{player_.file(), INT64_MIN}};
+  if (crew_clip()) {
+    const int64_t t = pos_ms();
+    for (auto& p : clip_.edit.pieces()) {
+      if (std::llabs(p.from_ms - t) > 30'000 && !(p.from_ms <= t && t < p.to_ms)) continue;  // not for a while yet
+      if (const Source s = source_of(view_in_clip(p.part, p.from_ms), p.from_ms); !s.file.empty()) want.emplace(s.file, s.start_ms);
+    }
+  }
+  std::erase_if(clip_.sounds, [&](auto& s) { return !want.contains(s.first); });
+  for (auto& [file, start] : want) {
+    auto& p = clip_.sounds[file];
+    if (!p) {
+      p = std::make_unique<SoundPlayer>();
+      if (!p->open(file)) log_warn("clip editor: no sound from this recording");
+    }
+    if (file == player_.file()) {
+      clip_.sound = p.get();
+      continue;
+    }
+    p->volumes(std::vector<float>(kClipSounds + 1, 0.f));
+    const int64_t at = pos_ms() - start;
+    p->follow(std::max<int64_t>(0, at), on && at >= 0);
   }
   std::vector<float> v;
   std::vector<bool> mono;
-  const ClipMix& m = clip_.edit.mix(clip_.edit.part_at(pos_ms()));
+  const ClipMix& m = clip_.edit.mix(part_now());
   for (auto& t : sound_tracks()) {
     if ((int)v.size() <= t.track) { v.resize((size_t)t.track + 1, 0.f); mono.resize(v.size(), false); }
     v[(size_t)t.track] = m.loud(t.kind);
-    mono[(size_t)t.track] = mic_mono_ && t.kind == ClipSound::Mic;
+    mono[(size_t)t.track] = t.kind == ClipSound::Mic && (mic_mono_ || !angle_id_.empty());
   }
-  clip_.sound.volumes(v, mono);
-  clip_.sound.follow(player_.position_ms(), player_.playing() && !player_.seeking() && scrub_ < 0);
+  clip_.sound->volumes(v, mono);
+  clip_.sound->follow(player_.position_ms(), on);
 }
 
 // ---------------------------------------------------------------- moving through the recording
@@ -210,11 +240,13 @@ void LibraryWindow::press(HWND h, Canvas& c, float x, float y) {
   if (!hit) return;
   switch (hit->id) {
     case H_TIMELINE: drag_ = D_LINE; break;
-    case H_STRIP: drag_ = D_STRIP; break;
+    case H_STRIP: drag_ = D_STRIP; clip_.pressed = -1; break;
+    case H_PART: drag_ = D_STRIP; clip_.pressed = hit->arg; break;
+    case H_CUT: drag_ = D_CUT; clip_.cut = hit->arg; clip_.edit.begin_change(); break;
     case H_CLIP_IN: drag_ = D_IN; clip_.edit.begin_change(); break;
     case H_CLIP_OUT: drag_ = D_OUT; clip_.edit.begin_change(); break;
-    case H_FADER: drag_ = D_FADER; clip_.held = hit->arg; clip_.edit.begin_change(); break;
-    case H_PIECE: drag_ = D_PIECE; clip_.edit.begin_change(); break;
+    case H_FADER: drag_ = D_FADER; clip_.held = hit->arg; clip_.held_part = part_now(); clip_.edit.begin_change(); break;
+    case H_PIECE: drag_ = D_PIECE; clip_.held_part = part_now(); clip_.edit.begin_change(); break;
     case H_SAVE_NAME: drag_ = D_NAME; save_.name.mouse_down(x, GetKeyState(VK_SHIFT) < 0); break;
   }
   if (!drag_) return;
@@ -228,7 +260,7 @@ void LibraryWindow::moved(HWND h, Canvas& c, float x, float y) {
   mouse_x_ = x;
   mouse_y_ = y;
   if (drag_) {
-    const bool line = drag_ == D_LINE || drag_ == D_STRIP || drag_ == D_IN || drag_ == D_OUT;
+    const bool line = drag_ == D_LINE || drag_ == D_STRIP || drag_ == D_IN || drag_ == D_OUT || drag_ == D_CUT;
     if (!dragged_ && line) {
       if (std::fabs(x - press_x_) < 3) return;
       dragged_ = true;
@@ -260,6 +292,10 @@ void LibraryWindow::drag_to(float x, float y) {
   switch (drag_) {
     case D_LINE: scrub_ = time_at(x); break;
     case D_STRIP: scrub_ = strip_time(clip_.strip, clip_.from, clip_.to, x); break;
+    case D_CUT:
+      clip_.edit.move_cut(clip_.cut, strip_time(clip_.strip, clip_.from, clip_.to, x));
+      scrub_ = clip_.edit.parts()[(size_t)clip_.cut].at_ms;
+      break;
     case D_IN:
       clip_.edit.drag_in(strip_time(clip_.strip, clip_.from, clip_.to, x));
       scrub_ = clip_.edit.in();
@@ -274,7 +310,7 @@ void LibraryWindow::drag_to(float x, float y) {
       v = std::clamp(v, 0.f, 1.f);
       if (v > 0.97f) v = 1;
       if (v < 0.03f) v = 0;
-      auto& m = clip_.edit.mix(clip_.edit.part_at(pos_ms()));
+      auto& m = clip_.edit.mix(held_part());
       m.volume[(size_t)clip_.held] = std::round(v * 100) / 100;
       m.muted[(size_t)clip_.held] = false;
       hear();
@@ -285,7 +321,7 @@ void LibraryWindow::drag_to(float x, float y) {
       const auto [sw, sh] = picture_size();
       const CropRect k = crop_to_fill(sw, sh, 16.0 / 9, 0);
       const float w = (r.right - r.left) * (float)k.w / (float)std::max(1, sw), room = (r.right - r.left) - w;
-      const int part = clip_.edit.part_at(pos_ms());
+      const int part = held_part();
       clip_.edit.set_view(part, room > 1 ? (x - r.left - w / 2) / room : 0.5f, false);
       return;
     }
@@ -314,7 +350,11 @@ void LibraryWindow::release(Canvas& c, float x, float y) {
   if (!d) return click(c, x, y);
   if (!dragged_) {
     if (d == D_LINE) click(c, x, y);
-    else go_to(d == D_IN ? clip_.edit.in() : d == D_OUT ? clip_.edit.out() : strip_time(clip_.strip, clip_.from, clip_.to, x));
+    else if (d == D_CUT) go_to(clip_.edit.parts()[(size_t)clip_.cut].at_ms);
+    else if (d == D_STRIP && clip_.pressed >= 0) {
+      clip_.sel = clip_.pressed;
+      go_to(strip_time(clip_.strip, clip_.from, clip_.to, x));
+    } else go_to(d == D_IN ? clip_.edit.in() : d == D_OUT ? clip_.edit.out() : strip_time(clip_.strip, clip_.from, clip_.to, x));
     set_pace();
     return;
   }
@@ -324,6 +364,7 @@ void LibraryWindow::release(Canvas& c, float x, float y) {
   if (d == D_IN || d == D_OUT) fit_strip();
   // Let go of the end while it was playing: the last bit of the clip, to hear if it ends right.
   if (d == D_OUT && was_on_) t = std::max(clip_.edit.in(), clip_.edit.out() - 2000);
+  if (d == D_CUT && was_on_) t = std::max<int64_t>(0, t - 1500);  // and a cut from just before it
   if (was_on_) play_from(t);
   else {
     int64_t at = t;
@@ -343,7 +384,9 @@ void LibraryWindow::clip_tick() {
     drag_to(mouse_x_, mouse_y_);
   }
   send_scrub();
+  frame_picture();
   if (!clip_.on) return;
+  follow_cuts();
   if (clip_.preview) {
     const int64_t t = pos_ms();
     if (!player_.wants_play()) clip_.preview = false;
@@ -353,18 +396,23 @@ void LibraryWindow::clip_tick() {
       toast(L"That\u2019s the clip");
     }
   }
-  frame_picture();
   hear();
 }
 
-// While a clip is made you see the piece that will be in it.
+// While a clip is made you see the piece that will be in it. Next to each other everyone's view fills its
+// place, whatever shape their screen has.
 void LibraryWindow::frame_picture() {
-  if (!clip_.on || !player_.is_open()) return;
-  const auto [sw, sh] = picture_size();
-  const ClipPart& p = clip_.edit.parts()[(size_t)clip_.edit.part_at(pos_ms())];
-  if (p.whole || !own_shape(sw, sh)) return player_.piece({0, 0, 1, 1});
-  const CropRect k = crop_to_fill(sw, sh, 16.0 / 9, p.pan);
-  player_.piece({(float)k.x / sw, (float)k.y / sh, (float)(k.x + k.w) / sw, (float)(k.y + k.h) / sh});
+  if (!player_.is_open()) return;
+  const int64_t t = pos_ms();
+  const auto& parts = clip_.edit.parts();
+  const ClipPart& p = parts[(size_t)part_now()];
+  player_.piece(clip_.on ? piece_of(angle_id_, t, p.pan, p.whole) : piece_of(angle_id_, t, 0.5f, !multicam_));
+  for (auto& c : cams_) {
+    if (!c.p || !c.p->is_open()) continue;
+    float pan = 0.5f;
+    if (clip_.on) for (auto& o : parts) if (o.who == owner_of(c.id)) pan = o.pan;
+    c.p->piece(piece_of(c.id, t, pan, false));
+  }
 }
 
 // ---------------------------------------------------------------- clicks and keys
@@ -375,7 +423,8 @@ bool LibraryWindow::clip_click(int id, int arg) {
     case H_FULL: go_full(!full_); return true;
   }
   if (!clip_.on) return false;
-  const int part = clip_.edit.part_at(pos_ms());
+  if (crew_click(id, arg)) return true;
+  const int part = part_now();
   switch (id) {
     case H_SET_IN:
       clip_.edit.set_in(pos_ms());
@@ -390,6 +439,8 @@ bool LibraryWindow::clip_click(int id, int arg) {
     case H_UNDO:
       if (clip_.edit.can_undo()) {
         clip_.edit.undo();
+        clip_.sel = -1;
+        if (clip_.edit.crew() && !multicam_) crew_mode(true);  // the cuts are back, so everyone is
         fit_strip();
         toast(L"Undone");
       }
@@ -437,6 +488,8 @@ bool LibraryWindow::clip_key(WPARAM k) {
   if (k == VK_ESCAPE && clip_.on) { stop_clip_mode(); return true; }
   if (k == VK_BACK && clip_.on) return true;  // not out of the clip by accident
   if (ctrl) return k == 'Z' && clip_click(H_UNDO, 0);
+  if (crew_clip() && k >= '1' && k <= '9') return crew_click(H_CUT_TO, (int)(k - '1')), true;
+  if (crew_clip() && k == VK_DELETE) return crew_click(H_CUT_REMOVE, 0), true;
   switch (k) {
     case VK_LEFT:
     case VK_RIGHT:
@@ -453,7 +506,7 @@ bool LibraryWindow::clip_key(WPARAM k) {
 
 // ---------------------------------------------------------------- drawing: the page
 
-float LibraryWindow::deck_height() const { return kLineH + 8 + kRunH + (clip_.on ? 10 + kStripH + 4 + kRulerH + 8 + kActsH : 0); }
+float LibraryWindow::deck_height() const { return kLineH + 8 + kRunH + (clip_.on ? 10 + kStripH + 4 + kRulerH + 8 + kActsH + wave_height() + part_height() : 0); }
 
 void LibraryWindow::paint_clip(const Entry& e) {
   const float W = cv_.width(), H = cv_.height();
@@ -465,20 +518,37 @@ void LibraryWindow::paint_clip(const Entry& e) {
   const std::wstring champ = shows_kda(e.stats) ? headline(e.stats) : L"";
   const std::wstring what = w(e.s.game_name) + (champ.empty() ? L"" : L", " + champ) + L", " + when(e.s);
   cv_.text(L"Make a clip", {kPad, y, W - kPad, y + 28}, 17, kText, 1, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_CENTER);
-  cv_.text(what, {W / 2 + 70, y, W - kPad, y + 28}, 13.5f, kMuted, 1, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_TRAILING);
+  float xr = W - kPad;
+  if (multicam_ || faces().size() > 1) {  // friends were there: their views can be in it too
+    const std::wstring t = multicam_ ? L"Only my view" : L"\u25b6  Multicam";
+    const float pw = cv_.text_width(t, 12.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 28;
+    pill({xr - pw, y, xr, y + 28}, t, H_MULTICAM, 0, !multicam_);
+    xr -= pw + 14;
+  }
+  cv_.text(what, {W / 2 + 70, y, xr, y + 28}, 13.5f, kMuted, 1, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_TRAILING);
   y += 38;
 
   // The video and the mixer beside it, as large as the window allows.
   const float deck = deck_height(), room_h = H - y - 14 - deck - 14, room_w = W - 2 * kPad;
+  if (crew_clip() && grid_) {
+    paint_views(cv_, {kPad, y, W - kPad, y + std::max(120.f, room_h)}, true, false);
+    paint_deck(cv_, {kPad, H - 14 - deck, W - kPad, H - 14}, e);
+    return;
+  }
   const float vh = std::max(120.f, std::min(room_h, (room_w - 268 - 16) * 9 / 16)), vw = vh * 16 / 9;
   const float mw = std::clamp(room_w - vw - 16, 240.f, 420.f), x0 = kPad + std::max(0.f, room_w - vw - 16 - mw) / 2;
   video_ = {x0, y, x0 + vw, y + vh};
   cv_.fill(video_, 0x000000, 1, 10);
-  if (!player_.is_open()) {
+  if (demo_here_ && multicam_) paint_tile(cv_, video_, angle_id_);
+  else if (!player_.is_open()) {
     if (!cv_.picture(thumb_of(e.folder, e.s), video_, 10, 0.85f)) cv_.hgrad(video_, 0x1C1836, 0x2A1F4F, 1, 10);
     cv_.hit(video_, H_PLAY);
   }
-  paint_mixer(cv_, {x0 + vw + 16, y, x0 + vw + 16 + mw, y + vh});
+  if (crew_clip())  // whose view it is: the same colour as in the list and on the strip
+    for (auto& f : faces()) if (f.who == owner_of(angle_id_)) cv_.stroke({video_.left - 2.5f, video_.top - 2.5f, video_.right + 2.5f, video_.bottom + 2.5f}, f.color, 1, 11, 3);
+  const D2D1_RECT_F beside{x0 + vw + 16, y, x0 + vw + 16 + mw, y + vh};
+  if (crew_clip()) paint_views(cv_, beside, false, false);
+  else paint_mixer(cv_, beside);
   paint_deck(cv_, {kPad, H - 14 - deck, W - kPad, H - 14}, e);
 }
 
@@ -552,7 +622,7 @@ void LibraryWindow::paint_deck(Canvas& c, D2D1_RECT_F r, const Entry& e) {
     xr -= bw + 8;
   };
   right(full_ ? L"Exit" : L"Full screen", H_FULL, full_ ? kIconSmall : kIconFull, full_ ? L"Esc" : L"F");
-  if (full_ && clip_.on) right(L"Sound", H_SOUND, kIconSpeaker, nullptr);
+  if (full_ && clip_.on && !crew_clip()) right(L"Sound", H_SOUND, kIconSpeaker, nullptr);
   if (!clip_.on) {
     if (e.s.state != SessionState::Recording) right(L"\u2702  Make a clip", H_CLIP_MODE, nullptr, nullptr);
     return;
@@ -564,7 +634,11 @@ void LibraryWindow::paint_deck(Canvas& c, D2D1_RECT_F r, const Entry& e) {
   y += kRunH + 10;
 
   paint_strip(c, {r.left + 16, y, r.right - 16, y + kStripH});
-  y += kStripH + 4 + kRulerH + 8;
+  y += kStripH + wave_height() + 4 + kRulerH + 8;
+  if (const float ph = part_height(); ph > 0) {
+    paint_part(c, {r.left, y, r.right, y + ph - 8});
+    y += ph;
+  }
 
   // What it's made of, and what to do with it.
   const auto& ed = clip_.edit;
@@ -578,6 +652,9 @@ void LibraryWindow::paint_deck(Canvas& c, D2D1_RECT_F r, const Entry& e) {
   act(L"Save clip", H_CLIP_SAVE, true);
   act(clip_.preview ? L"Stop preview" : L"Preview clip", H_CLIP_PREVIEW, false);
   act(L"Undo", H_UNDO, false, ed.can_undo());
+  if (crew_clip() && clip_.sel > 0 && clip_.sel >= (int)ed.parts().size()) clip_.sel = -1;
+  const bool chips = crew_clip() && clip_.sel >= 0;
+  if (chips && r.right - r.left < 1100) return paint_chips(c, {r.left, y, bx - 8, y + kActsH});  // no room for both
   float tx = r.left;
   auto say = [&](const std::wstring& t, bool strong) {
     const auto wt = strong ? DWRITE_FONT_WEIGHT_SEMI_BOLD : DWRITE_FONT_WEIGHT_NORMAL;
@@ -591,6 +668,7 @@ void LibraryWindow::paint_deck(Canvas& c, D2D1_RECT_F r, const Entry& e) {
   say(tenths(ed.out()) + L",", true);
   say(tenths(ed.out() - ed.in()), true);
   say(L"long", false);
+  if (chips) paint_chips(c, {tx + 22, y, bx - 8, y + kActsH});
 }
 
 void LibraryWindow::paint_strip(Canvas& c, D2D1_RECT_F r) {
@@ -599,8 +677,9 @@ void LibraryWindow::paint_strip(Canvas& c, D2D1_RECT_F r) {
   auto xat = [&](int64_t t) { return r.left + (r.right - r.left) * (float)std::clamp((t - clip_.from) / span, 0.0, 1.0); };
   c.fill(r, kWell, 1, 8);
   c.push_clip(r);
-  const int n = std::max(4, (int)std::lround((r.right - r.left) / ((r.bottom - r.top) * 16 / 9)));
-  const float pw = (r.right - r.left) / (float)n;
+  const int n = crew_clip() ? 0 : std::max(4, (int)std::lround((r.right - r.left) / ((r.bottom - r.top) * 16 / 9)));
+  const float pw = (r.right - r.left) / (float)std::max(1, n);
+  if (crew_clip()) paint_blocks(c, r);
   for (int i = 0; i < n; ++i) {
     const int64_t t = clip_.from + (int64_t)(span * (i + 0.5) / n);
     const D2D1_RECT_F p{r.left + pw * i, r.top, r.left + pw * (i + 1) + 0.5f, r.bottom};
@@ -612,7 +691,7 @@ void LibraryWindow::paint_strip(Canvas& c, D2D1_RECT_F r) {
   c.fill({r.left, r.top, a, r.bottom}, kNight, 0.77f);
   c.fill({b, r.top, r.right, r.bottom}, kNight, 0.77f);
   c.pop_clip();
-  c.hit({r.left, r.top - 4, r.right, r.bottom + 4}, H_STRIP);
+  if (!crew_clip()) c.hit({r.left, r.top - 4, r.right, r.bottom + 4}, H_STRIP);  // the parts have their own
   // The clip: a frame with a grip on both ends.
   c.fill({a, r.top - 3, b, r.top}, kCyan);
   c.fill({a, r.bottom, b, r.bottom + 3}, kCyan);
@@ -625,10 +704,12 @@ void LibraryWindow::paint_strip(Canvas& c, D2D1_RECT_F r) {
     c.fill({m - 1, my - 10, m + 1, my + 10}, kNight, 1, 1);
     c.hit({g.left - (i ? 0 : 8), g.top - 6, g.right + (i ? 8 : 0), g.bottom + 6}, i ? H_CLIP_OUT : H_CLIP_IN);
   }
+  const float wave = wave_height();
+  if (wave > 0) paint_waves(c, {r.left, r.bottom + 6, r.right, r.bottom + 2 + wave});
   if (const int64_t pos = pos_ms(); pos >= clip_.from && pos <= clip_.to) {
-    const float x = xat(pos);
-    c.fill({x - 2.5f, r.top - 9, x + 2.5f, r.bottom + 9}, 0x000000, 0.5f, 2);
-    c.fill({x - 1.5f, r.top - 9, x + 1.5f, r.bottom + 9}, 0xFFFFFF, 1, 1.5f);
+    const float x = xat(pos), low = r.bottom + (wave > 0 ? wave + 3 : 9);
+    c.fill({x - 2.5f, r.top - 9, x + 2.5f, low}, 0x000000, 0.5f, 2);
+    c.fill({x - 1.5f, r.top - 9, x + 1.5f, low}, 0xFFFFFF, 1, 1.5f);
     c.circle({x, r.top - 9}, 5.5f, 0xFFFFFF);
   }
   // The time below it, at round moments.
@@ -638,15 +719,15 @@ void LibraryWindow::paint_strip(Canvas& c, D2D1_RECT_F r) {
   for (int64_t t = (clip_.from + step - 1) / step * step; t <= clip_.to; t += step) {
     const float x = xat(t);
     if (x < r.left + 14 || x > r.right - 14) continue;
-    c.text(w(format_duration(t)), {x - 40, r.bottom + 4, x + 40, r.bottom + 4 + kRulerH}, 12, kSoft, 1, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_CENTER);
+    c.text(w(format_duration(t)), {x - 40, r.bottom + 4 + wave, x + 40, r.bottom + 4 + wave + kRulerH}, 12, kSoft, 1, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_CENTER);
   }
 }
 
 // One slider for each sound. The full mix isn't one of them: it's what you get with all of them up.
 void LibraryWindow::paint_mixer(Canvas& c, D2D1_RECT_F r) {
   const auto tracks = sound_tracks();
-  const auto lv = clip_.sound.levels();
-  const int part = clip_.edit.part_at(pos_ms());
+  const auto lv = clip_.sound ? clip_.sound->levels() : std::vector<float>{};
+  const int part = part_now();
   const ClipMix& m = clip_.edit.mix(part);
   c.fill(r, kPanel, full_ ? 0.96f : 1.f, 12);
   const float x0 = r.left + 14, x1 = r.right - 14;
@@ -688,8 +769,7 @@ void LibraryWindow::paint_mixer(Canvas& c, D2D1_RECT_F r) {
     const float v = m.volume[k], loud = m.loud(tracks[(size_t)i].kind);
     const bool off = loud <= 0;
     const size_t t = (size_t)tracks[(size_t)i].track;
-    // Loudness the way ears hear it: half as loud is still a long way up.
-    const float db = t < lv.size() && lv[t] > 0 ? 20 * std::log10(lv[t]) : -60.f, level = std::clamp((db + 54) / 54, 0.f, 1.f);
+    const float level = loudness(lv, (int)t);
     const std::wstring name = w(sound_name(tracks[(size_t)i].kind)), pct = m.muted[k] ? L"Muted" : std::format(L"{}%", (int)std::lround(v * 100));
     const UINT32 ink = off ? 0x8F8AB0 : kText;
     auto mute = [&](float mx, float my) {
@@ -744,14 +824,16 @@ void LibraryWindow::paint_mixer(Canvas& c, D2D1_RECT_F r) {
 
 // A super wide (or tall) screen: which piece of it is in the clip, or all of it.
 void LibraryWindow::paint_piece(Canvas& c, D2D1_RECT_F r, int sw, int sh) {
-  const ClipPart& p = clip_.edit.parts()[(size_t)clip_.edit.part_at(pos_ms())];
+  const ClipPart& p = clip_.edit.parts()[(size_t)held_part()];
   const float h = r.bottom - r.top, pw = std::min(h * (float)sw / (float)sh, (r.right - r.left) * 0.55f), ph = pw * (float)sh / (float)sw;
   const D2D1_RECT_F pic{r.left, r.top + (h - ph) / 2, r.left + pw, r.top + (h + ph) / 2};
   clip_.piece = pic;
   c.fill(pic, kWell, 1, 5);
   const int64_t t = pos_ms();
   const Source src = source_of(angle_id_, t);
-  if (const auto f = frames_.at(src.file, t - src.start_ms)) c.pixels(f->id, f->w, f->h, f->bgra.data(), pic, 5);
+  const D2D1_RECT_F all = piece_of(angle_id_, t, 0.5f, true);
+  if (const auto f = frames_.at(src.file, t - src.start_ms)) c.pixels(f->id, f->w, f->h, f->bgra.data(), pic, 5, 1, &all);
+  else if (demo_here_) paint_tile(c, pic, angle_id_);
   if (!p.whole) {
     const CropRect k = crop_to_fill(sw, sh, 16.0 / 9, p.pan);
     const float s = pw / (float)sw;
@@ -768,7 +850,7 @@ void LibraryWindow::paint_piece(Canvas& c, D2D1_RECT_F r, int sw, int sh) {
     const bool on = p.whole == (i == 1), hov = hover_id_ == H_WHOLE && hover_arg_ == i;
     c.fill(b, on ? 0x17364A : hov ? kPanel2 : kPanel, 1, 7);
     c.stroke(b, on ? kCyan : 0xFFFFFF, on ? 0.9f : 0.12f, 7);
-    c.text(i ? L"Whole screen" : L"Fill the frame", b, 12.5f, kText, 1, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_CENTER);
+    c.text(i ? L"Show everything" : L"Fill the frame", b, 12.5f, kText, 1, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_CENTER);
     c.hit(b, H_WHOLE, i);
     y += bh + 6;
   }
@@ -800,14 +882,15 @@ void LibraryWindow::go_full(bool on) {
       return RegisterClassW(&wc) != 0;
     }();
     (void)known;
-    if (!bar_) bar_ = CreateWindowExW(WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, L"LobbyTapesBar", L"", WS_POPUP, 0, 0, 10, 10, hwnd_, nullptr, inst_, this);
+    for (HWND* b : {&bar_, &side_})
+      if (!*b) *b = CreateWindowExW(WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, L"LobbyTapesBar", L"", WS_POPUP, 0, 0, 10, 10, hwnd_, nullptr, inst_, this);
     bar_a_ = 0;
     GetCursorPos(&cursor_);
     wake();
     SetTimer(hwnd_, TIMER_BAR, 33, nullptr);
   } else {
     KillTimer(hwnd_, TIMER_BAR);
-    if (bar_) ShowWindow(bar_, SW_HIDE);
+    for (HWND b : {bar_, side_}) if (b) ShowWindow(b, SW_HIDE);
     clip_.mixer_open = false;
     bar_a_ = 0;
     SetWindowLongPtrW(hwnd_, GWL_STYLE, style_before_);
@@ -840,7 +923,8 @@ void LibraryWindow::bar_tick() {
   bar_a_ = gone ? 0 : std::clamp(bar_a_ + (show ? 0.25f : -0.12f), 0.f, 1.f);
   if (bar_a_ <= 0) {
     if (was > 0 || IsWindowVisible(bar_)) {
-      ShowWindow(bar_, SW_HIDE);
+      for (HWND b : {bar_, side_}) if (b) ShowWindow(b, SW_HIDE);
+      place_cams();
       tracking_ = false;
       hover_id_ = 0;
       if (!gone) SetCursor(nullptr);
@@ -858,7 +942,7 @@ void LibraryWindow::paint_bar() {
   POINT o{0, 0};
   ClientToScreen(hwnd_, &o);
   const float s = (float)GetDpiForWindow(hwnd_) / 96.f, W = (float)rc.right / s, H = (float)rc.bottom / s;
-  const float deck = deck_height(), mixer = clip_.on && clip_.mixer_open ? 312.f : 0.f, fade = 70, tall = std::min(H, fade + mixer + deck + 26);
+  const float deck = deck_height(), mixer = clip_.on && clip_.mixer_open && !crew_clip() ? 312.f : 0.f, fade = 70, tall = std::min(H, fade + mixer + deck + 26);
   const int w = rc.right, h = (int)std::lround(tall * s);
   if (w < 50 || h < 50) return;
   const HBITMAP bmp = render_dib(w, h, [&](ID2D1RenderTarget* rt) {
@@ -881,6 +965,7 @@ void LibraryWindow::paint_bar() {
   present_layered(bar_, bmp, o.x, o.y + rc.bottom - h, w, h, (BYTE)std::lround(bar_a_ * 255));
   DeleteObject(bmp);
   if (!IsWindowVisible(bar_)) ShowWindow(bar_, SW_SHOWNOACTIVATE);
+  paint_side();
 }
 
 LRESULT CALLBACK LibraryWindow::bar_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
@@ -889,11 +974,12 @@ LRESULT CALLBACK LibraryWindow::bar_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
   if (!self) return DefWindowProcW(h, m, wp, lp);
   return guarded("full screen", [&]() -> LRESULT {
     const float x = self->dip((short)LOWORD(lp)), y = self->dip((short)HIWORD(lp));
+    Canvas& cv = h == self->side_ ? self->side_cv_ : self->bar_cv_;
     switch (m) {
       case WM_MOUSEACTIVATE: return MA_NOACTIVATE;
-      case WM_LBUTTONDOWN: self->wake(); self->press(h, self->bar_cv_, x, y); return 0;
-      case WM_MOUSEMOVE: self->moved(h, self->bar_cv_, x, y); return 0;
-      case WM_LBUTTONUP: self->wake(); self->release(self->bar_cv_, x, y); return 0;
+      case WM_LBUTTONDOWN: self->wake(); self->press(h, cv, x, y); return 0;
+      case WM_MOUSEMOVE: self->moved(h, cv, x, y); return 0;
+      case WM_LBUTTONUP: self->wake(); self->release(cv, x, y); return 0;
       case WM_CAPTURECHANGED: return 0;
       case WM_MOUSELEAVE:
         self->tracking_ = false;
@@ -912,14 +998,17 @@ void LibraryWindow::paint_full(const Entry& e) {
   video_ = {0, 0, W, H};
   if (!player_.is_open()) {
     const float vh = std::min(H, W * 9 / 16), vw = vh * 16 / 9;
-    cv_.picture(thumb_of(e.folder, e.s), {(W - vw) / 2, (H - vh) / 2, (W + vw) / 2, (H + vh) / 2}, 0, 0.9f);
+    const D2D1_RECT_F pic{(W - vw) / 2, (H - vh) / 2, (W + vw) / 2, (H + vh) / 2};
+    if (demo_here_ && multicam_) paint_tile(cv_, pic, angle_id_);
+    else cv_.picture(thumb_of(e.folder, e.s), pic, 0, 0.9f);
     cv_.hit(video_, H_PLAY);
   }
   if (!full_demo_ || save_.open) return;
   // A test picture: what the window over the video would show.
-  const float deck = deck_height(), mixer = clip_.on && clip_.mixer_open ? 312.f : 0.f, top = H - deck - 26 - 70;
+  const float deck = deck_height(), mixer = clip_.on && clip_.mixer_open && !crew_clip() ? 312.f : 0.f, top = H - deck - 26 - 70;
   shade(cv_, top, W, H);
   if (mixer > 0) paint_mixer(cv_, {W - 40 - 420, top - mixer + 10, W - 40, top});
+  if (crew_clip()) paint_views(cv_, side_panel(), false, true);
   paint_deck(cv_, {40, H - 26 - deck, W - 40, H - 26}, e);
 }
 

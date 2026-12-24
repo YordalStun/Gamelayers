@@ -197,22 +197,24 @@ bool Canvas::picture(const std::filesystem::path& file, D2D1_RECT_F r, float rad
   return cover(load(file), r, radius, opacity);
 }
 
-bool Canvas::pixels(unsigned long long id, int w, int h, const unsigned char* bgra, D2D1_RECT_F r, float radius, float opacity) {
+bool Canvas::pixels(unsigned long long id, int w, int h, const unsigned char* bgra, D2D1_RECT_F r, float radius, float opacity, const D2D1_RECT_F* piece) {
   if (mem_.size() > 300 && !mem_.contains(id)) mem_.clear();  // the ones on screen come back at once
   auto& b = mem_[id];
   if (!b) rt_->CreateBitmap({(UINT32)w, (UINT32)h}, bgra, (UINT32)w * 4, D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE)), &b);
-  return cover(b.Get(), r, radius, opacity);
+  return cover(b.Get(), r, radius, opacity, piece);
 }
 
-bool Canvas::cover(ID2D1Bitmap* b, D2D1_RECT_F r, float radius, float opacity) {
+bool Canvas::cover(ID2D1Bitmap* b, D2D1_RECT_F r, float radius, float opacity, const D2D1_RECT_F* piece) {
   if (!b) return false;
   auto sz = b->GetSize();
   const float rw = r.right - r.left, rh = r.bottom - r.top;
   if (sz.width <= 0 || sz.height <= 0 || rw <= 0 || rh <= 0) return false;
   // Cover: crop the source to the box's shape.
-  float sw = sz.width, sh = sz.width * rh / rw;
-  if (sh > sz.height) { sh = sz.height; sw = sz.height * rw / rh; }
-  D2D1_RECT_F src{(sz.width - sw) / 2, (sz.height - sh) / 2, (sz.width + sw) / 2, (sz.height + sh) / 2};
+  const D2D1_RECT_F of = piece ? D2D1_RECT_F{piece->left * sz.width, piece->top * sz.height, piece->right * sz.width, piece->bottom * sz.height} : D2D1_RECT_F{0, 0, sz.width, sz.height};
+  const float ow = of.right - of.left, oh = of.bottom - of.top;
+  float sw = ow, sh = ow * rh / rw;
+  if (sh > oh) { sh = oh; sw = oh * rw / rh; }
+  D2D1_RECT_F src{of.left + (ow - sw) / 2, of.top + (oh - sh) / 2, of.left + (ow + sw) / 2, of.top + (oh + sh) / 2};
   if (radius <= 0) {
     rt_->DrawBitmap(b, r, opacity, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, src);
     return true;

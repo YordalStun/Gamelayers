@@ -47,6 +47,7 @@ struct MediaInfo {
   int width = 0, height = 0;
   int fps = 0;             // pictures a second it was recorded with, also if some were left out
   std::string video_codec;
+  std::string comment;     // what we wrote into it ourselves, see spans_to_text
 };
 std::optional<MediaInfo> probe(const fs::path& path);
 // An .mp4 whose recording never got finished (a crash, a full drive). remux_to_mp4 onto itself repairs it.
@@ -76,8 +77,8 @@ bool cut_with_audio(const fs::path& src, const fs::path& dst, int64_t start_ms, 
 // `max_ms` of the file. Tells a silent track from a working one.
 std::vector<double> audio_levels_db(const fs::path& file, int64_t max_ms = 600'000);
 // Loudness of each audio track (file order) every `win_ms`, in dB clamped to -80..0,
-// for the first `max_ms`. Used to find which track Windows' player calls which.
-std::vector<std::vector<float>> audio_envelopes(const std::filesystem::path& file, int64_t max_ms, int win_ms = 50);
+// up to `max_ms`, from `from_ms` on. Used to find which track Windows' player calls which, and to draw the sound.
+std::vector<std::vector<float>> audio_envelopes(const std::filesystem::path& file, int64_t max_ms, int win_ms = 50, int64_t from_ms = 0);
 bool cut_clip(const fs::path& src, const fs::path& dst, int64_t start_ms, int64_t end_ms, bool all_audio,
               std::string* err = nullptr);
 

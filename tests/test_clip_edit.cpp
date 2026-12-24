@@ -234,3 +234,53 @@ TEST("clip: the last choices are remembered") {
   CHECK(clip_format_from(d.clip_format) == ClipFormat::Mp4Av1);
   CHECK(clip_quality_from("nonsense") == ClipQuality::High);
 }
+
+TEST("clip: a friend gets the same sliders from what the server says about the tracks") {
+  Session s;
+  s.tracks = default_tracks();
+  auto same = [&] {  // the whole recording, as it is
+    return clip_tracks(track_names(s)) == clip_tracks(s);
+  };
+  auto names = [&] {
+    std::vector<std::string> out;
+    for (auto& t : shared_tracks(s)) out.push_back(t.name);
+    return out;
+  };
+  CHECK(same());
+  // The small copy: the mix for watching, and what a clip can turn up and down. Not what else played on that PC.
+  CHECK(names() == (std::vector<std::string>{"Full mix", "Game", "Discord", "Mic"}));
+  CHECK_EQ(shared_tracks(s)[0].track, 0);
+  auto kinds = clip_tracks(names());
+  CHECK_EQ(kinds.size(), (size_t)3);
+  CHECK(kinds[0] == (ClipTrack{1, ClipSound::Game}) && kinds[2] == (ClipTrack{3, ClipSound::Mic}));
+  // The game's own track is silent.
+  nlohmann::json lv = nlohmann::json::array();
+  for (auto& t : s.tracks) lv.push_back(t.source == "game" ? -120.0 : -20.0);
+  s.extra["track_levels"] = lv;
+  CHECK(same());
+  CHECK(names() == (std::vector<std::string>{"Full mix", "Everything but your mic", "Mic"}));
+  s.extra.erase("track_levels");
+  // An older recording: a mix without the mic, and the mic.
+  s.tracks = {{0, "Full mix", "mix"}, {1, "Mic", "mic"}};
+  CHECK(same());
+  CHECK(names() == (std::vector<std::string>{"Everything but your mic", "Mic"}));
+  s.extra["mix_has_mic"] = true;
+  CHECK(same());
+  // From an older version, or nothing known at all: one slider.
+  for (auto& old : {std::vector<std::string>{"Full mix"}, std::vector<std::string>{}}) CHECK(clip_tracks(old) == (std::vector<ClipTrack>{{0, ClipSound::All}}));
+}
+
+TEST("clip: where the picture is inside a friend's video") {
+  const std::vector<PictureSpan> s{{0, {0, 0, 1280, 720}}, {90'000, {160, 0, 960, 720}}, {200'500, {0, 180, 1280, 360}}};
+  const auto t = spans_to_text(s);
+  CHECK(spans_from_text(t) == s);
+  auto at = [&](int64_t ms) { const CropRect r = picture_at(s, ms, 1280, 720); return std::to_string(r.x) + " " + std::to_string(r.y) + " " + std::to_string(r.w) + " " + std::to_string(r.h); };
+  CHECK_EQ(at(0), "0 0 1280 720");
+  CHECK_EQ(at(89'999), "0 0 1280 720");
+  CHECK_EQ(at(90'000), "160 0 960 720");
+  CHECK_EQ(at(500'000), "0 180 1280 360");
+  // Somebody else's comment, or half of ours: the whole frame.
+  for (auto bad : {"", "picture", "picture ", "made with love", "picture 1,2,3", "picture 0,0,0,1280,720x", "picture 0,-4,0,1280,720", "picture 0,0,0,99999999999,720"}) CHECK(spans_from_text(bad).empty());
+  CHECK_EQ(picture_at({}, 5, 640, 360).w, 640);
+  CHECK_EQ(picture_at({{0, {1000, 0, 960, 720}}}, 5, 1280, 720).w, 1280);  // it would stick out: nonsense
+}

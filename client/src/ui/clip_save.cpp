@@ -20,7 +20,7 @@ using nlohmann::json;
 
 namespace {
 
-constexpr UINT32 kSoft = 0xA9A4C4, kWarn = 0xFDBA74, kDiscord = 0x5865F2;
+constexpr UINT32 kDiscord = 0x5865F2;
 
 std::wstring megabytes(int64_t bytes) {
   const double m = (double)bytes / 1e6;
@@ -63,33 +63,57 @@ LibraryWindow::ClipSource LibraryWindow::clip_source() const {
   const auto ms = mates();
   for (const auto& p : clip_.edit.pieces()) {
     const ClipPart& part = clip_.edit.parts()[(size_t)p.part];
-    std::string id;
-    if (part.who == owner_of(angle_id_)) id = angle_id_;
-    else for (auto& m : ms) if (m.owner == part.who) id = view_of(m);
-    const auto tracks = id.empty() && part.who.empty() ? clip_tracks(e->s) : std::vector<ClipTrack>{{0, ClipSound::All}};
+    std::string theirs;
+    for (auto& m : ms) if (m.owner == part.who) theirs = view_of(m);  // the best one that's here
     // A recording comes in more files if the game changed its size.
     for (int64_t t = p.from_ms; t < p.to_ms;) {
-      const Source src = source_of(id, t);
-      if (src.file.empty()) break;
+      std::string id = theirs;
+      Source src = source_of(id, t);
       int64_t end = p.to_ms;
-      if (id.empty()) for (auto& f : e->s.files) if (f.start_ms > t) end = std::min(end, f.start_ms);
+      if (!id.empty() && (src.file.empty() || t < src.start_ms || t >= src.start_ms + src.length_ms)) {
+        if (!src.file.empty() && src.start_ms > t) end = std::min(end, src.start_ms);
+        id.clear();  // they weren't recording then: what you saw
+        src = source_of(id, t);
+      }
+      if (src.file.empty()) break;
+      if (id.empty()) { for (auto& f : e->s.files) if (f.start_ms > t) end = std::min(end, f.start_ms); }
+      else if (const Source next = source_of(id, end - 1); next.file != src.file && next.start_ms > t) end = std::min(end, next.start_ms);
+      else end = std::min(end, src.start_ms + src.length_ms);
+      if (end <= t) end = p.to_ms;
       RenderPiece r;
       r.file = src.file;
       r.from_ms = std::max<int64_t>(0, t - src.start_ms);
       r.to_ms = end - src.start_ms;
       r.pan = part.pan;
       r.whole = part.whole;
-      for (auto& k : tracks) r.sounds.push_back({k.track, k.kind, part.mix.loud(k.kind), mic_mono_ && k.kind == ClipSound::Mic});
+      std::vector<ClipTrack> tracks{{0, ClipSound::All}};
+      if (id.empty()) tracks = clip_tracks(e->s);
+      else for (auto& v : crew().videos) if (v.id == id) tracks = clip_tracks(v.tracks);
+      for (auto& k : tracks) r.sounds.push_back({k.track, k.kind, part.mix.loud(k.kind), k.kind == ClipSound::Mic && (mic_mono_ || !id.empty())});
+      Frame f = frame_of(id, t);
+      // Their original of these seconds instead of the small copy, if it's here.
+      const CrewVideo* small = nullptr;
+      if (!id.empty()) for (auto& v : crew().videos) if (v.kind == "multicam" && crew_cache_file(v.id) == src.file) small = &v;
+      if (small) {
+        SmallPart q{out.pieces.size(), p.part, small->owner, small->session_id, w(small->owner_name), r.from_ms, r.to_ms};
+        const int o = original_of(q.owner, q.session, q.from_ms, q.to_ms);
+        if (o >= 0 && here(o) && !demo_here_) {
+          const auto& v = crew().videos[(size_t)o];
+          r.file = crew_cache_file(v.id);
+          r.from_ms = std::max<int64_t>(0, q.from_ms - v.range_start_ms);
+          r.to_ms = r.from_ms + q.to_ms - q.from_ms;
+          r.sounds.clear();
+          for (auto& k : clip_tracks(v.tracks)) r.sounds.push_back({k.track, k.kind, part.mix.loud(k.kind), k.kind == ClipSound::Mic});
+          const ViewInfo& i = info_of(r.file);
+          if (i.w > 0) f = {i.w, i.h, picture_at(i.spans, r.from_ms, i.w, i.h)};
+        } else out.small.push_back(std::move(q));
+      }
+      const ViewInfo& look = info_of(r.file);
+      r.picture = look.spans;
+      if (f.in.h > out.h) out.w = f.in.w, out.h = f.in.h;
+      out.kbps = std::max(out.kbps, look.kbps);
+      out.fps = std::max(out.fps, look.fps);
       out.pieces.push_back(std::move(r));
-      if (id.empty())
-        for (auto& f : e->s.files)
-          if ((fs::path(e->folder) / widen(f.name)) == src.file && f.width > 0) {
-            std::error_code ec;
-            const auto size = fs::file_size(src.file, ec);
-            if (f.height > out.h) out.w = f.width, out.h = f.height;
-            if (!ec && f.duration_ms > 0) out.kbps = std::max(out.kbps, (int)(size * 8 / (uint64_t)f.duration_ms));
-            if (const auto mi = probe(src.file)) out.fps = std::max(out.fps, mi->fps);
-          }
       t = end;
     }
   }
@@ -146,7 +170,7 @@ void LibraryWindow::close_save() {
   if (!save_.open) return;
   save_.open = false;
   save_.typing = false;
-  if (save_.step == 2) save_.step = 0;
+  if (save_.step >= 2) save_.step = 0;
   KillTimer(hwnd_, TIMER_CREW_ANIM + 100);
   wake();
   InvalidateRect(hwnd_, nullptr, FALSE);
@@ -193,6 +217,8 @@ void LibraryWindow::save_clip() {
   }
   std::string heard;
   for (auto& t : sound_tracks()) if (clip_.edit.parts()[0].mix.loud(t.kind) > 0) heard += (heard.empty() ? "" : " + ") + std::string(sound_name(t.kind));
+
+  if (save_.full && !save_.from.small.empty()) return save_later(dst, narrow(save_.name.text).empty() ? "Clip" : narrow(save_.name.text), heard);
 
   save_.step = 1;
   save_.typing = false;
@@ -273,10 +299,12 @@ bool LibraryWindow::save_click(int id, int arg) {
       }
       break;
     }
+    case H_SAVE_FULL: save_.full = !save_.full; break;
+    case H_WAIT_NOW: make_waiting(save_.waiting); break;
     case H_SAVE_GO: save_clip(); break;
     case H_SAVE_STOP: if (save_.cancel) *save_.cancel = true; break;
     case H_SAVE_CLOSE: {
-      const bool done = save_.step == 2;
+      const bool done = save_.step >= 2;
       close_save();
       if (done) stop_clip_mode();
       break;
@@ -339,9 +367,10 @@ void LibraryWindow::paint_save() {
   };
 
   if (save_.step > 0) {  // on its way, or done
-    const bool done = save_.step == 2;
+    const bool done = save_.step == 2, wait = save_.step == 3;
     std::vector<std::vector<std::pair<std::wstring, int>>> rows;
-    if (!done) rows = {{{L"Keep watching", H_SAVE_CLOSE}, {L"Stop", H_SAVE_STOP}}};
+    if (wait) rows = {{{L"OK", H_SAVE_CLOSE}, {L"Save it now in low quality", H_WAIT_NOW}}};
+    else if (!done) rows = {{{L"Keep watching", H_SAVE_CLOSE}, {L"Stop", H_SAVE_STOP}}};
     else {
       std::vector<std::pair<std::wstring, int>> more;
       if (hub_ && crew().configured) more.push_back({L"Share with the crew", H_SAVE_SHARE});
@@ -349,16 +378,28 @@ void LibraryWindow::paint_save() {
       more.push_back({L"Close", H_SAVE_CLOSE});
       rows = {{{L"Copy, then paste in Discord", H_SAVE_COPY}}, more};
     }
-    const D2D1_RECT_F s = sheet(done ? 276 : 226);
+    const D2D1_RECT_F s = sheet(done ? 276 : wait ? 236 : 226);
     const float x = s.left + 32, x1 = s.right - 32;
     float y = s.top + 28;
-    cv_.text(done ? L"Your clip is ready" : L"Saving your clip", {x, y, x1, y + 32}, 23, kText, 1, DWRITE_FONT_WEIGHT_BOLD, DWRITE_TEXT_ALIGNMENT_CENTER);
+    cv_.text(done ? L"Your clip is ready" : wait ? L"Your clip is on its way" : L"Saving your clip", {x, y, x1, y + 32}, 23, kText, 1, DWRITE_FONT_WEIGHT_BOLD, DWRITE_TEXT_ALIGNMENT_CENTER);
     y += 42;
+    if (wait) {
+      std::wstring how = L"Being made now";
+      if (const Entry* e = match()) for (auto& q : waiting_in(e->s)) if (js(q, "id") == save_.waiting && !making_waiting_) how = wait_text(q);
+      if (clip_.demo) how = L"Waiting for " + small_names() + L" to say yes";
+      cv_.text(how, {x, y, x1, y + 24}, 14.5f, kText, 1, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_CENTER);
+      y += 28;
+      for (int i = 0; i < 2; ++i)
+        cv_.text(i ? L"You can close this and keep playing. It waits with your other clips of this match." : L"The clip is made by itself as soon as everything is here.", {x - 10, y + 21.f * (float)i, x1 + 10, y + 21.f * (float)i + 21}, 13.5f, kSoft, 1,
+                 DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_CENTER);
+      y += 62;
+    } else {
     cv_.text(save_.file.stem().wstring() + L", " + w(format_duration(len)) + (done ? L", " : L", about ") + megabytes(save_.bytes), {x, y, x1, y + 24}, 14.5f, kText, 1, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_CENTER);
     y += 24;
     cv_.text((done ? L"Saved in " : L"Going to ") + save_.file.parent_path().wstring(), {x, y, x1, y + 22}, 13.5f, kSoft, 1, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_CENTER);
     y += 40;
-    if (!done) {
+    }
+    if (!done && !wait) {
       const double part = save_.progress ? std::clamp(save_.progress->load(), 0.0, 1.0) : 0;
       cv_.fill({x, y, x1, y + 8}, 0x0A0818, 1, 4);
       if (part > 0) cv_.hgrad({x, y, x + std::max(8.f, (x1 - x) * (float)part), y + 8}, kCyan, kViolet, 1, 4);
@@ -380,7 +421,8 @@ void LibraryWindow::paint_save() {
 
   const ClipOutput plan = save_plan();
   const bool disc = save_.how.discord;
-  const D2D1_RECT_F s = sheet(520);
+  const auto small = small_parts();
+  const D2D1_RECT_F s = sheet(small.empty() ? 520.f : 584.f);
   const float x = s.left + 26, x1 = s.right - 26;
   float y = s.top + 22;
 
@@ -448,6 +490,29 @@ void LibraryWindow::paint_save() {
   options(L"Quality", H_SAVE_QUALITY, disc ? -1 : (int)save_.how.quality, qs, {0.25f, 0.25f, 0.25f, 0.25f});
   options(L"Format", H_SAVE_FORMAT, disc ? 0 : (int)save_.how.format,
           {{L"MP4", L"Plays everywhere"}, {L"MP4 with AV1", L"Smaller, for newer devices"}, {L"MKV", L"For editing: each sound on its own"}}, {0.26f, 0.35f, 0.39f});
+
+  // Friends' views are here as small copies: get those seconds the way they were recorded.
+  if (!small.empty()) {
+    int64_t bytes = 0, ms = 0;
+    bool all_there = true;
+    for (auto& q : small) bytes += q.bytes, ms += q.to_ms - q.from_ms, all_there &= q.there;
+    const D2D1_RECT_F b{x, y, x1, y + 52};
+    const bool hov = hover_id_ == H_SAVE_FULL;
+    cv_.fill(b, hov ? 0x2A2550 : kPanel2, 1, 11);
+    const D2D1_RECT_F k{x + 14, y + 15, x + 36, y + 37};
+    cv_.fill(k, save_.full ? kCyan : 0x0A0818, 1, 6);
+    if (!save_.full) cv_.stroke(k, 0xFFFFFF, 0.35f, 6, 1.5f);
+    else {
+      cv_.line({k.left + 5, k.top + 11.5f}, {k.left + 9.5f, k.top + 16}, kNight, 1, 2.6f);
+      cv_.line({k.left + 9.5f, k.top + 16}, {k.left + 17, k.top + 6.5f}, kNight, 1, 2.6f);
+    }
+    cv_.text(L"Get " + small_names() + L" in full quality first", {x + 50, y + 6, x1 - 8, y + 28}, 14.5f, kText, 1, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+    const std::wstring what = all_there ? L"It\u2019s on the crew\u2019s server already, " + megabytes(bytes)
+                                        : std::format(L"Only the {} seconds in this clip, about {}", (int)((ms + 500) / 1000), megabytes(bytes));
+    cv_.text(what + L". Without it: the low quality copy.", {x + 50, y + 26, x1 - 8, y + 46}, 12.5f, kSoft);
+    cv_.hit(b, H_SAVE_FULL);
+    y += 64;
+  }
 
   // Where it goes.
   const std::wstring change = L"Change folder";

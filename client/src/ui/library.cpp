@@ -158,6 +158,7 @@ void LibraryWindow::create(HINSTANCE inst, const std::wstring& root, const std::
                           WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT, 1280, 800, nullptr,
                           nullptr, inst, this);
   frames_.tell(hwnd_, WM_FRAME_READY);
+  waves_.tell(hwnd_, WM_FRAME_READY);
 }
 
 void LibraryWindow::show() {
@@ -261,7 +262,8 @@ LRESULT LibraryWindow::handle(UINT m, WPARAM wp, LPARAM lp) {
     case WM_FRAME_READY: InvalidateRect(hwnd_, nullptr, FALSE); return 0;
     case WM_CLIP_SAVED: {
       std::unique_ptr<ClipDone> d(reinterpret_cast<ClipDone*>(lp));
-      saved_clip(*d);
+      if (d->waited.empty()) saved_clip(*d);
+      else waited_clip(*d);
       return 0;
     }
     case WM_CHAR:
@@ -413,6 +415,7 @@ void LibraryWindow::go(Page p) {
   scrub_ = scrub_sent_ = -1;
   if (p != Page::Match) {
     frames_.let_go();
+    waves_.let_go();
     player_.close();
     KillTimer(hwnd_, TIMER_PLAYHEAD);
   }
@@ -536,7 +539,7 @@ void LibraryWindow::click(Canvas& c, float x, float y) {
       }
       break;
     case H_DELETE: delete_match(); break;
-    case H_CLIP_MODE: stop_multicam(); start_clip_mode(); break;
+    case H_CLIP_MODE: start_clip_mode(); break;
     case H_KEEP:
       if (auto* e = match()) {
         bool kept = false;
@@ -554,6 +557,10 @@ void LibraryWindow::click(Canvas& c, float x, float y) {
         export_clip(hl.start_ms, hl.end_ms, hl.label, h->arg);
       }
       break;
+    case H_WAIT_NOW:
+      if (auto* e = match(); e && h->arg < (int)waiting_in(e->s).size()) make_waiting(js(waiting_in(e->s)[(size_t)h->arg], "id"));
+      break;
+    case H_WAIT_DROP: drop_waiting(h->arg); break;
     case H_CLIP_PLAY:
     case H_CLIP_SHOW:
       if (auto* e = match(); e && e->s.extra.contains("clips") && e->s.extra["clips"].is_array() &&
@@ -587,6 +594,10 @@ bool LibraryWindow::open_at(int64_t* t, bool quietly) {
   const Entry* e = match();
   if (!e || demo_here_) return false;
   const int64_t ms = std::max<int64_t>(0, *t);
+  if (crew_clip()) {
+    clip_.shown = clip_.edit.part_at(ms);
+    if (const auto id = view_in_clip(clip_.shown, ms); owner_of(id) != owner_of(angle_id_) && !trade(id)) angle_id_ = id;
+  }
   Source src = source_of(angle_id_, ms);
   if (src.file.empty() && !angle_id_.empty()) {
     angle_id_.clear();  // not here (yet): back to your own view
@@ -633,6 +644,7 @@ void LibraryWindow::delete_match() {
   stop_multicam();  // your own video may be one of the small ones
   stop_clip_mode();
   frames_.let_go();
+  waves_.let_go();
   player_.close();
   std::wstring from = e->folder;
   from.push_back(L'\0');  // double-null terminated
@@ -788,7 +800,10 @@ const CrewData& LibraryWindow::crew() const {
 void LibraryWindow::set_crew(CrewHub* hub, CrewView* view) {
   hub_ = hub;
   crew_view_ = view;
-  hub_->on_data([this] { if (IsWindowVisible(hwnd_)) InvalidateRect(hwnd_, nullptr, FALSE); });
+  hub_->on_data([this] {
+    make_waiting();
+    if (IsWindowVisible(hwnd_)) InvalidateRect(hwnd_, nullptr, FALSE);
+  });
   crew_view_->on_watch = [this](const CrewVideo& v) { watch(v); };
   crew_view_->was_there = [this](const CrewVideo& v) {
     return std::any_of(entries_.begin(), entries_.end(), [&](auto& e) { return same_match(js(e.s.extra, "match_key"), v.match_key); });
@@ -1320,7 +1335,7 @@ void LibraryWindow::paint_match() {
   if (all) paint_multicam({kPad, y, kPad + left_w, y + vid_h}, true);
   else {
   cv_.fill(video_, 0x000000, 1, 12);
-  if (demo_here_ && multicam_) paint_tile(video_, angle_id_);
+  if (demo_here_ && multicam_) paint_tile(cv_, video_, angle_id_);
   else if (!player_.is_open()) {
     if (!cv_.picture(thumb_of(e->folder, e->s), video_, 12, 0.75f)) cv_.hgrad(video_, 0x1C1836, 0x2A1F4F, 1, 12);
     const D2D1_POINT_2F c{(video_.left + video_.right) / 2, (video_.top + video_.bottom) / 2};
@@ -1534,11 +1549,12 @@ void LibraryWindow::paint_match() {
 
   // Tabs: markers, or highlights & clips. Both scroll on their own.
   const json clips = e->s.extra.contains("clips") && e->s.extra["clips"].is_array() ? e->s.extra["clips"] : json::array();
+  const json& waiting = waiting_in(e->s);
   {
     float tx = rx;
     if (panel && tab_ == 2) tab_ = 0;
     const std::wstring tabs[3] = {std::format(L"Markers ({})", e->s.markers.size()),
-                                  std::format(L"{} ({})", panel ? L"Highlights & clips" : L"Clips", e->s.highlights.size() + clips.size()),
+                                  std::format(L"{} ({})", panel ? L"Highlights & clips" : L"Clips", e->s.highlights.size() + clips.size() + waiting.size()),
                                   std::format(L"Crew ({})", mates().size())};
     for (int t = 0; t < (panel ? 2 : 3); ++t) {  // the crew has its own place beside the video, if there's room
       const float tw = cv_.text_width(tabs[t], 14, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 4;
@@ -1577,7 +1593,14 @@ void LibraryWindow::paint_match() {
       if (b.top > markers_box_.top && b.bottom < markers_box_.bottom) cv_.hit(b, id, arg);
       return bw;
     };
-    if (e->s.highlights.empty() && clips.empty())
+    for (int i = 0; i < (int)waiting.size(); ++i)
+      clip_row(L"\u2702 " + w(js(waiting[(size_t)i], "label")), wait_text(waiting[(size_t)i]), 190, [&](float yy) {
+        float bx = rx + right_w - 14;
+        if (making_waiting_) return;
+        bx -= row_btn(bx, yy, L"Cancel", H_WAIT_DROP, i, false) + 6;
+        row_btn(bx, yy, L"Save now", H_WAIT_NOW, i, false);
+      });
+    if (e->s.highlights.empty() && clips.empty() && waiting.empty())
       cv_.para(L"No highlights yet. Kills, multikills, objectives and your own marks make highlights. "
                L"Or use \u2702 Make a clip under the timeline.",
                {rx + 16, ry + 14, rx + right_w - 16, ry + 90}, 13, kMuted);
@@ -1610,7 +1633,7 @@ void LibraryWindow::paint_match() {
                });
     }
     cv_.pop_clip();
-    marker_content_h_ = (e->s.highlights.size() + clips.size()) * 50.f + 16;
+    marker_content_h_ = (e->s.highlights.size() + clips.size() + waiting.size()) * 50.f + 16;
     return;
   }
   markers_box_ = {rx, ry, rx + right_w, H - 18};

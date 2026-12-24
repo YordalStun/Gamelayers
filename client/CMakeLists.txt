@@ -54,9 +54,12 @@ add_executable(LobbyTapes WIN32
   src/ui/library.cpp
   src/ui/match_crew.cpp
   src/ui/match_clip.cpp
+  src/ui/match_clip_crew.cpp
   src/ui/clip_save.cpp
   src/ui/clip_tryout.cpp
   src/ui/clip_frames.cpp
+  src/ui/clip_wait.cpp
+  src/ui/clip_waves.cpp
   src/ui/overlay.cpp
   src/ui/player.cpp
   src/ui/crew_view.cpp

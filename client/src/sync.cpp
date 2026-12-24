@@ -369,7 +369,7 @@ SyncWorker::Step SyncWorker::answer_requests(ServerApi& api, const MatchFolders&
       fs::rename(half, cut, ec);
     }
     json tracks = json::array();
-    for (auto& t : s.tracks) tracks.push_back(t.name);
+    for (auto& t : track_names(s)) tracks.push_back(t);
     auto u = api.call("POST", "/api/uploads", dump({{"kind", "full"}, {"request_id", id}, {"bytes", (int64_t)fs::file_size(cut, ec)}, {"session_id", s.id},
                                                     {"game_id", s.game_id}, {"game_name", s.game_name}, {"match_key", jstr(x, "match_key")}, {"start_utc", s.started_utc},
                                                     {"duration_ms", to - from}, {"range_start_ms", from}, {"range_end_ms", to}, {"tracks", tracks},
@@ -479,8 +479,11 @@ SyncWorker::Step SyncWorker::send_games(ServerApi& api, const MatchFolders& fold
     json mc = s->extra.contains("multicam") && s->extra["multicam"].is_object() ? s->extra["multicam"] : json::object();
     const std::string st = jstr(mc, "status");
     if (st == "uploaded" || st == "skipped") continue;
-    const fs::path src = dir / widen(s->files.front().name), copy = dir / kCopyName;
-    if (!fs::exists(copy, ec) && (src.extension() != ".mp4" || !fs::exists(src, ec))) continue;
+    const fs::path copy = dir / kCopyName;
+    std::vector<CopyPart> parts;  // more than one if the game changed its size
+    for (auto& f : s->files) parts.push_back({dir / widen(f.name), f.start_ms});
+    if (!fs::exists(copy, ec) && std::any_of(parts.begin(), parts.end(), [&](auto& p) { return p.file.extension() != ".mp4" || !fs::exists(p.file, ec); })) continue;
+    const auto sounds = shared_tracks(*s);
 
     const std::string key = "game:" + s->id;
     auto remember = [&] { return edit_extra(file, "multicam", mc); };
@@ -511,7 +514,7 @@ SyncWorker::Step SyncWorker::send_games(ServerApi& api, const MatchFolders& fold
       board_->state(key, Transfer::Preparing);
       set_status("Making the multi-cam copy of " + s->game_name + "\u2026");
       std::string err;
-      const bool ok = make_multicam_copy(src, copy, halt_, [&](double p) { board_->progress(key, (int64_t)(p * 1000), 1000); }, &err);
+      const bool ok = make_multicam_copy(parts, sounds, copy, halt_, [&](double p) { board_->progress(key, (int64_t)(p * 1000), 1000); }, &err);
       if (board_->cancelled(key)) return cancel();
       if (!ok) {
         log_warn("multicam copy of {}: {}", s->id, err);
@@ -523,9 +526,13 @@ SyncWorker::Step SyncWorker::send_games(ServerApi& api, const MatchFolders& fold
     const int64_t bytes = (int64_t)fs::file_size(copy, ec);
     std::string id = jstr(mc, "upload_id");
     if (id.empty()) {
+      json names = json::array();
+      for (auto& t : sounds) names.push_back(t.name);
+      // A copy made by an older version has the full mix only.
+      if (const auto mi = probe(copy); !mi || mi->audio_streams < (int)sounds.size()) names = json::array({"Full mix"});
       auto r = api.call("POST", "/api/uploads", dump({{"kind", "multicam"}, {"bytes", bytes}, {"session_id", s->id}, {"game_id", s->game_id}, {"game_name", s->game_name},
                                                       {"match_key", jstr(s->extra, "match_key")}, {"start_utc", s->started_utc},
-                                                      {"duration_ms", s->duration_ms()}, {"tracks", json::array({"Full mix"})}, {"lan", lan_ && made_in_lan_mode(*s)}}));
+                                                      {"duration_ms", s->duration_ms()}, {"tracks", names}, {"lan", lan_ && made_in_lan_mode(*s)}}));
       if (r.status == 413) return skip(reply_error(r));
       if (r.status != 201 && r.status != 200) {
         board_->state(key, Transfer::Paused, reply_error(r));
@@ -669,7 +676,7 @@ SyncWorker::Step SyncWorker::send_originals(ServerApi& api, const MatchFolders& 
       return kept ? Step::Did : Step::Wait;
     };
     json tracks = json::array();
-    for (auto& t : s.tracks) tracks.push_back(t.name);
+    for (auto& t : track_names(s)) tracks.push_back(t);
     int sent = 0;
     for (auto& f : s.files) {
       json& part = lan["parts"][f.name];

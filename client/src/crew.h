@@ -30,6 +30,7 @@ struct CrewVideo {
   bool lan = false;               // recorded in LAN Mode: stays on the server until its owner deletes it
   std::string title;              // clips
   int64_t duration_ms = 0, bytes = 0, range_start_ms = 0, range_end_ms = 0;
+  std::vector<std::string> tracks;  // what its sound tracks are called, in order
   std::string shared_utc, until_utc;
 };
 struct CrewRequest {

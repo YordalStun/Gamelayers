@@ -99,6 +99,8 @@ If the video is black, set League's window mode to **Borderless**. Some PCs can'
 - [ ] After a match, Crew › Transfers shows the copy being made, then sent
 - [ ] Start a new match during that: it pauses at once and goes on after the match
 - [ ] Press **Share** on a saved clip: it shows up under Clips on the other PC, and can be watched and saved there
+- [ ] **Clip with both of you:** open a match you played together, start Multicam, press Make a clip and click your friend's view. The clip cuts to them, and Preview shows it with the cuts
+- [ ] Save it with **Get … in full quality first** on. Your friend is asked, and the clip shows up by itself once they said yes
 - [ ] **Ask for a clip** from your friend's match. They pick a clip or say no, and you see which
 
 **Encoding**

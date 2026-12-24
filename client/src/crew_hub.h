@@ -79,6 +79,7 @@ class CrewHub {
   void download(const CrewVideo& v, std::function<void()> then = {}, bool first = false);
   void cancel(const std::string& key);
   void share(OutboxItem item);                            // send a clip to the crew
+  bool in_game() const { return in_game_; }
   void set_in_game(bool on);                              // downloads wait while you play
 
   // Runs `work` on another thread, then `then` back here with what it returned.

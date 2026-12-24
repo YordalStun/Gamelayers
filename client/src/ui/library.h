@@ -15,6 +15,7 @@
 #include "gl/session.h"
 #include "ui/canvas.h"
 #include "ui/clip_frames.h"
+#include "ui/clip_waves.h"
 #include "ui/edit_line.h"
 #include "ui/crew_view.h"
 #include "ui/player.h"
@@ -70,13 +71,16 @@ class LibraryWindow {
   void hide_clip_editor();
   // Part of the self-test: makes a clip the way a player does, with clicks and keys (clip_tryout.cpp).
   void try_clipping(const std::string& id, const fs::path& clips, bool h264, const std::function<void(bool, const std::string&, bool)>& check);
+  void try_crew_clipping(const std::string& id, const fs::path& clips, bool h264, const std::function<void()>& original_comes,
+                         const std::function<void(bool, const std::string&, bool)>& check);
   void point_at_timeline(float part);  // for test pictures: the mouse at 0..1 of the timeline, below 0 away from it
   HWND hwnd() const { return hwnd_; }
 
   // Stops playback, e.g. when a game starts.
   void stop_playback();
   void show_multicam(bool grid);  // for test pictures: as if every view was here
-  void hide_multicam() { stop_multicam(); demo_here_ = false; }
+  void show_crew_clip(bool full, bool grid);  // the same, making a clip with a few cuts in it
+  void hide_multicam() { stop_multicam(); demo_here_ = false; demo_shapes_.clear(); angle_id_.clear(); }
   void show_crew_tab() { tab_ = 2; InvalidateRect(hwnd_, nullptr, FALSE); }
 
  private:
@@ -107,6 +111,18 @@ class LibraryWindow {
     std::filesystem::path file;
     int64_t start_ms = 0, length_ms = 0;
   };
+  struct Face {            // whose view a clip can cut to; you come first, and everyone keeps their place
+    std::string who;       // "" = you
+    std::wstring name;
+    UINT32 color = 0;
+    std::string view;      // the video that shows it, empty for a friend = not here yet
+    int mate = -1;
+  };
+  struct ViewInfo {        // what a video file looks like
+    int w = 0, h = 0, fps = 0, kbps = 0;
+    std::vector<PictureSpan> spans;
+  };
+  struct Frame { int w = 1920, h = 1080; CropRect in{0, 0, 1920, 1080}; };  // a video's frame, and the picture inside it
   struct MateKill { int mate = 0; int64_t t = 0; std::wstring label; };
   struct Entry {
     std::wstring folder;
@@ -145,6 +161,7 @@ class LibraryWindow {
   void fit_strip();                                        // the close-up shows the clip with a little room on both sides
   void hear();                                             // the mixer's sound, in step with the picture
   std::vector<ClipTrack> sound_tracks() const;
+  std::vector<ClipTrack> tracks_of(const std::string& id) const;  // the same for someone's view
   void press(HWND h, Canvas& c, float x, float y);
   void moved(HWND h, Canvas& c, float x, float y);
   void release(Canvas& c, float x, float y);
@@ -153,10 +170,37 @@ class LibraryWindow {
   bool open_at(int64_t* t, bool quietly = false);          // the right file for that moment; *t becomes its own time
   void send_scrub();                                       // the video goes where the mouse is
   void set_pace();
-  void frame_picture();                                    // the video shows the piece that's in the clip
+  void frame_picture();                                    // the video shows the piece that's in the clip; side by side they all fill their place
   std::pair<int, int> picture_size() const;
   static bool is_wide(int w, int h);
   void paint_piece(Canvas& c, D2D1_RECT_F r, int sw, int sh);
+  // ---- a clip out of everyone's views (match_clip_crew.cpp)
+  bool crew_clip() const { return clip_.on && multicam_; }
+  std::vector<Face> faces() const;
+  std::string view_for(const std::string& who) const;      // the video that shows them; "" for you, or if it isn't here
+  bool films(const std::string& view, int64_t t) const;    // it was recording at that moment
+  std::string view_in_clip(int part, int64_t t) const;     // what that part shows there: yours if theirs has nothing
+  int part_now() const;                                    // the part that's on: whose view and sound you get
+  int held_part() const;                                   // while a slider is held it stays with the part it belongs to
+  void cut_to(const std::string& who);
+  void follow_cuts();                                      // the playhead got to a cut: over to that view
+  bool trade(const std::string& view);                     // the small player that has it open becomes the big one
+  void crew_mode(bool on);                                 // multicam switched while a clip is being made
+  bool crew_click(int id, int arg);
+  const ViewInfo& info_of(const fs::path& file) const;
+  Frame frame_of(const std::string& view, int64_t t) const;
+  D2D1_RECT_F piece_of(const std::string& view, int64_t t, float pan, bool whole) const;  // 0..1 each way
+  float wave_height() const;                               // the sound under the cuts, if there's room
+  void paint_waves(Canvas& c, D2D1_RECT_F r);
+  float part_height() const;                               // the row with the sound of one part
+  void paint_views(Canvas& c, D2D1_RECT_F r, bool grid, bool over);  // over: on top of a full screen video
+  void paint_blocks(Canvas& c, D2D1_RECT_F r);             // the strip: who's in the clip when
+  void paint_part(Canvas& c, D2D1_RECT_F r);               // the sound of the part you're in, and how its picture fits
+  void paint_chips(Canvas& c, D2D1_RECT_F r);              // the part you clicked: somebody else, or gone
+  void paint_slider(Canvas& c, D2D1_RECT_F r, const ClipTrack& t, const ClipMix& m, const std::wstring& name);  // name above it, one row
+  D2D1_RECT_F side_panel() const;                          // in full screen: where everyone's view is
+  void paint_side();
+  void wait_for(Canvas& c, D2D1_RECT_F pic, int video);    // a video that's still on its way
   void paint_full(const Entry& e);
   void clip_tick();
   bool clip_click(int id, int arg);
@@ -173,20 +217,42 @@ class LibraryWindow {
   bool save_click(int id, int arg);
   void save_clip();
   bool save_key(WPARAM k);
-  struct ClipDone { bool ok = false, stopped = false; int64_t bytes = 0; std::wstring why; };
+  struct ClipDone { bool ok = false, stopped = false; int64_t bytes = 0; std::wstring why; std::string waited; std::wstring file; };  // waited: which of the waiting clips
   void saved_clip(const ClipDone& d);
+  struct SmallPart {
+    size_t piece = 0;                                      // into ClipSource::pieces
+    int part = 0;                                          // of the clip
+    std::string owner, session;
+    std::wstring name;
+    int64_t from_ms = 0, to_ms = 0;                        // on their recording's clock
+    int64_t bytes = 0;                                     // what it takes to get the original
+    bool there = false;                                    // it's on the server, so nobody has to be asked
+  };
   struct ClipSource {
     std::vector<RenderPiece> pieces;
     int w = 0, h = 0, fps = 0, kbps = 0;
     bool cropped = false, one = false;                     // one: nothing changes in the picture, so it can be copied
+    std::vector<SmallPart> small;                          // the pieces made of a friend's small copy
   };
   ClipSource clip_source() const;
   ClipOutput save_plan() const;
   fs::path clips_folder() const;
+  // ---- clips that wait for friends' originals (clip_wait.cpp)
+  enum class Wait { Asked, Coming, Here, No };             // for a yes; for the file; got it; won't come
+  static const nlohmann::json& waiting_in(const Session& s);
+  int original_of(const std::string& owner, const std::string& session, int64_t from, int64_t to) const;  // into the crew's videos, or -1
+  std::vector<SmallPart> small_parts() const;
+  std::wstring small_names() const;
+  void save_later(const fs::path& dst, const std::string& label, const std::string& heard);
+  Wait wait_of(const nlohmann::json& wants, int64_t asked_ms, int* video) const;
+  std::wstring wait_text(const nlohmann::json& waiting) const;
+  void make_waiting(const std::string& now_id = {});       // now_id: that one at once, with the small copies
+  void waited_clip(const ClipDone& d);
+  void drop_waiting(int i);
   // ---- the crew next to the video, and everyone's view at once (match_crew.cpp)
   void paint_crew(D2D1_RECT_F r, const Entry& e, bool beside);  // beside the video, or as a tab in a small window
   void paint_multicam(D2D1_RECT_F r, bool grid);
-  void paint_tile(D2D1_RECT_F pic, const std::string& id);
+  void paint_tile(Canvas& c, D2D1_RECT_F pic, const std::string& id);
   void pill(D2D1_RECT_F r, const std::wstring& t, int id, int arg = 0, bool accent = false);
   std::vector<Mate> mates() const;
   std::vector<MateKill> mate_kills(const std::vector<Mate>& ms) const;  // in this match's time, in order
@@ -262,8 +328,15 @@ class LibraryWindow {
     int64_t from = 0, to = 1000;  // what the close-up shows
     bool preview = false;
     bool demo = false;            // for test pictures: there's no real video
-    SoundPlayer sound;
-    std::filesystem::path sound_of;
+    // The tracks of the video you see. In a crew clip also of the next ones, silent, so a cut has no gap.
+    std::map<std::filesystem::path, std::unique_ptr<SoundPlayer>> sounds;
+    SoundPlayer* sound = nullptr;
+    // Crew clip
+    int shown = 0;                // the part whose view is on
+    int sel = -1;                 // the part that was clicked on the strip
+    int pressed = -1;             // the part under the mouse when it went down
+    int cut = 0;                  // the cut being dragged
+    int held_part = 0;            // the part whose slider or picture is being dragged
     bool mixer_open = false;      // in full screen
     D2D1_RECT_F strip{};
     std::array<D2D1_RECT_F, kClipSounds> fader{};
@@ -273,10 +346,13 @@ class LibraryWindow {
   };
   Clipper clip_;
   ClipFrames frames_;
+  SoundWaves waves_;
   ClipChoices choices_;
   struct Saving {
     bool open = false;
-    int step = 0;                 // 0 choosing, 1 being made, 2 done
+    int step = 0;                 // 0 choosing, 1 being made, 2 done, 3 waiting for friends
+    bool full = true;             // get friends' views in full quality first
+    std::string waiting;          // which waiting clip step 3 is about
     ClipSaving how;
     EditLine name;
     bool typing = false;
@@ -297,13 +373,15 @@ class LibraryWindow {
   bool trying_ = false;         // the self-test is at work: nothing may wait for a click
   WINDOWPLACEMENT before_full_{sizeof(WINDOWPLACEMENT)};
   LONG_PTR style_before_ = 0;
-  HWND bar_ = nullptr;
-  Canvas bar_cv_;
+  HWND bar_ = nullptr, side_ = nullptr;  // over a full screen video: the buttons, and everyone's view
+  Canvas bar_cv_, side_cv_;
   float bar_a_ = 0;               // 0 gone, 1 there
   ULONGLONG woke_ = 0;
   POINT cursor_{};
   int tab_ = 0;                // right column: 0 markers, 1 highlights & clips, 2 the crew (small window)
   std::atomic<int> exporting_{0};
+  bool making_waiting_ = false, looked_for_waiting_ = false;
+  std::set<std::string> waited_badly_;  // waiting clips that failed: not again by themselves
   // Audio: which track plays, and what a saved clip gets.
   int audio_ = 0;
   bool mic_mono_ = false;
@@ -319,6 +397,8 @@ class LibraryWindow {
   ULONGLONG played_at_ = 0;
   bool multicam_ = false, grid_ = false, demo_here_ = false;
   std::vector<Cam> cams_;
+  mutable std::map<std::filesystem::path, ViewInfo> infos_;
+  std::map<std::string, std::pair<int, int>> demo_shapes_;  // for test pictures: someone with a super wide screen
   mutable std::map<std::string, ULONGLONG> seen_here_;  // when a friend's video was last seen on this PC
   std::vector<MateKill> kills_;     // what's drawn now, for the clicks
   int hover_kill_ = -1;             // the friend's kill on the timeline under the mouse

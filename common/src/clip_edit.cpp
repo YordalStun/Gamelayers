@@ -1,6 +1,7 @@
 #include "gl/clip_edit.h"
 #include <algorithm>
 #include <cctype>
+#include <charconv>
 #include <cmath>
 
 namespace gl {
@@ -172,6 +173,47 @@ std::vector<ClipTrack> clip_tracks(const Session& s) {
   return out;
 }
 
+std::vector<ClipTrack> clip_tracks(const std::vector<std::string>& names) {
+  auto at = [&](std::string_view name) {
+    const auto it = std::find(names.begin(), names.end(), name);
+    return it == names.end() ? -1 : (int)(it - names.begin());
+  };
+  std::vector<ClipTrack> out;
+  auto add = [&](int track, ClipSound kind) { if (track >= 0) out.push_back({track, kind}); };
+  if (at("Game") >= 0) {
+    add(at("Game"), ClipSound::Game);
+    add(at("Discord"), ClipSound::Discord);
+    add(at("Mic"), ClipSound::Mic);
+    add(at("Rest of system"), ClipSound::Rest);
+  } else if (at("Everything but your mic") >= 0) {
+    add(at("Everything but your mic"), ClipSound::All);
+    add(at("Mic"), ClipSound::Mic);
+  } else {
+    add(0, ClipSound::All);
+  }
+  return out;
+}
+
+std::vector<std::string> track_names(const Session& s) {
+  const auto kinds = clip_tracks(s);
+  const bool game = std::any_of(kinds.begin(), kinds.end(), [](auto& k) { return k.kind == ClipSound::Game; });
+  std::vector<std::string> out;
+  for (auto& t : s.tracks) out.push_back(t.source == "game" && !game ? "Game (silent)" : t.name);
+  // An older recording whose mix has no mic in it: then that track is what this one says.
+  for (auto& k : kinds)
+    if (k.kind == ClipSound::All && kinds.size() > 1 && k.track < (int)out.size()) out[(size_t)k.track] = "Everything but your mic";
+  return out;
+}
+
+std::vector<SharedTrack> shared_tracks(const Session& s) {
+  const auto names = track_names(s);
+  std::vector<SharedTrack> out;
+  for (size_t i = 0; i < s.tracks.size() && out.empty(); ++i) if (s.tracks[i].source == "mix") out.push_back({(int)i, names[i]});
+  if (out.empty()) out.push_back({0, "Full mix"});
+  for (auto& k : clip_tracks(names)) if (k.kind != ClipSound::Rest && k.track != out[0].track) out.push_back({k.track, names[(size_t)k.track]});
+  return out;
+}
+
 // ---------------------------------------------------------------- saving
 
 const char* to_string(ClipQuality q) { return q == ClipQuality::Original ? "original" : q == ClipQuality::Medium ? "medium" : q == ClipQuality::Small ? "small" : "high"; }
@@ -278,6 +320,44 @@ CropRect crop_to_fill(int w, int h, double aspect, float pan) {
     r.y = (int)std::lround((h - r.h) * pan / 2.0) * 2;
     r.y = std::min(r.y, h - r.h);
   }
+  return r;
+}
+
+std::string spans_to_text(const std::vector<PictureSpan>& s) {
+  std::string out = "picture";
+  for (auto& p : s) out += " " + std::to_string(p.at_ms) + "," + std::to_string(p.r.x) + "," + std::to_string(p.r.y) + "," + std::to_string(p.r.w) + "," + std::to_string(p.r.h);
+  return out;
+}
+
+std::vector<PictureSpan> spans_from_text(std::string_view s) {
+  std::vector<PictureSpan> out;
+  if (!s.starts_with("picture ")) return out;
+  s.remove_prefix(8);
+  while (!s.empty()) {
+    int64_t v[5]{};
+    for (int i = 0; i < 5; ++i) {
+      const auto [end, bad] = std::from_chars(s.data(), s.data() + s.size(), v[i]);
+      if (bad != std::errc{} || v[i] < 0 || (i > 0 && v[i] > 16384)) return {};
+      s.remove_prefix((size_t)(end - s.data()));
+      if (i < 4) {
+        if (s.empty() || s[0] != ',') return {};
+        s.remove_prefix(1);
+      }
+    }
+    if (!s.empty()) {
+      if (s[0] != ' ') return {};
+      s.remove_prefix(1);
+    }
+    out.push_back({v[0], {(int)v[1], (int)v[2], (int)v[3], (int)v[4]}});
+    if (out.size() > 1000) return {};
+  }
+  return out;
+}
+
+CropRect picture_at(const std::vector<PictureSpan>& s, int64_t ms, int w, int h) {
+  CropRect r;
+  for (auto& p : s) if (p.at_ms <= ms || &p == &s.front()) r = p.r;
+  if (r.w <= 0 || r.h <= 0 || r.x + r.w > w || r.y + r.h > h) return {0, 0, w, h};
   return r;
 }
 

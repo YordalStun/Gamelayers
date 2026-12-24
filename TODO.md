@@ -126,12 +126,14 @@ The user picks the archive codec and quality in settings:
 - How long still looks good in 20 MB: about 2 minutes. Longer clips get a smaller picture.
 - Checked by the self-test: it makes a clip in the real window, with clicks and keys, and listens to the result.
 
-**To build: clips with the crew.**
-- [ ] In multicam, click a view and the clip cuts to it. An outline shows which one is on.
-- [ ] Every part between two cuts has its own sound mix. A new part always starts with everything at 100%.
-- [ ] Friends' copies carry every sound separately, so the sliders work for them too.
-- [ ] Every view fills the 16:9 picture, also super wide ones and games that changed their size half-way.
-- [ ] "Get Ana and Big Bo in full quality first" in the Save clip window.
+**Built: clips with the crew.**
+- [x] In multicam, click a view (or press 1 to 9) and the clip cuts to it. An outline in that friend's colour shows which one is on, in the list and round the big video. All the same size works too, and so does full screen.
+- [x] The small timeline shows who's on when. Cuts can be dragged, a part can be given to someone else or taken out, and Undo puts it back. Preview plays it with the cuts.
+- [x] Every part between two cuts has its own sound mix. A new part always starts with everything at 100%. A row under the timeline shows the sound of whoever is on.
+- [x] Friends' copies carry every sound separately, so the sliders work for them too. Copies made before this have one slider: Everything.
+- [x] Every view fills the 16:9 picture, also super wide ones and games that changed their size half-way. Drag which piece of the screen you see, or show everything.
+- [x] **Get Ana and Big Bo in full quality first** in the Save clip window: asks them for just those seconds. The clip waits next to the recording (also when the app is closed) and is made by itself once everything is here. If someone says no, their part uses the small copy. Originals the server has from LAN Mode are fetched without asking.
+- Checked by the self-test with a made-up friend: cutting, sound for each part, the preview, saving, and a clip that waits. Not tried yet with two real PCs.
 
 ---
 

@@ -31,6 +31,14 @@ struct ClipTrack {
 };
 std::vector<ClipTrack> clip_tracks(const Session& s);
 const char* sound_name(ClipSound s);                      // "Game", "Discord", "Mic", "Rest of system", "Everything"
+// The same for a friend's video, from the names of its tracks as the server knows them.
+std::vector<ClipTrack> clip_tracks(const std::vector<std::string>& names);
+// What friends are told the tracks of a recording are. A game whose own track stayed silent isn't called "Game".
+std::vector<std::string> track_names(const Session& s);
+// What goes into the small copy for friends: the full mix, then each sound a slider needs. Never "Rest of system":
+// that's whatever else was playing on this PC, and nobody asked to share it.
+struct SharedTrack { int track = 0; std::string name; };
+std::vector<SharedTrack> shared_tracks(const Session& s);
 
 // From `at_ms` on (in the match's time) the clip shows `who`, until the next part.
 struct ClipPart {
@@ -120,5 +128,16 @@ ClipOutput plan_clip(const ClipSaving& s, int64_t length_ms, int src_w, int src_
 // Which piece of a w x h picture fills a frame of `aspect`, moved by `pan` (0..1). Never stretched.
 struct CropRect { int x = 0, y = 0, w = 0, h = 0; };
 CropRect crop_to_fill(int w, int h, double aspect, float pan);
+
+// Where the picture itself is inside a video's frame, from `at_ms` on. A game that changes its size part-way
+// leaves bars in the one video friends get, and nobody wants to see those.
+struct PictureSpan {
+  int64_t at_ms = 0;
+  CropRect r;                                          // w = 0: the whole frame
+  bool operator==(const PictureSpan& o) const { return at_ms == o.at_ms && r.x == o.r.x && r.y == o.r.y && r.w == o.r.w && r.h == o.r.h; }
+};
+std::string spans_to_text(const std::vector<PictureSpan>& s);     // kept inside the video file
+std::vector<PictureSpan> spans_from_text(std::string_view s);     // nothing if it's anything else
+CropRect picture_at(const std::vector<PictureSpan>& s, int64_t ms, int w, int h);
 
 }  // namespace gl

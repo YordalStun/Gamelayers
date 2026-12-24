@@ -33,6 +33,38 @@ int picture_on_screen(HWND hwnd, D2D1_RECT_F at, float scale) {
   return n;
 }
 
+// Clicks and drags on what's drawn, the way a hand does.
+struct Hand {
+  HWND hwnd;
+  Canvas& cv;
+  float scale;
+  void send(UINT m, float x, float y) const {
+    SendMessageW(hwnd, m, m == WM_LBUTTONUP ? 0 : MK_LBUTTON, MAKELPARAM((short)std::lround(x * scale), (short)std::lround(y * scale)));
+  }
+  D2D1_RECT_F box(int hit, int arg = 0) const {
+    InvalidateRect(hwnd, nullptr, FALSE);
+    UpdateWindow(hwnd);
+    for (auto& h : cv.hits()) if (h.id == hit && h.arg == arg) return h.r;
+    return {};
+  }
+  bool press_on(int hit, int arg = 0) const {
+    const auto r = box(hit, arg);
+    if (r.right <= r.left) return false;
+    send(WM_LBUTTONDOWN, (r.left + r.right) / 2, (r.top + r.bottom) / 2);
+    send(WM_LBUTTONUP, (r.left + r.right) / 2, (r.top + r.bottom) / 2);
+    return true;
+  }
+  void drag(D2D1_RECT_F r, float from, float to, int wait = 0) const {  // along it, 0..1, in small steps
+    const float y = (r.top + r.bottom) / 2, w = r.right - r.left;
+    send(WM_LBUTTONDOWN, r.left + w * from, y);
+    for (int i = 1; i <= 12; ++i) {
+      send(WM_MOUSEMOVE, r.left + w * (from + (to - from) * (float)i / 12), y);
+      if (wait) let_run(wait);
+    }
+  }
+  void drop(D2D1_RECT_F r, float at) const { send(WM_LBUTTONUP, r.left + (r.right - r.left) * at, (r.top + r.bottom) / 2); }
+};
+
 }  // namespace
 
 void LibraryWindow::try_clipping(const std::string& id, const fs::path& clips, bool h264, const std::function<void(bool, const std::string&, bool)>& check) {
@@ -46,32 +78,12 @@ void LibraryWindow::try_clipping(const std::string& id, const fs::path& clips, b
   const int64_t dur = e->s.duration_ms();
   const float scale = (float)GetDpiForWindow(hwnd_) / 96.f;
 
-  auto draw = [&] { InvalidateRect(hwnd_, nullptr, FALSE); UpdateWindow(hwnd_); };
-  auto send = [&](UINT m, float x, float y, HWND to = nullptr) {
-    SendMessageW(to ? to : hwnd_, m, m == WM_LBUTTONUP ? 0 : MK_LBUTTON, MAKELPARAM((short)std::lround(x * scale), (short)std::lround(y * scale)));
-  };
-  auto box = [&](int hit, int arg = 0) {
-    draw();
-    for (auto& h : cv_.hits()) if (h.id == hit && h.arg == arg) return h.r;
-    return D2D1_RECT_F{};
-  };
-  auto press_on = [&](int hit, int arg = 0) {
-    const auto r = box(hit, arg);
-    if (r.right <= r.left) return false;
-    send(WM_LBUTTONDOWN, (r.left + r.right) / 2, (r.top + r.bottom) / 2);
-    send(WM_LBUTTONUP, (r.left + r.right) / 2, (r.top + r.bottom) / 2);
-    return true;
-  };
+  const Hand hand{hwnd_, cv_, scale};
+  auto box = [&](int hit, int arg = 0) { return hand.box(hit, arg); };
+  auto press_on = [&](int hit, int arg = 0) { return hand.press_on(hit, arg); };
   auto key = [&](WPARAM k) { SendMessageW(hwnd_, WM_KEYDOWN, k, 0); };
-  auto drag = [&](D2D1_RECT_F r, float from, float to, int wait = 0) {  // along it, 0..1, in small steps like a hand
-    const float y = (r.top + r.bottom) / 2, w = r.right - r.left;
-    send(WM_LBUTTONDOWN, r.left + w * from, y);
-    for (int i = 1; i <= 12; ++i) {
-      send(WM_MOUSEMOVE, r.left + w * (from + (to - from) * (float)i / 12), y);
-      if (wait) let_run(wait);
-    }
-  };
-  auto drop = [&](D2D1_RECT_F r, float at) { send(WM_LBUTTONUP, r.left + (r.right - r.left) * at, (r.top + r.bottom) / 2); };
+  auto drag = [&](D2D1_RECT_F r, float from, float to, int wait = 0) { hand.drag(r, from, to, wait); };
+  auto drop = [&](D2D1_RECT_F r, float at) { hand.drop(r, at); };
 
   // The timeline can be dragged, on the ordinary page too: the picture follows while you do.
   const auto line = box(H_TIMELINE);
@@ -111,9 +123,9 @@ void LibraryWindow::try_clipping(const std::string& id, const fs::path& clips, b
   const int64_t in0 = ed.in();
   const auto grip = box(H_CLIP_IN);
   const float gx = (grip.left + grip.right) / 2, gy = (grip.top + grip.bottom) / 2, per = (clip_.strip.right - clip_.strip.left) / (float)(clip_.to - clip_.from);
-  send(WM_LBUTTONDOWN, gx, gy);
-  for (int i = 1; i <= 8; ++i) send(WM_MOUSEMOVE, clip_.strip.left + (float)(in0 + 60 * i - clip_.from) * per, gy);
-  send(WM_LBUTTONUP, clip_.strip.left + (float)(in0 + 480 - clip_.from) * per, gy);
+  hand.send(WM_LBUTTONDOWN, gx, gy);
+  for (int i = 1; i <= 8; ++i) hand.send(WM_MOUSEMOVE, clip_.strip.left + (float)(in0 + 60 * i - clip_.from) * per, gy);
+  hand.send(WM_LBUTTONUP, clip_.strip.left + (float)(in0 + 480 - clip_.from) * per, gy);
   const int64_t in1 = ed.in();
   press_on(H_UNDO);
   check(std::llabs(in1 - in0 - 480) < 30 && ed.in() == in0, std::format("the start can be dragged, and Undo puts it back ({} ms, {} ms, {} ms)", in0, in1, ed.in()), true);
@@ -122,9 +134,9 @@ void LibraryWindow::try_clipping(const std::string& id, const fs::path& clips, b
   // The mixer.
   const auto fader = box(H_FADER, (int)ClipSound::Discord);
   const float fx = (fader.left + fader.right) / 2;
-  send(WM_LBUTTONDOWN, fx, clip_.upright ? fader.top + 12 : (fader.top + fader.bottom) / 2);
-  send(WM_MOUSEMOVE, clip_.upright ? fx : fader.left + 1, clip_.upright ? fader.bottom - 1 : (fader.top + fader.bottom) / 2);
-  send(WM_LBUTTONUP, clip_.upright ? fx : fader.left + 1, clip_.upright ? fader.bottom - 1 : (fader.top + fader.bottom) / 2);
+  hand.send(WM_LBUTTONDOWN, fx, clip_.upright ? fader.top + 12 : (fader.top + fader.bottom) / 2);
+  hand.send(WM_MOUSEMOVE, clip_.upright ? fx : fader.left + 1, clip_.upright ? fader.bottom - 1 : (fader.top + fader.bottom) / 2);
+  hand.send(WM_LBUTTONUP, clip_.upright ? fx : fader.left + 1, clip_.upright ? fader.bottom - 1 : (fader.top + fader.bottom) / 2);
   const float discord = ed.mix(0).volume[(size_t)ClipSound::Discord];
   press_on(H_MUTE, (int)ClipSound::Game);
   const bool muted = ed.mix(0).muted[(size_t)ClipSound::Game];
@@ -138,7 +150,7 @@ void LibraryWindow::try_clipping(const std::string& id, const fs::path& clips, b
     const bool on = clip_.preview && player_.playing();
     float game = 0, disc = 0;
     let_run(500, [&] {
-      const auto lv = clip_.sound.levels();
+      const auto lv = clip_.sound->levels();
       for (auto& t : sound_tracks()) if ((size_t)t.track < lv.size()) {
         if (t.kind == ClipSound::Game) game = std::max(game, lv[(size_t)t.track]);
         if (t.kind == ClipSound::Discord) disc = std::max(disc, lv[(size_t)t.track]);
@@ -164,7 +176,7 @@ void LibraryWindow::try_clipping(const std::string& id, const fs::path& clips, b
   let_run(5000, [&] { return bar_a_ <= 0; });
   const bool gone = !IsWindowVisible(bar_);
   key(VK_SHIFT);  // touching anything brings it back
-  let_run(400);
+  let_run(2000, [&] { return IsWindowVisible(bar_) && bar_a_ > 0.9f; });
   const bool back = IsWindowVisible(bar_) && bar_a_ > 0.9f;
   key(VK_ESCAPE);
   let_run(300);
@@ -190,6 +202,121 @@ void LibraryWindow::try_clipping(const std::string& id, const fs::path& clips, b
   check(list.size() == 1 && js(list[0], "file") == narrow(file.wstring()) && js(list[0], "label") == "Nice: one?", "and it's in the list next to the recording", true);
   press_on(H_SAVE_CLOSE);
   check(!save_.open && !clip_.on, "and then you're back at the recording", true);
+  go(Page::Home);
+}
+
+// The same with a friend who was there: cut to their view and back, each part with its own sound, watch it, save it.
+void LibraryWindow::try_crew_clipping(const std::string& id, const fs::path& clips, bool h264, const std::function<void()>& original_comes, const std::function<void(bool, const std::string&, bool)>& check) {
+  trying_ = true;
+  SetWindowPos(hwnd_, HWND_TOP, 20, 20, 1240, 820, SWP_SHOWWINDOW);
+  choices_ = {clips.wstring(), ClipQuality::High, h264 ? ClipFormat::Mp4 : ClipFormat::Mp4Av1};
+  open_match(id);
+  let_run(200);
+  const Hand hand{hwnd_, cv_, (float)GetDpiForWindow(hwnd_) / 96.f};
+  const auto all = faces();
+  if (all.size() != 2) return check(false, std::format("crew clip: a friend's view next to yours ({} views)", all.size()), true);
+  const std::string friends = all[1].who;
+  start_multicam();
+  const bool video = player_.is_open();
+  if (video) let_run(4000, [&] { return !cams_.empty() && cams_[0].p && cams_[0].p->playing(); });
+  if (video) player_.pause();
+  start_clip_mode();
+  auto& ed = clip_.edit;
+  ed.drag_out(4500);
+  ed.drag_in(500);
+  fit_strip();
+  const bool kept = multicam_ && crew_clip();
+  if (!video) scrub_ = 2000;  // no video to move: only the playhead
+  go_to(2000);
+  let_run(500);
+  hand.press_on(H_CUT_TO, 1);
+  let_run(400);
+  const bool theirs = ed.parts().size() == 2 && ed.parts()[1].who == friends && (!video || owner_of(angle_id_) == friends);
+  const int64_t cut_at = ed.parts().back().at_ms;
+  // Their part: without Discord. The parts around it keep their own sound.
+  hand.press_on(H_MUTE, (int)ClipSound::Discord);
+  if (!video) scrub_ = 3000;
+  go_to(3000);
+  let_run(500);
+  hand.press_on(H_CUT_TO, 0);
+  let_run(400);
+  scrub_ = -1;
+  const auto& parts = ed.parts();
+  check(kept && theirs && parts.size() == 3 && parts[2].who.empty(), std::format("crew clip: a click on a friend cuts to their view, and back ({} parts, the first cut at {} ms)", parts.size(), cut_at), true);
+  if (parts.size() != 3) return;
+  check(parts[1].mix.muted[(size_t)ClipSound::Discord] && !parts[0].mix.muted[(size_t)ClipSound::Discord] && !parts[2].mix.muted[(size_t)ClipSound::Discord] && ed.mix(2) == ClipMix{},
+        "and every part has its own sound, the new one starting at 100%", true);
+
+  // A cut can be moved, and undone.
+  const auto strip = clip_.strip;
+  auto part_of = [&](int64_t t) { return (float)(t - clip_.from) / (float)(clip_.to - clip_.from); };
+  const int64_t was = parts[1].at_ms;
+  hand.box(H_STRIP);
+  hand.drag(strip, part_of(was), part_of(was + 400));
+  hand.drop(strip, part_of(was + 400));
+  const int64_t moved = ed.parts()[1].at_ms;
+  hand.press_on(H_UNDO);
+  check(std::llabs(moved - was - 400) < 80 && ed.parts()[1].at_ms == was, std::format("a cut can be dragged, and Undo puts it back ({} ms, {} ms, {} ms)", was, moved, ed.parts()[1].at_ms), true);
+
+  if (video) {
+    if (player_.is_open()) player_.pause();
+    let_run(300);
+    hand.press_on(H_CLIP_PREVIEW);
+    let_run(5000, [&] { return player_.playing() && !player_.seeking(); });
+    int64_t to_them = -1, back = -1, last = pos_ms(), step_back = 0;
+    int turns = 0;
+    std::string on = owner_of(angle_id_);
+    let_run(12'000, [&] {
+      const int64_t t = pos_ms();
+      step_back = std::max(step_back, last - t);
+      last = t;
+      if (const auto now = owner_of(angle_id_); now != on) {
+        ++turns;
+        (now.empty() ? back : to_them) = t;
+        on = now;
+      }
+      return !clip_.preview;
+    });
+    check(turns == 2 && std::llabs(to_them - ed.parts()[1].at_ms) < 300 && std::llabs(back - ed.parts()[2].at_ms) < 300 && std::llabs(last - ed.out()) < 300,
+          std::format("the preview changes views at the cuts ({} times, at {} and {} ms, meant {} and {}, ends at {} ms, at most {} ms back)", turns, to_them, back, ed.parts()[1].at_ms, ed.parts()[2].at_ms, last,
+                      step_back),
+          true);
+  } else check(false, "crew clip: this PC can't play the test videos, so the preview isn't tested", false);
+
+  hand.press_on(H_CLIP_SAVE);
+  for (wchar_t c : std::wstring(L"Both of us")) SendMessageW(hwnd_, WM_CHAR, c, 0);
+  const bool offered = save_.full && hand.press_on(H_SAVE_FULL) && !save_.full;  // not this time: with the copy that's here
+  hand.press_on(H_SAVE_GO);
+  let_run(45'000, [&] { return save_.step != 1; });
+  const auto info = probe(clips / L"Both of us.mp4");
+  check(save_.step == 2 && info && std::llabs(info->duration_ms - (ed.out() - ed.in())) < 80, std::format("and it's saved as one clip ({} ms, meant {})", info ? info->duration_ms : 0, ed.out() - ed.in()), true);
+  hand.press_on(H_SAVE_CLOSE);
+
+  // Once more, with her original first: the clip waits for it, also when you're somewhere else in the app.
+  start_multicam();
+  start_clip_mode();
+  auto& again = clip_.edit;
+  again.drag_out(4500);
+  again.drag_in(500);
+  again.cut(2000, friends);
+  again.mix(1).muted[(size_t)ClipSound::Discord] = true;
+  again.cut(3000, "");
+  hand.press_on(H_CLIP_SAVE);
+  for (wchar_t c : std::wstring(L"In full")) SendMessageW(hwnd_, WM_CHAR, c, 0);
+  hand.press_on(H_SAVE_FULL);
+  hand.press_on(H_SAVE_GO);
+  const Entry* e = match();
+  const bool waits = save_.step == 3 && e && waiting_in(e->s).size() == 1 && !making_waiting_ && !fs::exists(clips / L"In full.mp4");
+  const std::wstring says = e && !waiting_in(e->s).empty() ? wait_text(waiting_in(e->s)[0]) : L"";
+  hand.press_on(H_SAVE_CLOSE);
+  go(Page::Home);
+  original_comes();
+  let_run(45'000, [&] { return !making_waiting_; });
+  open_match(id);
+  e = match();
+  const auto full = probe(clips / L"In full.mp4");
+  check(offered && waits && full && std::llabs(full->duration_ms - 4000) < 80 && e && waiting_in(e->s).empty() && e->s.extra["clips"].size() == 2,
+        std::format("a clip waits for a friend's original, and is made when it's here ({}, {} ms)", narrow(says), full ? full->duration_ms : 0), true);
   go(Page::Home);
 }
 

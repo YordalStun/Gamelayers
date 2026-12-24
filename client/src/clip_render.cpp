@@ -357,7 +357,7 @@ bool render_once(const RenderJob& job, const fs::path& tmp, int video_kbps, cons
         next = pics->next(&next_ms);
       }
       CropRect inside;
-      for (auto& s : p.picture) if (s.at_ms <= now_ms || &s == &p.picture.front()) inside = s.r;
+      if (!p.picture.empty()) inside = picture_at(p.picture, now_ms, now->width, now->height);
       if (!opened) {
         if (!wr.open(tmp, job, titles, video_kbps, now.get())) return fail(wr.why);
         opened = true;

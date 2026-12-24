@@ -9,9 +9,13 @@
 #include "audio_encoder.h"
 #include "clip_render.h"
 #include "clip_sound.h"
+#include "crew.h"
+#include "crew_hub.h"
 #include "ffmpeg.h"
+#include "multicam.h"
 #include "muxer.h"
 #include "gl/session.h"
+#include "ui/crew_view.h"
 #include "ui/library.h"
 
 namespace gl {
@@ -176,6 +180,93 @@ double tone(const fs::path& file, int track, double hz, int64_t from_ms, int64_t
   const size_t n = (size_t)((to_ms - from_ms) * 48);
   rd.read(n, t);
   return strength(t[(size_t)track].data(), n, hz);
+}
+
+// A friend's video: the small copy they'd send, out of a recording that changed its shape on the way.
+void check_crew_clip(const fs::path& where, const fs::path& root, Session s, const fs::path& mine, const fs::path& theirs, bool h264,
+                     const std::function<void(bool, const std::string&, bool)>& check) {
+  std::error_code ec;
+  const fs::path copy = where / L"copy.mp4";
+  const std::vector<SharedTrack> tracks{{0, "Game"}, {1, "Discord"}, {2, "Mic"}};
+  if (h264) {
+    std::string err;
+    const std::atomic<bool> no{false};
+    const bool made = make_multicam_copy({{theirs, 0}, {mine, 5200}}, tracks, copy, no, nullptr, &err);
+    const auto m = probe(copy);
+    const auto spans = m ? spans_from_text(m->comment) : std::vector<PictureSpan>{};
+    check(made && m && std::llabs(m->duration_ms - 10'200) < 120 && m->audio_streams == 3,
+          std::format("the copy for friends has every part and every sound ({} ms, {} sounds, {}x{}{})", m ? m->duration_ms : 0, m ? m->audio_streams : 0, m ? m->width : 0, m ? m->height : 0, made ? "" : ": " + err), true);
+    if (!made || !m) return;
+    const auto a = picture_at(spans, 1000, m->width, m->height), b = picture_at(spans, 7000, m->width, m->height);
+    check(spans.size() == 2 && std::abs((double)a.w / a.h - 32.0 / 9) < 0.06 && std::abs((double)b.w / b.h - 16.0 / 9) < 0.06,
+          std::format("and it knows where the picture is in both ({}x{}, then {}x{})", a.w, a.h, b.w, b.h), true);
+    const double first = tone(copy, 0, 500, 1000, 4000), second = tone(copy, 0, 300, 6000, 9000), voice = tone(copy, 2, 1500, 1000, 4000);
+    check(std::abs(first - 0.2) < 0.03 && std::abs(second - 0.2) < 0.03 && std::abs(voice - 0.2) < 0.03, std::format("each sound on its own, all the way through ({:.3f}, {:.3f}, {:.3f})", first, second, voice), true);
+  } else fs::copy_file(theirs, copy, fs::copy_options::overwrite_existing, ec);
+
+  CrewData d;
+  d.ok = d.configured = d.signed_in = true;
+  d.me = "me";
+  d.name = "Me";
+  for (const char* n : {"me", "ana"}) {
+    CrewMember m;
+    m.username = n;
+    d.members.push_back(m);
+  }
+  CrewVideo v;
+  v.id = "selftestclipview";
+  v.owner = "ana";
+  v.owner_name = "Ana";
+  v.session_id = "theirs";
+  v.game_id = s.game_id;
+  v.match_key = "test-match";
+  v.start_utc = "2026-12-24T19:00:01Z";  // she started a second later
+  v.kind = "multicam";
+  v.duration_ms = h264 ? 10'200 : 5000;
+  v.bytes = (int64_t)fs::file_size(copy, ec);
+  for (auto& t : tracks) v.tracks.push_back(t.name);
+  d.videos.push_back(v);
+  const fs::path cached = crew_cache_file(v.id);
+  fs::create_directories(cached.parent_path(), ec);
+  fs::copy_file(copy, cached, fs::copy_options::overwrite_existing, ec);
+  s.extra["match_key"] = v.match_key;
+  save_session(root / widen(s.id) / L"session.json", s);
+  fs::path original;
+  {
+    CrewHub hub;
+    hub.set_demo(d, {});
+    ui::CrewView page;
+    ui::LibraryWindow lib;
+    lib.create(GetModuleHandleW(nullptr), root.wstring(), L"test");
+    lib.set_crew(&hub, &page);
+    // Her original of that second. It's another video here, so it can be told apart.
+    auto original_comes = [&] {
+      CrewVideo o = v;
+      o.id = "selftestclipfull";
+      o.kind = "full";
+      o.range_start_ms = 800;
+      o.range_end_ms = o.range_start_ms + 5000;
+      o.duration_ms = 5000;
+      o.tracks = {"Game", "Discord", "Mic"};
+      original = crew_cache_file(o.id);
+      fs::copy_file(mine, original, fs::copy_options::overwrite_existing, ec);
+      d.videos.push_back(o);
+      hub.set_demo(d, {});
+    };
+    lib.try_crew_clipping(s.id, where / L"clips", h264, original_comes, check);
+    DestroyWindow(lib.hwnd());
+  }
+  // Half a second to two: yours. Then a second of hers without her Discord. Then yours again.
+  const fs::path clip = where / L"clips" / L"Both of us.mp4";
+  const double g1 = tone(clip, 0, 300, 200, 1300), hers = tone(clip, 0, 500, 1700, 2300), quiet = tone(clip, 0, 900, 1700, 2300), g3 = tone(clip, 0, 300, 2800, 3800);
+  check(std::abs(g1 - 0.2) < 0.03 && std::abs(hers - 0.2) < 0.03 && quiet < 0.01 && std::abs(g3 - 0.2) < 0.03,
+        std::format("each part sounds like the one you see (yours {:.3f}, hers {:.3f} without Discord {:.3f}, yours {:.3f})", g1, hers, quiet, g3), true);
+  const fs::path later = where / L"clips" / L"In full.mp4";
+  const double o1 = tone(later, 0, 300, 200, 1300), o2 = tone(later, 0, 300, 1700, 2300), copy_there = tone(later, 0, 500, 1700, 2300), disc = tone(later, 0, 600, 1700, 2300);
+  check(std::abs(o1 - 0.2) < 0.03 && std::abs(o2 - 0.2) < 0.03 && copy_there < 0.01 && disc < 0.01,
+        std::format("with the original in it, not the small copy, and her sliders as they were ({:.3f}, {:.3f}, {:.3f}, {:.3f})", o1, o2, copy_there, disc), true);
+  fs::remove(cached, ec);
+  if (!original.empty()) fs::remove(original, ec);
 }
 }  // namespace
 
@@ -354,6 +445,7 @@ void check_clips(const fs::path& where, bool windows, const std::function<void(b
     check(std::abs(game - 0.2) < 0.03 && disc < 0.01 && std::abs(voice - 0.2) < 0.03, std::format("and the saved clip sounds like the mixer said (game {:.3f}, Discord {:.3f}, mic {:.3f})", game, disc, voice), true);
     DestroyWindow(lib.hwnd());
   }
+  check_crew_clip(where, root, s, mine, theirs, h264, check);
   fs::remove_all(where, ec);
 }
 }  // namespace gl

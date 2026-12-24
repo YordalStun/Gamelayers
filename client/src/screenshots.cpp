@@ -402,7 +402,28 @@ int run_screenshots(HINSTANCE inst, const fs::path& out) {
     saved += shoot(lib.hwnd(), out / name);
     lib.hide_clip_editor();
   }
+  // A clip out of everyone's views: one big, all the same size, and full screen.
+  for (auto [full, same, name] : {std::tuple{false, false, L"3q-clip-crew.png"}, {false, true, L"3r-clip-crew-same-size.png"}, {true, false, L"3s-clip-crew-full-screen.png"}}) {
+    lib.show_crew_clip(full, same);
+    pump(400);
+    saved += shoot(lib.hwnd(), out / name);
+    lib.hide_clip_editor();
+    lib.hide_multicam();
+  }
+  for (auto [step, name] : {std::pair{0, L"3u-clip-crew-save.png"}, {3, L"3v-clip-crew-waiting.png"}}) {
+    lib.show_crew_clip(false, false);
+    lib.show_save_window(step, step == 0);
+    pump(200);
+    saved += shoot(lib.hwnd(), out / name);
+    lib.hide_clip_editor();
+    lib.hide_multicam();
+  }
   SetWindowPos(lib.hwnd(), HWND_TOP, 0, 0, 900, 620, SWP_SHOWWINDOW);  // the smallest it gets
+  lib.show_crew_clip(false, false);
+  pump(300);
+  saved += shoot(lib.hwnd(), out / L"3t-clip-crew-small-window.png");
+  lib.hide_clip_editor();
+  lib.hide_multicam();
   lib.show_clip_editor();
   pump(300);
   saved += shoot(lib.hwnd(), out / L"3n-clip-small-window.png");

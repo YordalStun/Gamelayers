@@ -8,13 +8,6 @@
 
 namespace gl {
 
-// The picture inside a recording's frame, from `at_ms` on. When a game changes its size while it's
-// being recorded, black bars are added to keep its shape; this says where the picture itself is.
-struct PictureSpan {
-  int64_t at_ms = 0;
-  CropRect r;                 // w = 0: the whole frame
-};
-
 // One part of a clip: whose file, which piece of it, how it's framed and how loud each sound is.
 struct RenderPiece {
   fs::path file;

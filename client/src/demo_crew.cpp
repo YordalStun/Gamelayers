@@ -60,6 +60,7 @@ CrewData demo_crew(const std::string& match_utc) {
   video("b1", "bo", "Big Bo", "multicam", "lol", "League of Legends", "demo-match-1", match - 1500, 30 * kMin, 395 * kMB);
   video("d3", "dee", "Dee", "clip", "cs2", "Counter-Strike 2", "other-1", unix_ms() - 26 * 60 * kMin, 38'000, 71 * kMB).title = "Ace on Mirage";
   video("s1", "sam", "Sam", "multicam", "lol", "League of Legends", "demo-match-1", match, 31 * kMin, 402 * kMB);
+  for (auto& v : c.videos) if (v.kind == "multicam") v.tracks = {"Game", "Discord", "Mic", "Rest of system"};
   // From LAN Mode: the original next to the small copy.
   for (auto& v : c.videos) if (v.id == "a1") { v.lan = true; v.until_utc.clear(); }
   auto& orig = video("e1", "ana", "Ana \U0001F525", "game", "lol", "League of Legends", "demo-match-1", match + 2000, 31 * kMin, 5 * kGB + 700 * kMB);

@@ -158,6 +158,7 @@ std::optional<MediaInfo> probe(const fs::path& path) {
   if (avformat_find_stream_info(f, nullptr) >= 0) {
     mi.streams = (int)f->nb_streams;
     if (f->duration > 0) mi.duration_ms = f->duration / 1000;
+    if (const auto* c = av_dict_get(f->metadata, "comment", nullptr, 0)) mi.comment = c->value;
     for (unsigned i = 0; i < f->nb_streams; ++i) {
       auto* cp = f->streams[i]->codecpar;
       if (cp->codec_type == AVMEDIA_TYPE_AUDIO) ++mi.audio_streams;
@@ -596,7 +597,7 @@ std::vector<double> audio_levels_db(const fs::path& file, int64_t max_ms) {
   return out;
 }
 
-std::vector<std::vector<float>> audio_envelopes(const fs::path& file, int64_t max_ms, int win_ms) {
+std::vector<std::vector<float>> audio_envelopes(const fs::path& file, int64_t max_ms, int win_ms, int64_t from_ms) {
   std::vector<std::vector<float>> out;
   AVFormatContext* in = nullptr;
   if (avformat_open_input(&in, u8(file).c_str(), nullptr, nullptr) < 0) return out;
@@ -604,7 +605,7 @@ std::vector<std::vector<float>> audio_envelopes(const fs::path& file, int64_t ma
   std::vector<int> slot(in->nb_streams, -1);
   std::vector<AVCodecContext*> dec;
   std::vector<double> acc;
-  std::vector<int64_t> cnt;
+  std::vector<int64_t> cnt, skip;                        // skip: samples before from_ms, INT64_MIN = not known yet
   for (unsigned i = 0; i < in->nb_streams; ++i) {
     auto* cp = in->streams[i]->codecpar;
     if (cp->codec_type != AVMEDIA_TYPE_AUDIO) { in->streams[i]->discard = AVDISCARD_ALL; continue; }  // don't read the video off the drive
@@ -616,10 +617,12 @@ std::vector<std::vector<float>> audio_envelopes(const fs::path& file, int64_t ma
     out.emplace_back();
     acc.push_back(0);
     cnt.push_back(0);
+    skip.push_back(from_ms > 0 ? INT64_MIN : 0);
   }
   AVPacket* pkt = av_packet_alloc();
   AVFrame* fr = av_frame_alloc();
   const AVRational ms{1, 1000};
+  if (from_ms > 0) avformat_seek_file(in, -1, INT64_MIN, std::max<int64_t>(0, from_ms - 200) * 1000, from_ms * 1000, 0);
   while (av_read_frame(in, pkt) >= 0) {
     const int si = pkt->stream_index;
     const int k = si < (int)slot.size() ? slot[si] : -1;
@@ -634,8 +637,14 @@ std::vector<std::vector<float>> audio_envelopes(const fs::path& file, int64_t ma
           const int ch = fr->ch_layout.nb_channels;
           const bool planar = av_sample_fmt_is_planar((AVSampleFormat)fr->format);
           const int64_t per = std::max<int64_t>(1, (int64_t)fr->sample_rate * win_ms / 1000);
+          if (skip[k] == INT64_MIN) {
+            const int64_t at = fr->pts != AV_NOPTS_VALUE ? av_rescale_q(fr->pts, in->streams[si]->time_base, ms) : from_ms;
+            skip[k] = (from_ms - at) * fr->sample_rate / 1000;
+            if (skip[k] < 0) out[k].assign((size_t)((at - from_ms) / win_ms), -80.f), skip[k] = 0;  // it starts later
+          }
           if (fr->format == AV_SAMPLE_FMT_FLTP || fr->format == AV_SAMPLE_FMT_FLT)
             for (int i = 0; i < fr->nb_samples; ++i) {
+              if (skip[k] > 0) { --skip[k]; continue; }
               double v = 0;
               for (int c = 0; c < ch; ++c)
                 v += planar ? reinterpret_cast<float*>(fr->data[c])[i] : reinterpret_cast<float*>(fr->data[0])[i * ch + c];

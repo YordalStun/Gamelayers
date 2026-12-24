@@ -278,7 +278,6 @@ void LibraryWindow::start_multicam() {
     if (!hub_->demo()) download_video(v, false);
   }
   multicam_ = true;
-  stop_clip_mode();
   // Waiting for someone's view with your own still on? Then your own is the big one.
   if (!demo_here_ && !angle_id_.empty() && source_of(angle_id_, 0).file.empty()) angle_id_.clear();
   if (coming) toast(std::format(L"Getting {} more view{} ({}). They join in when they\u2019re here.", coming, coming == 1 ? L"" : L"s", w(format_bytes((uint64_t)bytes))));
@@ -361,7 +360,8 @@ void LibraryWindow::follow() {
       c.jumped = 0;
       c.jump = true;
       c.p->on_click = [this, p = c.p.get()] {
-        for (auto& o : cams_) if (o.p.get() == p) return show_big(std::string(o.id));
+        for (auto& o : cams_)
+          if (o.p.get() == p) return crew_clip() ? cut_to(owner_of(o.id)) : show_big(std::string(o.id));
       };
     }
     c.p->tick();
@@ -389,7 +389,7 @@ void LibraryWindow::place_cams() {
   for (auto& c : cams_) {
     if (!c.p || !c.p->is_open()) continue;
     const Source src = source_of(c.id, t);
-    const bool on = !full_ && !save_.open && !src.file.empty() && t >= src.start_ms && t <= src.start_ms + src.length_ms && c.at.right > c.at.left;
+    const bool on = (!full_ || (crew_clip() && bar_a_ > 0)) && !save_.open && !src.file.empty() && t >= src.start_ms && t <= src.start_ms + src.length_ms && c.at.right > c.at.left;
     if (!on) { c.p->place({}); continue; }  // what's drawn there says why
     c.p->place({(LONG)std::lround(c.at.left * s), (LONG)std::lround(c.at.top * s), (LONG)std::lround(c.at.right * s), (LONG)std::lround(c.at.bottom * s)});
   }
@@ -528,19 +528,31 @@ void LibraryWindow::paint_crew(D2D1_RECT_F r, const Entry& e, bool beside) {
 }
 
 // One view that isn't a window (yet): why there's no picture.
-void LibraryWindow::paint_tile(D2D1_RECT_F pic, const std::string& id) {
-  cv_.fill(pic, 0x000000, 1, 8);
+void LibraryWindow::paint_tile(Canvas& c, D2D1_RECT_F pic, const std::string& id) {
+  c.fill(pic, 0x000000, 1, 8);
   if (demo_here_ && !entries_.empty()) {
     // Test pictures: a frame from another match stands in for the video.
     size_t n = 0;
-    for (char c : id) n = n * 7 + (unsigned char)c;
+    for (char k : id) n = n * 7 + (unsigned char)k;
     const Entry& o = entries_[(size_t)std::max(0, match_index() + (id.empty() ? 0 : 1 + (int)(n % 4))) % entries_.size()];
-    if (cv_.picture(thumb_of(o.folder, o.s), pic, 8)) return;
+    if (c.picture(thumb_of(o.folder, o.s), pic, 8)) return;
   }
   const Source s = source_of(id, player_.is_open() ? pos_ms() : 0);
   const int64_t t = player_.is_open() ? pos_ms() : 0;
-  cv_.text(s.file.empty() ? L"Not here yet" : t < s.start_ms ? L"Not in the game yet" : t > s.start_ms + s.length_ms ? L"Their recording is over" : L"Opening\u2026", pic, 12.5f, kMuted, 1,
+  c.text(s.file.empty() ? L"Not here yet" : t < s.start_ms ? L"Not in the game yet" : t > s.start_ms + s.length_ms ? L"Their recording is over" : L"Opening\u2026", pic, 12.5f, kMuted, 1,
            DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_CENTER);
+}
+
+void LibraryWindow::wait_for(Canvas& c, D2D1_RECT_F pic, int video) {
+  c.fill(pic, 0x000000, 1, 8);
+  std::wstring say = L"Waiting for the video";
+  const double f = progress_of(video);
+  if (f >= 0) {
+    say = std::format(L"On its way, {}%", (int)(f * 100));
+    c.fill({pic.left + 16, pic.bottom - 18, pic.right - 16, pic.bottom - 13}, 0xFFFFFF, 0.12f, 2.5f);
+    c.hgrad({pic.left + 16, pic.bottom - 18, pic.left + 16 + (pic.right - pic.left - 32) * (float)f, pic.bottom - 13}, kCyan, kViolet, 1, 2.5f);
+  } else if (f < -1.5) say = L"Couldn\u2019t get it";
+  c.text(say, pic, 12.5f, kMuted, 1, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_CENTER);
 }
 
 void LibraryWindow::paint_multicam(D2D1_RECT_F r, bool grid) {
@@ -572,17 +584,11 @@ void LibraryWindow::paint_multicam(D2D1_RECT_F r, bool grid) {
     cv_.para(L"Nobody\u2019s video is on the server any more.", {room.left + 4, room.top, room.right, room.bottom}, 13, kMuted);
     return;
   }
-  // As many next to each other as makes them biggest.
   const float W = room.right - room.left, H = room.bottom - room.top, gap = 10;
-  int cols = 1;
-  float tw = 0;
-  for (int c = 1; c <= (int)tiles.size(); ++c) {
-    const int rows = ((int)tiles.size() + c - 1) / c;
-    const float by_w = (W - gap * (float)(c - 1)) / (float)c, by_h = ((H - gap * (float)(rows - 1)) / (float)rows - kLabel) * 16 / 9;
-    if (const float t = std::min(by_w, by_h); t > tw) { tw = t; cols = c; }
-  }
-  tw = std::max(tw, 60.f);
-  const float th = tw * 9 / 16, rows = (float)(((int)tiles.size() + cols - 1) / cols);
+  const Tiles lay = fit_tiles((int)tiles.size(), W, H, gap, kLabel);
+  const int cols = lay.cols;
+  const float tw = lay.w;
+  const float th = tw * 9 / 16, rows = (float)lay.rows;
   const float left = room.left + (W - (tw * (float)cols + gap * (float)(cols - 1))) / 2, up = grid ? room.top + std::max(0.f, (H - rows * (th + kLabel) - gap * (rows - 1)) / 2) : room.top;
   for (int i = 0; i < (int)tiles.size(); ++i) {
     const Tile& t = tiles[(size_t)i];
@@ -594,19 +600,8 @@ void LibraryWindow::paint_multicam(D2D1_RECT_F r, bool grid) {
     const bool big = grid && t.here && (m ? m->owner : std::string()) == owner_of(angle_id_), hov = hover_id_ == H_VIEW && hover_arg_ == i;
     if (big) video_ = pic;
     else for (auto& c : cams_) if (t.here && c.id == t.id) c.at = pic;
-    if (t.here) paint_tile(pic, t.id);
-    else {
-      cv_.fill(pic, 0x000000, 1, 8);
-      std::wstring say = L"Waiting for the video";
-      const int v = m && m->copy >= 0 ? m->copy : m ? m->full : -1;
-      const double f = progress_of(v);
-      if (f >= 0) {
-        say = std::format(L"On its way, {}%", (int)(f * 100));
-        cv_.fill({pic.left + 16, pic.bottom - 18, pic.right - 16, pic.bottom - 13}, 0xFFFFFF, 0.12f, 2.5f);
-        cv_.hgrad({pic.left + 16, pic.bottom - 18, pic.left + 16 + (pic.right - pic.left - 32) * (float)f, pic.bottom - 13}, kCyan, kViolet, 1, 2.5f);
-      } else if (f < -1.5) say = L"Couldn\u2019t get it";
-      cv_.text(say, pic, 12.5f, kMuted, 1, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_CENTER);
-    }
+    if (t.here) paint_tile(cv_, pic, t.id);
+    else wait_for(cv_, pic, m && m->copy >= 0 ? m->copy : m ? m->full : -1);
     // The name goes below: a video is a window of its own and hides what's drawn on it.
     const UINT32 color = m ? m->color : kCyan;
     if (big || hov) cv_.stroke({pic.left - 2, pic.top - 2, pic.right + 2, pic.bottom + 2}, color, big ? 0.95f : 0.6f, 9, 2);

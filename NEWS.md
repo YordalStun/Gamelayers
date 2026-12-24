@@ -7,6 +7,7 @@ Plain words, one line each, the biggest first.
 
 - Recordings are ready to watch the moment a game ends, however long it was. Click the "Saved" message to go straight to it.
 - A new clip screen: set the start and the end while it plays, mix each sound with its own slider, and watch the clip before you save it.
+- Clips with your crew: click a friend's view and the clip cuts to it. Every part has its own sound, and the clip can fetch their full quality first.
 - Save a clip the way you want it: one button makes it fit Discord's free 20 MB, or pick the quality, the format and the folder.
 - Full screen. Leave the mouse alone and only the video is left.
 - Drag the timeline: the video follows. And buttons for ten seconds back and forward.
