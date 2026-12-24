@@ -6,6 +6,7 @@
 #include "gl/log.h"
 #include "gl/schedule.h"
 #include "proc.h"
+#include "sysinfo.h"
 
 namespace gl::server {
 using nlohmann::json;
