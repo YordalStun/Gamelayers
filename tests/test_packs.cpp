@@ -1,5 +1,7 @@
+#include <algorithm>
 #include <cstring>
 #include <filesystem>
+#include <format>
 #include <map>
 #include "gl/match.h"
 #include "gl/pack_engine.h"
@@ -266,4 +268,62 @@ TEST("packs: friends' recordings line up on what both of them saw") {
   CHECK_EQ(shared_moment_offset(pack_match_key("t", "", long_one), pack_match_key("t", "", short_one)).value_or(0), 4'500'000);
   CHECK_EQ(pack_match_key("t", "", {}), "");
   for (const char* bad : {"pk1|", "pk1||", "pk1|x|;;;", "pk1|x|a:;b:zz!;c:1.;", "pk1|x|a:999999999999999999999;"}) CHECK(!same_match(bad, a));
+}
+
+// ---------------------------------------------------------------- the packs themselves
+
+namespace {
+std::string clock_of(int64_t ms) { return std::format("{}:{:02}.{}", ms / 60'000, ms / 1000 % 60, ms / 100 % 10); }
+std::vector<uint8_t> unhex(const std::string& s) {
+  std::vector<uint8_t> b;
+  for (size_t i = 0; i + 1 < s.size(); i += 2) b.push_back((uint8_t)std::stoi(s.substr(i, 2), nullptr, 16));
+  return b;
+}
+std::vector<std::filesystem::path> pack_dirs() {
+  std::vector<std::filesystem::path> v;
+  std::error_code ec;
+  for (auto& e : std::filesystem::directory_iterator(GL_PACKS_DIR, ec)) if (e.is_directory()) v.push_back(e.path());
+  std::sort(v.begin(), v.end());
+  return v;
+}
+}  // namespace
+
+// Every pack in packs/ plays its sample in tests/packs/<id>.json: what the game says, and the moments that should come of it.
+TEST("packs: every pack in the store finds the moments in its sample") {
+  CHECK(pack_dirs().size() >= 3);
+  for (auto& dir : pack_dirs()) {
+    const std::string id = dir.filename().string();
+    const auto text = read_file(dir / "pack.json");
+    std::string why;
+    const auto p = text ? read_pack(std::string_view(*text), &why) : std::nullopt;
+    if (!p) { gltest::fail(__FILE__, __LINE__, id + ": " + why); continue; }
+    if (p->id != id) gltest::fail(__FILE__, __LINE__, id + " calls itself " + p->id);
+    const auto sample = read_file(std::filesystem::path(GL_PACK_SAMPLES_DIR) / (id + ".json"));
+    if (!sample) { gltest::fail(__FILE__, __LINE__, id + " has no sample"); continue; }
+    const auto s = json::parse(*sample, nullptr, false);
+    if (s.is_discarded()) { gltest::fail(__FILE__, __LINE__, id + ": the sample is wrong"); continue; }
+    std::map<std::string, std::string> answers;
+    const json asked = s.value("answers", json::object());
+    for (auto& [k, v] : asked.items()) answers[k] = v.get<std::string>();
+    Engine e(*p, answers);
+    const int64_t noon = 1'766'577'600'000;
+    std::string got, want;
+    for (auto& f : s["feed"]) {
+      const int64_t t = f["t"];
+      if (f.contains("line")) e.line(f["line"], f["text"].get<std::string>(), t, noon + t, f.value("old", false));
+      else if (f.contains("json")) e.json(f["json"], f["data"], t, noon + t);
+      else if (f.contains("bytes")) e.bytes(f["bytes"], unhex(f["hex"]), t, noon + t);
+      for (auto& m : e.take_marks()) got += "\n      " + clock_of(m.time_ms) + " " + m.label + (m.weight == "high" ? " !" : "");
+    }
+    for (auto& m : s["marks"]) want += "\n      " + m.get<std::string>();
+    if (got != want) gltest::fail(__FILE__, __LINE__, id + ":" + got + "\n    should be:" + want);
+    if (s.contains("stats") && e.stats() != s["stats"]) gltest::fail(__FILE__, __LINE__, id + ": stats are " + e.stats().dump() + ", should be " + s["stats"].dump());
+    if (s.contains("shared") && e.shared().size() != s["shared"].get<size_t>()) {
+      std::string all;
+      for (auto& m : e.shared()) all += "\n      " + clock_of(m.rec_ms) + " " + m.key;
+      gltest::fail(__FILE__, __LINE__, std::format("{}: {} shared moments, should be {}:{}", id, e.shared().size(), s["shared"].get<int>(), all));
+    }
+    if (s.contains("match") && e.match_id() != s["match"].get<std::string>()) gltest::fail(__FILE__, __LINE__, id + ": the match is " + e.match_id());
+    if (!e.heard()) gltest::fail(__FILE__, __LINE__, id + " heard nothing");
+  }
 }

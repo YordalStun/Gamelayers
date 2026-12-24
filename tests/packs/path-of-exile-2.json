@@ -1,0 +1,15 @@
+{
+  "answers": {"me": "Bob"},
+  "feed": [
+    {"t": 1000, "line": "log", "text": "2026/12/24 12:00:01 123456 3ef232c2 [INFO Client 4242] [SCENE] Set Source [The Riverbank]"},
+    {"t": 2000, "line": "log", "text": "2026/12/24 12:00:02 123456 3ef232c2 [INFO Client 4242] [SCENE] Set Source [(null)]"},
+    {"t": 3000, "line": "log", "text": "2026/12/24 12:00:03 123456 3ef232c2 [INFO Client 4242] [SCENE] Set Source [The Riverbank]"},
+    {"t": 9000, "line": "log", "text": "2026/12/24 12:00:09 123456 3ef232c2 [INFO Client 4242] : Bob has been slain."},
+    {"t": 12000, "line": "log", "text": "2026/12/24 12:00:12 123456 3ef232c2 [INFO Client 4242] : Ann has been slain."},
+    {"t": 20000, "line": "log", "text": "2026/12/24 12:00:20 123456 3ef232c2 [INFO Client 4242] : Bob (Witch) is now level 12"},
+    {"t": 25000, "line": "log", "text": "2026/12/24 12:00:25 123456 3ef232c2 [INFO Client 4242] #Ann: Bob has been slain. haha"}
+  ],
+  "marks": ["0:01.0 The Riverbank", "0:09.0 Died !", "0:12.0 Ann died", "0:20.0 Bob is level 12"],
+  "stats": {"deaths": 1},
+  "shared": 3
+}

@@ -1,0 +1,16 @@
+{
+  "feed": [
+    {
+      "t": 1000,
+      "line": "log",
+      "text": "2026-12-24 12:00:01.000 +01:00|1.0.0.1.40000|Info|application|TRACE-NetworkGameCreate profileStatus: 'Profileid: abc, Status: Busy, RaidMode: Online, Ip: 1.2.3.4, Port: 17000, Location: Arena_Bay5, Sid: X, GameMode: deathmatch, shortId: 4QJ7ZP'"
+    },
+    {"t": 30000, "line": "log", "text": "2026-12-24 12:00:30.000 +01:00|1.0.0.1.40000|Info|application|GameStarting"},
+    {"t": 41000, "line": "log", "text": "2026-12-24 12:00:41.000 +01:00|1.0.0.1.40000|Info|application|GameStarted:"},
+    {"t": 900000, "line": "news", "text": "2026-12-24 12:15:00.000 +01:00|1.0.0.1.40000|Info|push-notifications|Got notification | UserMatchOver"},
+    {"t": 905000, "line": "log", "text": "2026-12-24 12:15:05.000 +01:00|1.0.0.1.40000|Info|application|SelectProfile ProfileId:abc"}
+  ],
+  "marks": ["0:41.0 Match started: Arena_Bay5 !", "15:00.0 Match over !"],
+  "shared": 1,
+  "match": "4QJ7ZP"
+}

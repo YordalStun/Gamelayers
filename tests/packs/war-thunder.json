@@ -1,0 +1,55 @@
+{
+  "answers": {"nick": "Bob"},
+  "feed": [
+    {"t": 0, "json": "info", "data": {"valid": false}},
+    {
+      "t": 100,
+      "json": "hud",
+      "data": {"events": [], "damage": [{"id": 1, "msg": "Bob (M1 Abrams) destroyed Old (T-34)", "sender": "", "enemy": false, "mode": "", "time": 5}]}
+    },
+    {"t": 1500, "json": "info", "data": {"valid": true}},
+    {"t": 1500, "json": "mission", "data": {"objectives": [], "status": "running"}},
+    {
+      "t": 2000,
+      "json": "hud",
+      "data": {
+        "events": [],
+        "damage": [
+          {"id": 1, "msg": "Bob (M1 Abrams) destroyed Old (T-34)", "sender": "", "enemy": false, "mode": "", "time": 5},
+          {"id": 2, "msg": "=ABC= Bob (Pz.IV F2) destroyed [XYZ] Ann (T-34 (1942))", "sender": "", "enemy": false, "mode": "", "time": 60}
+        ]
+      }
+    },
+    {
+      "t": 8000,
+      "json": "hud",
+      "data": {"events": [], "damage": [{"id": 3, "msg": "Bob (Pz.IV F2) destroyed Eve (KV-1)", "sender": "", "enemy": false, "mode": "", "time": 66}]}
+    },
+    {
+      "t": 9000,
+      "json": "hud",
+      "data": {"events": [], "damage": [{"id": 4, "msg": "Bobby (Pz.IV F2) destroyed Eve (KV-1)", "sender": "", "enemy": false, "mode": "", "time": 67}]}
+    },
+    {
+      "t": 30000,
+      "json": "hud",
+      "data": {"events": [], "damage": [{"id": 5, "msg": "Ann (IS-2) destroyed =ABC= Bob (Pz.IV F2)", "sender": "", "enemy": false, "mode": "", "time": 90}]}
+    },
+    {
+      "t": 50000,
+      "json": "hud",
+      "data": {"events": [], "damage": [{"id": 6, "msg": "Bob (Bf 109) has crashed.", "sender": "", "enemy": false, "mode": "", "time": 110}]}
+    },
+    {"t": 60000, "json": "mission", "data": {"status": "success"}}
+  ],
+  "marks": [
+    "0:02.0 Destroyed T-34 (1942) !",
+    "0:08.0 Destroyed KV-1 !",
+    "0:08.0 Double kill !",
+    "0:30.0 IS-2 got your Pz.IV F2",
+    "0:50.0 Crashed your Bf 109",
+    "1:00.0 Won the battle !"
+  ],
+  "stats": {"kills": 2, "deaths": 2, "won": 1},
+  "shared": 5
+}

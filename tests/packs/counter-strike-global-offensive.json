@@ -1,0 +1,118 @@
+{
+  "feed": [
+    {"t": 0, "json": "state", "data": {"provider": {"steamid": "1", "appid": 730}, "auth": {"token": "x"}}},
+    {
+      "t": 5000,
+      "json": "state",
+      "data": {
+        "provider": {"steamid": "1", "appid": 730},
+        "auth": {"token": "x"},
+        "map": {"mode": "competitive", "name": "de_dust2", "phase": "live", "round": 0, "team_ct": {"score": 0}, "team_t": {"score": 0}},
+        "round": {"phase": "freezetime"},
+        "player": {"steamid": "1", "team": "CT", "state": {"round_kills": 0}, "match_stats": {"kills": 0, "deaths": 0, "assists": 0, "mvps": 0}}
+      }
+    },
+    {
+      "t": 20000,
+      "json": "state",
+      "data": {
+        "provider": {"steamid": "1", "appid": 730},
+        "auth": {"token": "x"},
+        "map": {"mode": "competitive", "name": "de_dust2", "phase": "live", "round": 0, "team_ct": {"score": 0}, "team_t": {"score": 0}},
+        "round": {"phase": "live"},
+        "player": {"steamid": "1", "team": "CT", "state": {"round_kills": 0}, "match_stats": {"kills": 0, "deaths": 0, "assists": 0, "mvps": 0}}
+      }
+    },
+    {
+      "t": 30000,
+      "json": "state",
+      "data": {
+        "provider": {"steamid": "1", "appid": 730},
+        "auth": {"token": "x"},
+        "map": {"mode": "competitive", "name": "de_dust2", "phase": "live", "round": 0, "team_ct": {"score": 0}, "team_t": {"score": 0}},
+        "round": {"phase": "live"},
+        "player": {"steamid": "1", "team": "CT", "state": {"round_kills": 1}, "match_stats": {"kills": 1, "deaths": 0, "assists": 0, "mvps": 0}}
+      }
+    },
+    {
+      "t": 34000,
+      "json": "state",
+      "data": {
+        "provider": {"steamid": "1", "appid": 730},
+        "auth": {"token": "x"},
+        "map": {"mode": "competitive", "name": "de_dust2", "phase": "live", "round": 0, "team_ct": {"score": 0}, "team_t": {"score": 0}},
+        "round": {"phase": "live"},
+        "player": {"steamid": "1", "team": "CT", "state": {"round_kills": 3}, "match_stats": {"kills": 3, "deaths": 0, "assists": 0, "mvps": 0}}
+      }
+    },
+    {
+      "t": 40000,
+      "json": "state",
+      "data": {
+        "provider": {"steamid": "1", "appid": 730},
+        "auth": {"token": "x"},
+        "map": {"mode": "competitive", "name": "de_dust2", "phase": "live", "round": 0, "team_ct": {"score": 0}, "team_t": {"score": 0}},
+        "round": {"phase": "live"},
+        "player": {"steamid": "2", "team": "CT", "state": {"round_kills": 2}, "match_stats": {"kills": 20, "deaths": 0, "assists": 0, "mvps": 0}}
+      }
+    },
+    {
+      "t": 45000,
+      "json": "state",
+      "data": {
+        "provider": {"steamid": "1", "appid": 730},
+        "auth": {"token": "x"},
+        "map": {"mode": "competitive", "name": "de_dust2", "phase": "live", "round": 0, "team_ct": {"score": 0}, "team_t": {"score": 0}},
+        "round": {"phase": "live", "bomb": "planted"},
+        "player": {"steamid": "1", "team": "CT", "state": {"round_kills": 3}, "match_stats": {"kills": 3, "deaths": 0, "assists": 0, "mvps": 0}}
+      }
+    },
+    {
+      "t": 50000,
+      "json": "state",
+      "data": {
+        "provider": {"steamid": "1", "appid": 730},
+        "auth": {"token": "x"},
+        "map": {"mode": "competitive", "name": "de_dust2", "phase": "live", "round": 0, "team_ct": {"score": 0}, "team_t": {"score": 0}},
+        "round": {"phase": "live", "bomb": "planted"},
+        "player": {"steamid": "1", "team": "CT", "state": {"round_kills": 3}, "match_stats": {"kills": 3, "deaths": 1, "assists": 0, "mvps": 0}}
+      }
+    },
+    {
+      "t": 55000,
+      "json": "state",
+      "data": {
+        "provider": {"steamid": "1", "appid": 730},
+        "auth": {"token": "x"},
+        "map": {"mode": "competitive", "name": "de_dust2", "phase": "live", "round": 0, "team_ct": {"score": 0}, "team_t": {"score": 1}},
+        "round": {"phase": "over", "bomb": "exploded"},
+        "player": {"steamid": "2", "team": "CT", "state": {"round_kills": 0}, "match_stats": {"kills": 20, "deaths": 0, "assists": 0, "mvps": 0}}
+      }
+    },
+    {
+      "t": 70000,
+      "json": "state",
+      "data": {
+        "provider": {"steamid": "1", "appid": 730},
+        "auth": {"token": "x"},
+        "map": {"mode": "competitive", "name": "de_dust2", "phase": "live", "round": 1, "team_ct": {"score": 0}, "team_t": {"score": 1}},
+        "round": {"phase": "freezetime"},
+        "player": {"steamid": "1", "team": "CT", "state": {"round_kills": 0}, "match_stats": {"kills": 3, "deaths": 1, "assists": 0, "mvps": 0}}
+      }
+    },
+    {
+      "t": 99000,
+      "json": "state",
+      "data": {
+        "provider": {"steamid": "1", "appid": 730},
+        "auth": {"token": "x"},
+        "map": {"mode": "competitive", "name": "de_dust2", "phase": "gameover", "round": 1, "team_ct": {"score": 16}, "team_t": {"score": 1}},
+        "round": {"phase": "over"},
+        "player": {"steamid": "1", "team": "CT", "state": {"round_kills": 0}, "match_stats": {"kills": 3, "deaths": 1, "assists": 0, "mvps": 0}}
+      }
+    }
+  ],
+  "marks": ["0:19.7 Round 1", "0:29.7 Kill", "0:33.7 3 kills !", "0:44.7 Bomb planted", "0:49.7 Died", "0:54.7 Bomb exploded", "1:39.0 Won the match 16-1 !"],
+  "stats": {"kills": 3, "deaths": 1, "assists": 0, "mvps": 0, "map": "de_dust2", "won": 1},
+  "shared": 5
+}

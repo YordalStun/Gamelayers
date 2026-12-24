@@ -1,0 +1,67 @@
+{
+  "schema": 2,
+  "id": "war-thunder",
+  "name": "War Thunder",
+  "version": 1,
+  "min_build": 0,
+  "tells": "Your kills and losses, and what you were driving or flying",
+  "note": "The game has to be in English: its messages are in its own language.",
+  "runs": ["aces.exe"],
+  "ask": [{"name": "nick", "text": "Your name in War Thunder, without the squadron tag"}],
+  "from": {
+    "hud": {"kind": "http", "url": "http://127.0.0.1:8111/hudmsg?lastEvt=0&lastDmg=0", "every_ms": 400},
+    "info": {"kind": "http", "url": "http://127.0.0.1:8111/map_info.json", "every_ms": 1500},
+    "mission": {"kind": "http", "url": "http://127.0.0.1:8111/mission.json", "every_ms": 1500}
+  },
+  "vars": {"nick": null, "kills": 0, "deaths": 0, "won": null},
+  "fresh": ["kills", "deaths", "won"],
+  "reads": [
+    {"as": "hit", "of": "hud", "each": "/damage", "id": "/id", "take": {"msg": "/msg", "time": "/time"}},
+    {"as": "map", "of": "info", "take": {"on": "/valid"}},
+    {"as": "mission", "of": "mission", "take": {"status": "/status"}}
+  ],
+  "rules": [
+    {
+      "on": "hit",
+      "in": "hit.msg",
+      "line": "(?:^|[\\s\\]\\)=-])%nick% \\((.+?)\\) (?:destroyed|shot down) (.+?) \\((.+)\\)\\s*$",
+      "set": {"kills": "kills + 1"},
+      "mark": {
+        "label": "Destroyed {$3}",
+        "high": true,
+        "kind": "kill",
+        "detail": {"with": "$1", "who": "$2", "what": "$3"},
+        "streak": {"ms": 15000, "2": "Double kill", "3": "Triple kill", "4": "Quadra kill", "5": "Five in a row"}
+      }
+    },
+    {
+      "on": "hit",
+      "in": "hit.msg",
+      "line": " \\((.+?)\\) (destroyed|shot down) (?:.*[\\s\\]\\)=-])?%nick% \\((.+)\\)\\s*$",
+      "set": {"deaths": "deaths + 1"},
+      "mark": {"label": "{$1} got your {$3}", "high": false, "kind": "death"}
+    },
+    {
+      "on": "hit",
+      "in": "hit.msg",
+      "line": "(?:^|[\\s\\]\\)=-])%nick% \\((.+)\\) has crashed",
+      "set": {"deaths": "deaths + 1"},
+      "mark": {"label": "Crashed your {$1}", "high": false, "kind": "death"}
+    },
+    {"on": "hit", "in": "hit.msg", "has": "", "line": "(destroyed|shot down|has crashed|has achieved)", "sync": "{hit.time} {hit.msg}"},
+    {
+      "on": "mission",
+      "when": "became(mission.status == 'success')",
+      "set": {"won": "1"},
+      "mark": {"label": "Won the battle", "high": true, "kind": "win"}
+    },
+    {
+      "on": "mission",
+      "when": "became(mission.status == 'fail')",
+      "set": {"won": "0"},
+      "mark": {"label": "Lost the battle", "high": false, "kind": "loss"}
+    }
+  ],
+  "match": {"playing": "map.on"},
+  "stats": {"kills": "kills", "deaths": "deaths", "won": "won"}
+}

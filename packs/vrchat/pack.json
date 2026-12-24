@@ -1,0 +1,25 @@
+{
+  "schema": 2,
+  "id": "vrchat",
+  "name": "VRChat",
+  "version": 1,
+  "min_build": 0,
+  "tells": "The worlds you went to, and the photos you took",
+  "runs": ["VRChat.exe"],
+  "from": {"log": {"kind": "log", "files": ["{locallow}/VRChat/VRChat/output_log_*.txt"], "time": "^\\d{4}\\.\\d\\d\\.\\d\\d (\\d\\d):(\\d\\d):(\\d\\d)"}},
+  "vars": {"world": null, "place": null, "worlds": 0},
+  "rules": [
+    {
+      "on": "log",
+      "has": "Entering Room: ",
+      "line": "Entering Room: (.+)$",
+      "old": true,
+      "set": {"world": "$1", "worlds": "worlds + 1"},
+      "mark": {"label": "{$1}", "high": false, "kind": "area"}
+    },
+    {"on": "log", "has": "Joining wrld_", "line": "Joining (wrld_[^~\\s]+)", "old": true, "set": {"place": "$1"}},
+    {"on": "log", "has": "[VRC Camera] Took screenshot", "mark": {"label": "Took a photo", "high": true, "kind": "photo"}},
+    {"on": "log", "has": "OnPlayer", "line": "OnPlayer(Joined|Left) (.+?)(?: \\(usr_[^)]*\\))?$", "sync": "{place} {$2} {$1}"}
+  ],
+  "stats": {"worlds": "worlds"}
+}

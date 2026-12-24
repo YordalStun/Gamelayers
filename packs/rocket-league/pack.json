@@ -1,0 +1,122 @@
+{
+  "schema": 2,
+  "id": "rocket-league",
+  "name": "Rocket League®",
+  "version": 1,
+  "min_build": 0,
+  "tells": "Goals, saves, demolitions and the score",
+  "runs": ["RocketLeague.exe"],
+  "setup": [
+    {"kind": "ini", "file": "{game2}/TAGame/Config/DefaultStatsAPI.ini", "section": "TAGame.MatchStatsExporter_TA", "set": {"PacketSendRate": "10"}},
+    {
+      "kind": "ini",
+      "file": "{game2}/TAGame/Config/TAStatsAPI.ini",
+      "section": "TAGame.MatchStatsExporter_TA",
+      "set": {"PacketSendRate": "10"},
+      "if_there": true
+    },
+    {
+      "kind": "ini",
+      "file": "{documents}/My Games/Rocket League/TAGame/Config/TAStatsAPI.ini",
+      "section": "TAGame.MatchStatsExporter_TA",
+      "set": {"PacketSendRate": "10"},
+      "if_there": true
+    }
+  ],
+  "from": {"api": {"kind": "tcp", "port": 49123, "inner": "Data"}},
+  "vars": {"me": null, "on": 0, "goals": 0, "assists": 0, "saves": 0, "shots": 0, "demos": 0, "score": 0, "team": null, "won": null},
+  "fresh": ["goals", "assists", "saves", "shots", "demos", "score", "won"],
+  "reads": [
+    {
+      "as": "s",
+      "of": "api",
+      "when": "event == 'UpdateState'",
+      "take": {
+        "event": "/Event",
+        "guid": "/Data/MatchGuid",
+        "target": "/Data/Game/Target/Name",
+        "replay": "/Data/Game/bReplay",
+        "over": "/Data/Game/bHasWinner",
+        "arena": "/Data/Game/Arena",
+        "team": "/Data/Players/[Name=%me%]/TeamNum",
+        "goals": "/Data/Players/[Name=%me%]/Goals",
+        "assists": "/Data/Players/[Name=%me%]/Assists",
+        "saves": "/Data/Players/[Name=%me%]/Saves",
+        "shots": "/Data/Players/[Name=%me%]/Shots",
+        "demos": "/Data/Players/[Name=%me%]/Demos",
+        "score": "/Data/Players/[Name=%me%]/Score",
+        "blue": "/Data/Game/Teams/0/Score",
+        "orange": "/Data/Game/Teams/1/Score"
+      }
+    },
+    {
+      "as": "ev",
+      "of": "api",
+      "when": "event != 'UpdateState'",
+      "take": {
+        "event": "/Event",
+        "guid": "/Data/MatchGuid",
+        "scorer": "/Data/Scorer/Name",
+        "helper": "/Data/Assister/Name",
+        "speed": "/Data/GoalSpeed",
+        "what": "/Data/EventName",
+        "called": "/Data/Type",
+        "by": "/Data/MainTarget/Name",
+        "victim": "/Data/SecondaryTarget/Name",
+        "secs": "/Data/TimeSeconds",
+        "overtime": "/Data/bOvertime",
+        "winner": "/Data/WinnerTeamNum"
+      }
+    }
+  ],
+  "rules": [
+    {"on": "ev", "when": "ev.event == 'MatchInitialized' or ev.event == 'MatchCreated'", "set": {"on": "1", "me": "nothing"}},
+    {"on": "ev", "when": "ev.event == 'MatchDestroyed'", "set": {"on": "0"}},
+    {"on": "s", "when": "not s.over", "set": {"on": "1"}},
+    {"on": "s", "when": "not s.replay and not known(me) and s.target != ''", "set": {"me": "s.target"}},
+    {
+      "on": "s",
+      "when": "known(s.goals)",
+      "set": {"goals": "s.goals", "assists": "s.assists", "saves": "s.saves", "shots": "s.shots", "demos": "s.demos", "score": "s.score", "team": "s.team"}
+    },
+    {
+      "on": "ev",
+      "when": "ev.event == 'GoalScored' and ev.scorer == me",
+      "mark": {"label": "Goal!", "high": true, "kind": "goal", "back_ms": 100, "detail": {"speed": "round(ev.speed)"}}
+    },
+    {
+      "on": "ev",
+      "when": "ev.event == 'GoalScored' and ev.scorer != me",
+      "mark": {"label": "Goal by {ev.scorer}", "high": false, "kind": "goal_other", "back_ms": 100}
+    },
+    {
+      "on": "ev",
+      "when": "ev.event == 'StatfeedEvent' and ev.by == me and (ev.what == 'Save' or ev.what == 'EpicSave' or ev.what == 'Demolish' or ev.what == 'Demolition' or ev.what == 'Assist' or ev.what == 'HatTrick' or ev.what == 'Savior' or ev.what == 'Playmaker' or ev.what == 'AerialGoal' or ev.what == 'BackwardsGoal' or ev.what == 'BicycleHit' or ev.what == 'BicycleGoal' or ev.what == 'LongGoal' or ev.what == 'TurtleGoal' or ev.what == 'OvertimeGoal' or ev.what == 'PoolShot' or ev.what == 'MVP')",
+      "mark": {
+        "label": "{if(ev.called == '', ev.what, ev.called)}",
+        "high": "ev.what == 'EpicSave' or ev.what == 'HatTrick' or ev.what == 'Savior' or ev.what == 'Playmaker' or ev.what == 'AerialGoal' or ev.what == 'BackwardsGoal' or ev.what == 'BicycleHit' or ev.what == 'BicycleGoal' or ev.what == 'LongGoal' or ev.what == 'TurtleGoal' or ev.what == 'OvertimeGoal' or ev.what == 'PoolShot' or ev.what == 'MVP'",
+        "kind": "stat"
+      }
+    },
+    {
+      "on": "ev",
+      "when": "ev.event == 'StatfeedEvent' and ev.victim == me and has(ev.what, 'demoli')",
+      "mark": {"label": "Demolished by {ev.by}", "high": false, "kind": "death"}
+    },
+    {
+      "on": "ev",
+      "when": "ev.event == 'MatchEnded' and known(team)",
+      "set": {"won": "ev.winner == team"},
+      "mark": {"label": "{if(ev.winner == team, 'Won the match', 'Lost the match')}", "high": "ev.winner == team", "kind": "end"}
+    },
+    {
+      "on": "ev",
+      "when": "ev.event == 'ClockUpdatedSeconds' and ev.secs % 15 == 0 and ev.guid != ''",
+      "sync": "{ev.guid} {ev.overtime} {ev.secs}",
+      "unique": true
+    },
+    {"on": "ev", "when": "ev.event == 'RoundStarted' or ev.event == 'GoalScored'", "sync": "{ev.event}"}
+  ],
+  "match": {"playing": "on", "id": "{s.guid}"},
+  "stats": {"goals": "goals", "assists": "assists", "saves": "saves", "shots": "shots", "demos": "demos", "score": "score", "won": "won"}
+}

@@ -31,6 +31,7 @@ struct Values {
   virtual Val get(const std::string& name, bool before) const = 0;           // before: as it was the last time
   virtual Val most(const std::string& name, double ms, bool high) const = 0;  // the highest (lowest) in that many ms
   virtual double now() const = 0;                                             // the recording's time, ms
+  virtual std::string called(const std::string& t) const { return t; }        // "bigmap" -> "Customs"
 };
 
 // The small rule language of game packs: "rose(kills) and not dead", "high(speed, 300) - speed > 60".
@@ -39,7 +40,8 @@ struct Values {
 //   rose(x)     higher than the last time          fell(x)     lower           changed(x)
 //   high(x,ms)  the highest in the last ms         low(x,ms)
 //   has(t,p) starts(t,p) lower(t) number(t) known(x) abs min max round floor bit(x,n) if(c,a,b)    now
-//   lap(s)      seconds as a lap time: 1:23.4
+//   name(t)     what the pack's "names" call it, or t itself
+//   nothing     not known (again)               lap(s)          seconds as 1:23.4
 // What isn't known makes everything it's in unknown, and unknown never counts as true.
 class Expr {
  public:

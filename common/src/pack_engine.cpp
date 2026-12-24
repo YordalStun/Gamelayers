@@ -219,11 +219,17 @@ static bool read_all(const json& j, Pack2& p, Reader& r) {
     static const std::set<std::string> kinds = {"log", "http", "tcp", "udp", "memory", "irsdk", "http_in", "replay"};
     if (!kinds.contains(kind)) return r.bad("there's no \"" + kind + "\" to read from");
     p.from[name] = s;
-    if (const auto re = r.text(s, "time"); !re.empty()) p.log_time[name] = {re, r.flag(s, "utc")};
+    if (const auto re = r.text(s, "time"); !re.empty()) p.log_time[name] = {re, r.flag(s, "utc"), r.flag(s, "running")};
     r.text(s, "inner", 40);
     r.flag(s, "json");
   }
 
+  const json names = j.value("names", json::object());
+  if (!names.is_object()) return r.bad("\"names\" is wrong");
+  for (auto& [n, t] : names.items()) {
+    if (!t.is_string()) return r.bad("\"names\" is a list of texts");
+    p.names[n] = t.get<std::string>();
+  }
   const json vars = j.value("vars", json::object());
   if (!vars.is_object()) return r.bad("\"vars\" is wrong");
   for (auto& [name, v] : vars.items()) {
@@ -532,10 +538,11 @@ void Engine::sample(size_t read, std::map<std::string, Val> values) {
       Val get(const std::string& n, bool before) const override { auto it = v.find(n); return it != v.end() ? it->second : static_cast<const Values&>(e).get(n, before); }
       Val most(const std::string&, double, bool) const override { return {}; }
       double now() const override { return (double)e.rec_ms_; }
+      std::string called(const std::string& t) const override { return e.called(t); }
     } own(*this, values);
     if (!d.when.yes(own)) return;
   }
-  heard_ = true;
+  if (!old_) heard_ = true;
   for (auto& t : d.take) {
     const std::string full = d.as + "." + t.name;
     before_[full] = now_[full];
@@ -548,7 +555,7 @@ void Engine::sample(size_t read, std::map<std::string, Val> values) {
     }
   }
   look_who_plays();
-  run((int)read, {}, {}, false);
+  run((int)read, {}, {}, old_);
 }
 
 const nlohmann::json* Engine::find(const nlohmann::json& j, const std::string& pointer) const {
@@ -584,7 +591,8 @@ const nlohmann::json* Engine::find(const nlohmann::json& j, const std::string& p
   return at;
 }
 
-void Engine::json(const std::string& source, const nlohmann::json& in, int64_t rec_ms, int64_t unix_ms) {
+void Engine::json(const std::string& source, const nlohmann::json& in, int64_t rec_ms, int64_t unix_ms, bool old) {
+  old_ = old;
   rec_ms_ = rec_ms;
   unix_ms_ = unix_ms;
   // Some games put JSON in a text inside their JSON.
@@ -627,6 +635,7 @@ void Engine::json(const std::string& source, const nlohmann::json& in, int64_t r
 }
 
 void Engine::bytes(const std::string& source, std::span<const uint8_t> b, int64_t rec_ms, int64_t unix_ms) {
+  old_ = false;
   rec_ms_ = rec_ms;
   unix_ms_ = unix_ms;
   for (size_t i = 0; i < p_.reads.size(); ++i) {
@@ -658,13 +667,20 @@ void Engine::line(const std::string& source, std::string_view text, int64_t rec_
   while (!text.empty() && (text.back() == '\r' || text.back() == '\n')) text.remove_suffix(1);
   rec_ms_ = rec_ms;
   unix_ms_ = unix_ms;
-  if (!old) log_json(source, text);
+  log_json(source, text, old);
   // Patterns can fall over very long lines.
   if (text.size() > 1500) text = text.substr(0, 1500);
   // The game writes its log in one go now and then: the line says when it really was.
   if (auto t = times_.find(source); t != times_.end() && !old) {
     std::cmatch m;
-    if (std::regex_search(text.data(), text.data() + std::min<size_t>(text.size(), 80), m, t->second) && m.size() >= 4) {
+    if (std::regex_search(text.data(), text.data() + std::min<size_t>(text.size(), 80), m, t->second) && m.size() >= 2 && p_.log_time[source].running) {
+      // Seconds since the game started. It's written late, never early: the earliest zero is the closest.
+      const int64_t said = (int64_t)(std::strtod(m[1].str().c_str(), nullptr) * 1000);
+      const auto [z, first] = zero_.try_emplace(source, unix_ms - said);
+      if (!first) z->second = std::min(z->second, unix_ms - said);
+      const int64_t ago = unix_ms - said - z->second;
+      if (ago >= 0 && ago < 10 * 60'000) { rec_ms_ = std::max<int64_t>(0, rec_ms - ago); unix_ms_ = unix_ms - ago; }
+    } else if (!m.empty() && m.size() >= 4) {
       auto num = [&](size_t k) { return k < m.size() && m[k].matched ? (int64_t)std::strtoll(m[k].str().c_str(), nullptr, 10) : 0; };
       int64_t frac = 0;
       if (m.size() > 4 && m[4].matched) { std::string f = m[4].str().substr(0, 3); f.resize(3, '0'); frac = std::strtoll(f.c_str(), nullptr, 10); }
@@ -683,12 +699,12 @@ void Engine::line(const std::string& source, std::string_view text, int64_t rec_
   after();
 }
 
-void Engine::log_json(const std::string& source, std::string_view text) {
+void Engine::log_json(const std::string& source, std::string_view text, bool old) {
   const auto f = p_.from.find(source);
   if (f == p_.from.end() || !f->second.value("json", false) || text.size() > 4'000'000) return;
   const size_t a = text.find('{');
   if (a == std::string_view::npos || text.substr(0, a).find_first_not_of(" \t") != std::string_view::npos) return;
-  if (const auto j = nlohmann::json::parse(text.substr(a), nullptr, false); j.is_object()) json(source, j, rec_ms_, unix_ms_);
+  if (const auto j = nlohmann::json::parse(text.substr(a), nullptr, false); j.is_object()) json(source, j, rec_ms_, unix_ms_, old);
 }
 
 const std::regex* Engine::regex_for(size_t rule) {
@@ -776,7 +792,7 @@ void Engine::apply(size_t i, bool old) {
   last_mark_[i] = rec_ms_;
   if (!old && !u.sync.empty() && u.sync.all_known(*this) && shared_.size() < 400) {
     const std::string key = u.sync.fill(*this);
-    const bool have = std::any_of(shared_.begin(), shared_.end(), [&](auto& s) { return s.key == key && (u.sync_unique || std::llabs(s.unix_s - unix_ms_ / 1000) < 60); });
+    const bool have = std::any_of(shared_.begin(), shared_.end(), [&](auto& s) { return s.key == key && (u.sync_unique || std::llabs(s.unix_s - unix_ms_ / 1000) < 25); });
     if (!have) shared_.push_back({key, rec_ms_, u.sync_unique ? 0 : unix_ms_ / 1000});
   }
   // All of them see how it was before this rule.

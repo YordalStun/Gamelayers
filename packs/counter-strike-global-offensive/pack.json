@@ -1,0 +1,95 @@
+{
+  "schema": 2,
+  "id": "counter-strike-global-offensive",
+  "name": "Counter-Strike:Global Offensive",
+  "version": 1,
+  "min_build": 0,
+  "tells": "Kills, aces, deaths, bombs and rounds",
+  "runs": ["csgo.exe"],
+  "setup": [
+    {
+      "kind": "file",
+      "file": "{game}/csgo/cfg/gamestate_integration_lobbytapes.cfg",
+      "text": "\"Lobby Tapes\"\n{\n  \"uri\" \"http://127.0.0.1:29171/\"\n  \"timeout\" \"1.1\"\n  \"buffer\" \"0.0\"\n  \"throttle\" \"0.1\"\n  \"heartbeat\" \"10.0\"\n  \"auth\"\n  {\n    \"token\" \"{token}\"\n  }\n  \"data\"\n  {\n    \"provider\" \"1\"\n    \"map\" \"1\"\n    \"round\" \"1\"\n    \"player_id\" \"1\"\n    \"player_state\" \"1\"\n    \"player_match_stats\" \"1\"\n  }\n}\n"
+    }
+  ],
+  "from": {"state": {"kind": "http_in", "port": 29171}},
+  "vars": {"kills": 0, "deaths": 0, "assists": 0, "mvps": 0, "team": null, "won": null, "bomb": null},
+  "fresh": ["kills", "deaths", "assists", "mvps", "won"],
+  "reads": [
+    {
+      "as": "g",
+      "of": "state",
+      "take": {
+        "me": "/provider/steamid",
+        "who": "/player/steamid",
+        "kills": "/player/match_stats/kills",
+        "deaths": "/player/match_stats/deaths",
+        "assists": "/player/match_stats/assists",
+        "mvps": "/player/match_stats/mvps",
+        "rk": "/player/state/round_kills",
+        "team": "/player/team",
+        "map": "/map/name",
+        "mode": "/map/mode",
+        "mphase": "/map/phase",
+        "round": "/map/round",
+        "rphase": "/round/phase",
+        "win": "/round/win_team",
+        "bomb": "/round/bomb",
+        "ct": "/map/team_ct/score",
+        "t": "/map/team_t/score"
+      }
+    }
+  ],
+  "rules": [
+    {
+      "on": "g",
+      "when": "g.who == g.me and g.kills > kills",
+      "mark": {
+        "label": "{if(g.rk >= 5, 'ACE', if(g.rk == 4, '4 kills', if(g.rk == 3, '3 kills', if(g.rk == 2, '2 kills', 'Kill'))))}",
+        "high": "g.rk >= 3",
+        "kind": "kill",
+        "back_ms": 250,
+        "detail": {"round_kills": "g.rk"}
+      }
+    },
+    {"on": "g", "when": "g.who == g.me and g.deaths > deaths", "mark": {"label": "Died", "high": false, "kind": "death", "back_ms": 250}},
+    {
+      "on": "g",
+      "when": "g.who == g.me and known(g.kills)",
+      "set": {"kills": "g.kills", "deaths": "g.deaths", "assists": "g.assists", "mvps": "g.mvps", "team": "g.team"}
+    },
+    {
+      "on": "g",
+      "when": "g.bomb == 'planted' and bomb != 'planted'",
+      "mark": {"label": "Bomb planted", "high": false, "kind": "bomb", "back_ms": 250},
+      "sync": "{g.map} {g.round} planted"
+    },
+    {
+      "on": "g",
+      "when": "(g.bomb == 'defused' or g.bomb == 'exploded') and bomb == 'planted'",
+      "mark": {"label": "Bomb {g.bomb}", "high": false, "kind": "bomb", "back_ms": 250},
+      "sync": "{g.map} {g.round} {g.bomb}"
+    },
+    {"on": "g", "when": "g.map != ''", "set": {"bomb": "if(known(g.bomb), g.bomb, 'none')"}},
+    {"on": "g", "when": "became(g.rphase == 'over')", "sync": "{g.map} {g.round} over"},
+    {
+      "on": "g",
+      "when": "became(g.rphase == 'live')",
+      "mark": {"label": "Round {g.round + 1}", "high": false, "kind": "round", "back_ms": 250},
+      "sync": "{g.map} {g.round} live"
+    },
+    {
+      "on": "g",
+      "when": "became(g.mphase == 'gameover') and known(team)",
+      "set": {"won": "if(g.ct == g.t, nothing, (g.ct > g.t) == (team == 'CT'))"},
+      "mark": {
+        "label": "{if(g.ct == g.t, 'Draw', if((g.ct > g.t) == (team == 'CT'), 'Won the match', 'Lost the match'))} {max(g.ct, g.t)}-{min(g.ct, g.t)}",
+        "high": "(g.ct > g.t) == (team == 'CT')",
+        "kind": "end"
+      }
+    }
+  ],
+  "match": {"playing": "g.map != ''", "split": true},
+  "stats": {"kills": "kills", "deaths": "deaths", "assists": "assists", "mvps": "mvps", "map": "g.map", "won": "won"}
+}

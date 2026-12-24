@@ -1,0 +1,38 @@
+{
+  "schema": 2,
+  "id": "tarkov-arena",
+  "name": "Tarkov Arena",
+  "version": 1,
+  "min_build": 0,
+  "tells": "When each match starts and ends",
+  "note": "Kills aren't in what the game writes down.",
+  "runs": ["EscapeFromTarkovArena.exe"],
+  "from": {
+    "log": {"kind": "log", "files": ["{game}/Logs/log_*/*application*.log"], "time": "^\\d{4}-\\d\\d-\\d\\d (\\d\\d):(\\d\\d):(\\d\\d)\\.(\\d{3})"},
+    "news": {"kind": "log", "files": ["{game}/Logs/log_*/*notifications*.log"], "time": "^\\d{4}-\\d\\d-\\d\\d (\\d\\d):(\\d\\d):(\\d\\d)\\.(\\d{3})"}
+  },
+  "vars": {"map": null, "game": null, "on": 0, "games": 0},
+  "rules": [
+    {"on": "log", "has": "Location:", "line": "Location: ([^,\\s|\\']+)", "old": true, "set": {"map": "$1"}},
+    {"on": "log", "has": "shortId:", "line": "shortId: (\\w+)", "old": true, "set": {"game": "$1"}},
+    {
+      "on": "log",
+      "has": "|application|GameStarted",
+      "when": "not on",
+      "set": {"on": "1", "games": "games + 1"},
+      "mark": {"label": "Match started{if(known(map), ': ' + name(map), '')}", "high": true, "kind": "start"},
+      "sync": "{game} started",
+      "unique": true
+    },
+    {"on": "news", "has": "UserMatchOver", "when": "on", "set": {"on": "0"}, "mark": {"label": "Match over", "high": true, "kind": "end"}},
+    {
+      "on": "log",
+      "has": "|application|SelectProfile",
+      "when": "on",
+      "set": {"on": "0"},
+      "mark": {"label": "Back in the menu", "high": false, "kind": "end"}
+    }
+  ],
+  "match": {"playing": "on", "id": "{game}"},
+  "stats": {"games": "games", "map": "name(map)"}
+}

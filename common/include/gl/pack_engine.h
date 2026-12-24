@@ -59,7 +59,7 @@ struct Rule {
   bool sync_unique = false;  // its name is unique in the world, so clocks don't have to agree
 };
 
-struct LogTime { std::string re; bool utc = false; };
+struct LogTime { std::string re; bool utc = false; bool running = false; };  // running: seconds since the game started, not the time of day
 
 struct Setup {             // something to switch on, in a file of the game. See gl/pack_setup.h.
   nlohmann::json what;
@@ -75,6 +75,7 @@ struct Pack2 {
   std::vector<Program> runs;
   std::map<std::string, nlohmann::json> from;  // where it comes from: kind, port, file...
   std::map<std::string, LogTime> log_time;
+  std::map<std::string, std::string> names;    // what the game calls it -> what we call it
   std::vector<Read> reads;
   std::vector<Rule> rules;
   std::map<std::string, Val> vars;             // what it remembers, and how that starts
@@ -124,7 +125,7 @@ class Engine : private Values {
   Engine& operator=(const Engine&) = delete;
 
   // `source` is its name in the pack's "from". rec_ms: where the recording is, unix_ms: this PC's clock.
-  void json(const std::string& source, const nlohmann::json& j, int64_t rec_ms, int64_t unix_ms);
+  void json(const std::string& source, const nlohmann::json& j, int64_t rec_ms, int64_t unix_ms, bool old = false);
   void bytes(const std::string& source, std::span<const uint8_t> b, int64_t rec_ms, int64_t unix_ms);
   void line(const std::string& source, std::string_view text, int64_t rec_ms, int64_t unix_ms, bool old = false);
 
@@ -143,11 +144,12 @@ class Engine : private Values {
   Val get(const std::string& name, bool before) const override;
   Val most(const std::string& name, double ms, bool high) const override;
   double now() const override { return (double)rec_ms_; }
+  std::string called(const std::string& t) const override { const auto it = p_.names.find(t); return it == p_.names.end() ? t : it->second; }
   void sample(size_t read, std::map<std::string, Val> values);
   void run(int read, const std::string& log, std::string_view text, bool old);
   const nlohmann::json* find(const nlohmann::json& j, const std::string& pointer) const;
   void apply(size_t rule, bool old);
-  void log_json(const std::string& source, std::string_view text);
+  void log_json(const std::string& source, std::string_view text, bool old);
   void look_who_plays();
   void after();
   const std::regex* regex_for(size_t rule);
@@ -162,6 +164,7 @@ class Engine : private Values {
   struct Pattern { std::string text; std::optional<std::regex> re; };
   std::vector<Pattern> patterns_;
   std::map<std::string, std::regex> times_;
+  std::map<std::string, int64_t> zero_;   // running log clocks: this PC's clock when theirs was at 0
   std::vector<int64_t> last_mark_;
   std::map<std::string, std::pair<int, int64_t>> streaks_;  // how many, and when the last one was
   std::vector<Marker> marks_;
@@ -170,7 +173,7 @@ class Engine : private Values {
   std::optional<bool> was_playing_;
   int64_t rec_ms_ = 0, unix_ms_ = 0;
   int next_id_ = 1;
-  bool heard_ = false;
+  bool heard_ = false, old_ = false;     // old_: what's coming in is from before the recording
 };
 
 }  // namespace gl::packs

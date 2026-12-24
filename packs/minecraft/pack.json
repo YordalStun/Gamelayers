@@ -1,0 +1,49 @@
+{
+  "schema": 2,
+  "id": "minecraft",
+  "name": "Minecraft",
+  "version": 1,
+  "min_build": 0,
+  "tells": "Your deaths, players you beat, and advancements, from what the chat says",
+  "note": "Java Edition only: Bedrock Edition writes nothing down.",
+  "runs": [{"exe": "javaw.exe", "title": "Minecraft"}, {"exe": "java.exe", "title": "Minecraft"}],
+  "from": {
+    "log": {
+      "kind": "log",
+      "files": ["{roaming}/.minecraft/logs/latest.log"],
+      "time": "^\\[(?:\\d\\d\\w{3}\\d{4} )?(\\d\\d):(\\d\\d):(\\d\\d)(?:\\.(\\d{3}))?\\]"
+    }
+  },
+  "vars": {"me": null, "deaths": 0, "kills": 0},
+  "rules": [
+    {"on": "log", "has": "Setting user: ", "line": "Setting user: (\\w+)", "old": true, "set": {"me": "$1"}},
+    {
+      "on": "log",
+      "has": "[CHAT]",
+      "line": "\\[CHAT\\] %me% (was )?((?:slain|shot|killed|blown|pummeled|fireballed|stung|impaled|squashed|skewered|obliterated|squished|burn|burnt|roasted|frozen|struck|poked|doomed|speared|smashed)\\b|drowned|died|fell |hit the ground|blew up|burned|went (?:up|off)|tried to swim|walked into|suffocated|starved|withered|froze|experienced kinetic|left the confines|discovered the floor|didn't want to live|too soft)(.*)$",
+      "set": {"deaths": "deaths + 1"},
+      "mark": {"label": "You {if($1 == '', '', 'were ')}{$2}{$3}", "high": true, "kind": "death"}
+    },
+    {
+      "on": "log",
+      "has": "[CHAT]",
+      "line": "\\[CHAT\\] (\\w+) was (?:slain|shot|killed|blown up|fireballed|impaled|pummeled) by %me%\\b",
+      "set": {"kills": "kills + 1"},
+      "mark": {"label": "Beat {$1}", "high": true, "kind": "kill", "detail": {"who": "$1"}}
+    },
+    {
+      "on": "log",
+      "has": "[CHAT]",
+      "line": "\\[CHAT\\] %me% has (?:made the advancement|completed the challenge|reached the goal) \\[(.+)\\]",
+      "mark": {"label": "{$1}", "high": true, "kind": "advancement"}
+    },
+    {
+      "on": "log",
+      "has": "[CHAT]",
+      "line": "\\[CHAT\\] (\\w+ (?:(was )?((?:slain|shot|killed|blown|pummeled|fireballed|stung|impaled|squashed|skewered|obliterated|squished|burn|burnt|roasted|frozen|struck|poked|doomed|speared|smashed)\\b|drowned|died|fell |hit the ground|blew up|burned|went (?:up|off)|tried to swim|walked into|suffocated|starved|withered|froze|experienced kinetic|left the confines|discovered the floor|didn't want to live|too soft)|has (?:made|completed|reached) ).*)$",
+      "sync": "{$1}"
+    },
+    {"on": "log", "has": "[CHAT]", "line": "\\[CHAT\\] (\\w+ (?:joined|left) the game)$", "sync": "{$1}"}
+  ],
+  "stats": {"deaths": "deaths", "kills": "kills"}
+}

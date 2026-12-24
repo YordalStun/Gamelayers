@@ -30,7 +30,7 @@ using P = std::shared_ptr<const Node>;
 struct Func { const char* name; int args; };
 constexpr Func kFuncs[] = {{"was", 1}, {"became", 1}, {"rose", 1}, {"fell", 1}, {"changed", 1}, {"known", 1}, {"high", 2}, {"low", 2},
                            {"has", 2}, {"starts", 2}, {"lower", 1}, {"number", 1}, {"abs", 1}, {"min", 2}, {"max", 2},
-                           {"round", 1}, {"floor", 1}, {"bit", 2}, {"if", 3}, {"lap", 1}};
+                           {"round", 1}, {"floor", 1}, {"bit", 2}, {"if", 3}, {"lap", 1}, {"name", 1}};
 
 struct Parser {
   std::string_view t;
@@ -141,6 +141,7 @@ struct Parser {
     while (e < t.size() && word_char(t[e])) ++e;
     n->name = std::string(t.substr(i, e - i));
     i = e;
+    if (n->name == "nothing") return n;  // not known (again)
     if (n->name == "true" || n->name == "false") { n->value = Val(n->name == "true"); return n; }
     if (n->name == "and" || n->name == "or" || n->name == "not") { fail("a value is missing"); return n; }
     space();
@@ -229,6 +230,7 @@ Val eval(const Node& n, const Values& v, bool before) {
   }
   const Val a = kid(0);
   if (!a.known()) return {};
+  if (f == "name") return Val(v.called(a.text()));
   if (f == "lower") return Val(to_lower(a.text()));
   if (f == "number") {
     if (a.kind == Val::Num) return a;
