@@ -14,6 +14,7 @@
 #include "settings.h"
 #include <chrono>
 #include <fstream>
+#include <random>
 #include <thread>
 
 using namespace gl;
@@ -131,9 +132,10 @@ std::string send(Client& c, const json& meta, const std::string& data) {
   return id;
 }
 
-// The server under test takes any free TCP port. That number may be in use for UDP, which LAN Mode needs.
-bool udp_free(int port) {
-  const auto s = ::socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+// LAN Mode needs its port for TCP and UDP. The ones a system hands out by itself (49152 and up on Windows, 32768 and up
+// on Linux) can go to another program between two lines of a test, so this looks for one below those.
+bool port_free(int port, bool udp) {
+  const auto s = ::socket(AF_INET, udp ? SOCK_DGRAM : SOCK_STREAM, udp ? IPPROTO_UDP : IPPROTO_TCP);
   sockaddr_in at{};
   at.sin_family = AF_INET;
   at.sin_port = htons(static_cast<unsigned short>(port));
@@ -145,6 +147,14 @@ bool udp_free(int port) {
   ::close(s);
 #endif
   return ok;
+}
+int lan_test_port() {
+  std::random_device any;
+  for (int i = 0; i < 200; ++i) {
+    const int p = 20000 + static_cast<int>(any() % 12000);
+    if (port_free(p, true) && port_free(p, false)) return p;
+  }
+  return 0;
 }
 
 // Asks this PC whether the server is here, the way the app asks a network. 0 = nobody answered.
@@ -774,9 +784,9 @@ TEST("server: shared games get smaller, the sound stays exactly the same") {
 }
 
 TEST("server: LAN Mode is found on the network, and only while it's on") {
-  auto one = std::make_unique<Crew>();
-  for (int i = 0; i < 20 && !udp_free(one->e.srv->port()); ++i) one = std::make_unique<Crew>();
-  Crew& c = *one;
+  const int own = lan_test_port();
+  CHECK(own > 0);
+  Crew c([&](Options& o) { o.port = own; });
   const std::string tag = parse_invite(c.invite)->tag;
   const int port = c.e.srv->port();
   auto beat = [&] { return body(c.alex->post("/api/presence", {{"state", "idle"}, {"client_build", this_build().build}, {"lan", true}, {"lan_waiting", 3}, {"lan_waiting_bytes", 5000}})); };

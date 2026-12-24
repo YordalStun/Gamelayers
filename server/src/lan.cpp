@@ -69,7 +69,7 @@ void LanDoor::run(std::string tag, int port) {
       if (s == kNone || ::bind(s, reinterpret_cast<sockaddr*>(&a), sizeof a) != 0) {
         if (s != kNone) { shut(s); s = kNone; }
         say(std::format("Another program uses UDP port {}, so PCs can't find this server by themselves", port));
-        for (int i = 0; i < 25 && running_; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        for (int i = 0; i < 5 && running_; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(200));  // it may only be busy for a moment
         continue;
       }
       say("");
