@@ -144,14 +144,13 @@ const themes::Move* LibraryWindow::way_to(Page p) const {
   return nullptr;  // this theme has none for it: it fades
 }
 
-void LibraryWindow::draw_child(ID2D1BitmapRenderTarget* on) {
+void LibraryWindow::draw_child(ID2D1BitmapRenderTarget* on, bool painting) {
   const HWND c = child();
   if (!on || !c) return;
-  const bool begun = on != cv_.rt();  // in the middle of paint() it's being drawn on already
-  if (begun) on->BeginDraw();
+  if (!painting) on->BeginDraw();
   child_copy_.lend(on, 0, kHead, cv_.width(), cv_.height() - kHead);
   SendMessageW(c, WM_DRAW_ON, 0, reinterpret_cast<LPARAM>(&child_copy_));
-  if (begun) on->EndDraw();
+  if (!painting && FAILED(on->EndDraw())) log_warn("the page you leave couldn't be drawn");
 }
 
 void LibraryWindow::set_out(const themes::Move& m, Page from) {

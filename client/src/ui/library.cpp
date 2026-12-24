@@ -449,7 +449,7 @@ void LibraryWindow::go(Page p) {
   const Page from = page_;
   const themes::Move* const way = way_to(p);
   if (way) {
-    if (const HWND c = child(); c && IsWindowVisible(c)) draw_child(cv_.sheet());
+    if (const HWND c = child(); c && IsWindowVisible(c)) draw_child(cv_.sheet(), false);
     on_the_way_ = cv_.hold();
   }
   close_save();
@@ -1013,7 +1013,7 @@ void LibraryWindow::paint() {
     cv_.stroke(r, kCyan, 0.5f, 20);
     cv_.text(toast_, r, 14, kText, 1, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_CENTER);
   }
-  if (on_the_way_ && child()) draw_child(cv_.sheet());
+  if (on_the_way_ && child()) draw_child(cv_.sheet(), true);
   cv_.end();
   if (page_ == Page::Match && !on_the_way_) {
     place_player();

@@ -180,7 +180,7 @@ class LibraryWindow {
   static int place_of(Page p);           // into themes::kPlaces, -1: none
   void set_out(const themes::Move& m, Page from);  // both pages are there: go
   void arrive();                         // also in the middle of it: the new page, at once
-  void draw_child(ID2D1BitmapRenderTarget* on);
+  void draw_child(ID2D1BitmapRenderTarget* on, bool painting);  // painting: in the middle of paint(), so it's being drawn on already
   HWND child() const;                    // the page that has a window of its own
   void watch(const CrewVideo& v);
   void share_clip(int clip);
