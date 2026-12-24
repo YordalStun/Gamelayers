@@ -24,6 +24,7 @@ The whole walk was rendered on a gaming PC (`../pc`): 2,399 pictures at 3840 x 2
 - `stand4.py`, `stops4k.py`, `join4k.py`: the standing shots. The film stands still for less time than a clip lasts, so a clip can't just repeat it: the leaves come round every 4 seconds, the sunbeams every 8, the fire every 10. `stand4.py` takes the light off a real picture (it knows the formula and, from `depth.sh`, how far away everything is) and puts on the light of the moment it needs.
 - `leaves.sh`: at "folders" and "start with your PC" the film stood still for less than 4 seconds. The few moments of the leaves that were missing (12 and 9 pictures) were rendered here.
 - Clips that stand still have one full picture and no more: each new one shows as a tiny pulse.
+- The walk itself is `walk-1.mkv` (688 MB, sha256 a8e1c5e2…f406e432) with `walk.json` (here): which picture is where in it. It isn't in the repository; the owner keeps it, and it's in the draft release "4K walk".
 - 19 clips, 203 MB, HEVC in 10 bits, level 5.1. They are not in the repository but in the release `media-2`.
 
 They run from the working folder the other setup scripts use; names of pictures and scenes are the ones from there.

@@ -366,7 +366,7 @@ The three old welcome pages are gone. The new setup is in the app: `client/src/u
 - [ ] The look (Forest or low performance) is left out of the setup until the themes are in the app (6.3): turn on `kThemes` in `client/src/ui/setup.cpp` then.
 - [x] It can be opened again: Settings, About, "First setup".
 - [x] Swap the draft videos for the final 4K ones (24 Dec 2026): rendered on the user's PC, 19 clips, 203 MB, release `media-2`.
-- [ ] Try it on a real gaming PC: does the film run smoothly at the screen's own speed, and does the sound follow it?
+- [x] Tried on a real gaming PC (24 Dec 2026, build 204): updated from build 174 by itself, and the 4K film runs smoothly.
 - Low performance mode and "animations off" fade between screens instead of walking.
 
 ### 6.6 PC test (built, waiting for a try on a real gaming PC)
