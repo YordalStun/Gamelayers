@@ -487,6 +487,9 @@ void SetupWindow::prepare_ahead() {
   if (page_ == Page::Welcome) soon = {"logo", "leg1", "stop1"};
   else if (s < 8) soon = {"leg" + std::to_string(s + 1), "stop" + std::to_string(s + 1)};
   if (page_ == Page::Crew) soon.push_back("up");
+  // A 4K clip that's open takes most of a gigabyte on the graphics card. On a smaller one the place we walk to is opened
+  // when the walk starts, which is still seconds ahead.
+  if (stage_.gpu()->memory_gb < 5.5) std::erase_if(soon, [](const std::string& c) { return c.starts_with("stop"); });
   film_.keep_only(soon);
   for (auto& c : soon) film_.ready(c, c == "logo" || c.starts_with("stop"));
 }

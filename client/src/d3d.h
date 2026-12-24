@@ -15,6 +15,7 @@ struct GpuDevice {
   std::recursive_mutex lock;
   std::string adapter_name;
   unsigned vendor_id = 0;   // 0x10DE = NVIDIA
+  double memory_gb = 0;     // its own memory; a card that borrows the PC's has next to none
   bool create(HMONITOR prefer_monitor = nullptr);
 };
 }

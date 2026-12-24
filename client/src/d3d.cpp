@@ -58,8 +58,9 @@ bool GpuDevice::create(HMONITOR prefer_monitor) {
     chosen->GetDesc1(&d);
     adapter_name = narrow(d.Description);
     vendor_id = d.VendorId;
+    memory_gb = d.DedicatedVideoMemory / double(1 << 30);
   }
-  log_info("GPU: {} (vendor 0x{:04X})", adapter_name, vendor_id);
+  log_info("GPU: {} (vendor 0x{:04X}, {:.1f} GB)", adapter_name, vendor_id, memory_gb);
   return true;
 }
 
