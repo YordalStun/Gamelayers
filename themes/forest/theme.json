@@ -2,7 +2,7 @@
   "id": "forest",
   "name": "Forest",
   "line": "Morning light between the trees",
-  "version": 6,
+  "version": 7,
   "min_build": 205,
   "colours": {
     "night": "#0a100b", "panel": "#121b13", "panel2": "#26331f",
