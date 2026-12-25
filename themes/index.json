@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "serial": 9,
+ "serial": 10,
  "themes": [
   {
    "id": "forest",
@@ -352,7 +352,7 @@
    "id": "deep-sea",
    "name": "Deep Sea",
    "line": "Sunbeams through clear water",
-   "version": 4,
+   "version": 5,
    "min_build": 205,
    "colours": {
     "night": "#03141c",
@@ -442,8 +442,8 @@
     {
      "place": "crew",
      "name": "crew.m4a",
-     "size": 476407,
-     "sha256": "aafebac06396a978b1780bb1a18045fa209b6abcfad95c52c4b03a067a05fedd"
+     "size": 196357,
+     "sha256": "9837ed124bcb3fb8d00b15ef9afc0573bcdf23a49ee7dc2d43cf70cf88e06e0a"
     },
     {
      "place": "settings",
