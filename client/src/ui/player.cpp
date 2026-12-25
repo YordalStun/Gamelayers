@@ -376,6 +376,7 @@ bool VideoPlayer::rate(float r) {
 void VideoPlayer::swap(VideoPlayer& o) {
   std::swap(player_, o.player_);
   std::swap(video_, o.video_);
+  std::swap(placed_, o.placed_);
   std::swap(file_, o.file_);
   std::swap(pending_seek_, o.pending_seek_);
   std::swap(sent_to_, o.sent_to_);
@@ -398,7 +399,10 @@ void VideoPlayer::piece(D2D1_RECT_F r) {
   auto same = [](float a, float b) { return std::fabs(a - b) < 0.0005f; };
   if (same(r.left, piece_.left) && same(r.top, piece_.top) && same(r.right, piece_.right) && same(r.bottom, piece_.bottom)) return;
   const MFVideoNormalizedRect n{r.left, r.top, r.right, r.bottom};
-  if (player_ && SUCCEEDED(player_->SetVideoSourceRect(&n))) piece_ = r;  // it can't before the first picture: then next time
+  if (player_ && SUCCEEDED(player_->SetVideoSourceRect(&n))) {  // it can't before the first picture: then next time
+    piece_ = r;
+    if (!playing()) player_->UpdateVideo();
+  }
 }
 
 void VideoPlayer::close() {
@@ -414,6 +418,7 @@ void VideoPlayer::close() {
   sent_at_ = 0;
   if (video_) DestroyWindow(video_);
   video_ = nullptr;
+  placed_ = {};
   file_.clear();
   pending_seek_ = -1;
   sent_to_ = -1;
@@ -423,8 +428,14 @@ void VideoPlayer::close() {
 
 void VideoPlayer::place(RECT r) {
   if (!video_) return;
-  if (r.right <= r.left || r.bottom <= r.top) { ShowWindow(video_, SW_HIDE); return; }
-  SetWindowPos(video_, HWND_TOP, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_SHOWWINDOW | SWP_NOACTIVATE);
+  if (r.right <= r.left || r.bottom <= r.top) r = {};
+  // The page says this each time it's drawn. Doing it again every time makes videos next to each other flash: each one
+  // was lifted over the others, and drew itself once more in the middle of its next picture.
+  if (EqualRect(&r, &placed_)) return;
+  const bool there = !IsRectEmpty(&placed_);
+  placed_ = r;
+  if (IsRectEmpty(&r)) { ShowWindow(video_, SW_HIDE); return; }
+  SetWindowPos(video_, HWND_TOP, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_SHOWWINDOW | SWP_NOACTIVATE | (there ? SWP_NOZORDER : 0));
   if (player_) player_->UpdateVideo();
 }
 

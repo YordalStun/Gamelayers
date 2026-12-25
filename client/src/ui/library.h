@@ -133,6 +133,7 @@ class LibraryWindow {
     D2D1_RECT_F at{};      // where it's drawn
     bool jump = true;      // the big one jumped: follow at once
     ULONGLONG jumped = 0;
+    ULONGLONG patience = 1500;  // how long it may be behind before it jumps
   };
   struct Source {          // the file someone's view is in at a moment of this match
     std::filesystem::path file;

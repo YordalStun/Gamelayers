@@ -1,4 +1,5 @@
 // The self-test of the clip editor: everything a player does with it, in the real window, with real clicks and keys.
+#include "ui/look.h"
 #include "ui/library.h"
 #include "ui/library_parts.h"
 #include <mmsystem.h>
@@ -32,6 +33,33 @@ int picture_on_screen(HWND hwnd, D2D1_RECT_F at, float scale) {
   for (int i = 0; i < 8; ++i) if (GetGValue(GetPixel(screen, o.x + (int)(w * (i + 0.5f) / 8), o.y)) > 130) n |= 1 << i;
   ReleaseDC(nullptr, screen);
   return n;
+}
+
+// How bright the middle of that is on the screen now.
+int light_on_screen(HWND h) {
+  RECT rc;
+  GetClientRect(h, &rc);
+  const int w = std::min<int>(rc.right, 640);
+  if (w < 8) return -1;
+  POINT o{(rc.right - w) / 2, rc.bottom / 2};
+  ClientToScreen(h, &o);
+  BITMAPINFO bi{};
+  bi.bmiHeader = {sizeof(BITMAPINFOHEADER), w, -1, 1, 32, BI_RGB, 0, 0, 0, 0, 0};
+  uint32_t* px = nullptr;
+  const HDC screen = GetDC(nullptr), dc = CreateCompatibleDC(screen);
+  const HBITMAP b = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, reinterpret_cast<void**>(&px), nullptr, 0);
+  int sum = 0;
+  if (b) {
+    const HGDIOBJ was = SelectObject(dc, b);
+    BitBlt(dc, 0, 0, w, 1, screen, o.x, o.y, SRCCOPY);
+    GdiFlush();
+    for (int i = 0; i < w; ++i) sum += (px[i] >> 8) & 255;
+    SelectObject(dc, was);
+    DeleteObject(b);
+  }
+  DeleteDC(dc);
+  ReleaseDC(nullptr, screen);
+  return sum / w;
 }
 
 // Clicks and drags on what's drawn, the way a hand does.
@@ -223,6 +251,33 @@ void LibraryWindow::try_crew_clipping(const std::string& id, const fs::path& cli
   start_multicam();
   const bool video = player_.is_open();
   if (video) let_run(4000, [&] { return !cams_.empty() && cams_[0].p && cams_[0].p->playing(); });
+  if (video && !cams_.empty() && cams_[0].p && cams_[0].p->playing()) {
+    // Next to each other the videos have to stay on the screen, also with a theme's picture moving behind the page. The test
+    // recording is never darker than grey: black is a flash. The last time is how it was up to build 223, to compare.
+    int looks[3]{}, dark[3]{};
+    for (int way = 0; way < 3; ++way) {
+      if (way == 1) { Palette p = palette(); p.glass = true; set_palette(p); }
+      if (way == 2) { Palette p = palette(); p.glass = false; set_palette(p); }
+      play_from(0);
+      let_run(900);
+      ULONGLONG moved = 0, lifted = 0;
+      let_run(1800, [&] {
+        const ULONGLONG t = GetTickCount64();
+        if (way == 1 && t - moved > 32) moved = t, cv_.picture_soon();
+        if (way == 2 && t - lifted > 99) {
+          lifted = t;
+          for (VideoPlayer* p : {&player_, cams_.empty() ? nullptr : cams_[0].p.get()})
+            if (p && p->window()) SetWindowPos(p->window(), HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW), p->repaint();
+        }
+        for (VideoPlayer* p : {&player_, cams_.empty() ? nullptr : cams_[0].p.get()})
+          if (p && p->window()) ++looks[way], dark[way] += light_on_screen(p->window()) < 25;
+        return false;
+      });
+    }
+    const bool shown = looks[0] > 40 && dark[0] < looks[0] / 2;  // a PC that can't show them at all has nothing to flash
+    check(shown && dark[0] == 0 && dark[1] == 0,
+          std::format("multicam: the videos next to each other don't flash (black {} of {} times, {} of {} with a moving picture; the old way {} of {})", dark[0], looks[0], dark[1], looks[1], dark[2], looks[2]), shown);
+  }
   if (video) player_.pause();
   start_clip_mode();
   auto& ed = clip_.edit;

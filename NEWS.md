@@ -7,6 +7,7 @@ Plain words, one line each, the biggest first.
 
 - The first setup has a volume slider in the corner, and Settings, Look has a real one now instead of plus and minus.
 - Deep Sea's crew page has a new sound without static. It comes with the theme by itself.
+- Multicam: the videos next to each other don't flash any more.
 - The server's program says what it is and which version, so Windows knows more about it.
 
 ## Build 223

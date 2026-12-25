@@ -371,7 +371,9 @@ void LibraryWindow::follow() {
       continue;
     }
     const int64_t to = t - s.start_ms, ahead = c.p->position_ms() - to;
-    if (c.jump || (std::llabs(ahead) > (on ? 1500 : 80) && now - c.jumped > 1500)) {
+    if (c.jump || (std::llabs(ahead) > (on ? 1500 : 80) && now - c.jumped > (on ? c.patience : 1500))) {
+      // A PC that can't keep up with all of them: jumping after it again and again only makes it flash.
+      if (!c.jump && on) c.patience = now - c.jumped < c.patience * 2 + 3000 ? std::min<ULONGLONG>(c.patience * 2, 24'000) : 1500;
       c.p->rate(1);
       on ? c.p->seek(to + (c.jump ? 0 : 150)) : c.p->show(to);  // a jump takes a moment itself
       c.jump = false;

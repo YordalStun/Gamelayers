@@ -62,10 +62,12 @@ class VideoPlayer {
   std::function<bool()> no_cursor; // hide the mouse on it (full screen, nobody touching anything)
 
   int64_t true_position_ms() const;
+  HWND window() const { return video_; }  // for the tests
 
  private:
   IMFPMediaPlayer* player_ = nullptr;
   HWND video_ = nullptr;
+  RECT placed_{};              // where that is now; empty: hidden
   std::filesystem::path file_;
   int64_t pending_seek_ = -1;
   int64_t sent_to_ = -1;       // the last seek, until the player got there
