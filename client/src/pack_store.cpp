@@ -30,10 +30,10 @@ HttpResult fetch(const std::string& ref, const std::string& file) {
     r.path = "/packs/" + file;
   } else {
     r.host = L"raw.githubusercontent.com";
-    r.path = "/YordalStun/Gamelayers/" + ref + "/packs/" + file;
+    r.path = std::string(update::kRepo) + "/" + ref + "/packs/" + file;
   }
   r.timeout_ms = 15'000;
-  return http(r);
+  return update::from_github(r);
 }
 
 std::string trouble(int status) {

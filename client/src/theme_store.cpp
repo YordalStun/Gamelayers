@@ -24,10 +24,10 @@ HttpResult fetch(const std::string& ref, const std::string& file, int timeout_ms
     r.path = "/themes/" + file;
   } else {
     r.host = L"raw.githubusercontent.com";
-    r.path = "/YordalStun/Gamelayers/" + ref + "/themes/" + file;
+    r.path = std::string(update::kRepo) + "/" + ref + "/themes/" + file;
   }
   r.timeout_ms = timeout_ms;
-  return http(r);
+  return update::from_github(r);
 }
 
 std::vector<themes::File> all_files(const themes::Theme& t) {  // what you see first comes first, the moves between pages last

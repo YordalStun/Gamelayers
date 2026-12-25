@@ -12,7 +12,7 @@ BEFORE
 AFTER
 5. WATCH THE WALK is the video to look at. No screens, buttons or sound yet: those go on top here.
 6. Send me what's in the folder SEND THIS BACK:
-   - Open github.com/YordalStun/Gamelayers in your browser and click Releases, then "Draft a new release".
+   - Open github.com/YordalStun/Lobby-Tapes in your browser and click Releases, then "Draft a new release".
    - Drop the files from SEND THIS BACK on "Attach binaries", and wait until they're all up.
    - Click "Save draft". Not "Publish": a draft is only visible to you and me.
    - Tell me it's there.

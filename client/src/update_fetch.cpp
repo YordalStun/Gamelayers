@@ -1,4 +1,5 @@
 #include "update_fetch.h"
+#include <atomic>
 #include <windows.h>
 #include <bcrypt.h>
 #include <shlobj.h>
@@ -17,7 +18,7 @@ namespace {
 struct Source {
   std::wstring host = L"github.com";
   int port = 443;
-  std::string base = "/YordalStun/Gamelayers/releases";
+  std::string base = std::string(kRepo) + "/releases";
   bool plain = false;
 };
 
@@ -203,7 +204,7 @@ Got fetch_file(const UpdateFile& f, const fs::path& part, const fs::path& to, co
       stopped = !go_on(have);
       return !stopped;
     };
-    const auto res = http(r);
+    const auto res = from_github(r);
     if (out && std::fclose(out) != 0) broken = true;
     if (stopped) return Got::Stopped;
     if (broken) {
@@ -228,6 +229,23 @@ Got fetch_file(const UpdateFile& f, const fs::path& part, const fs::path& to, co
 }
 
 }  // namespace
+
+HttpResult from_github(HttpRequest r) {
+  static std::atomic<bool> old_name{false};
+  const std::string path = r.path;
+  if (path.rfind(kRepo, 0) != 0) return http(r);  // a test's own server
+  auto ask = [&](bool old) {
+    r.path = old ? kOldRepo + path.substr(std::string_view(kRepo).size()) : path;
+    return http(r);
+  };
+  const bool first = old_name;
+  auto got = ask(first);
+  if (got.status != 404) return got;
+  auto other = ask(!first);
+  if (other.status < 200 || other.status >= 300) return got;
+  old_name = !first;
+  return other;
+}
 
 bool testing() { return source().plain; }
 int test_port() { return source().plain ? source().port : 0; }
@@ -255,7 +273,7 @@ fs::path folder() { return in_app_data(L"updates"); }
 fs::path media_folder() { return in_app_data(L"media"); }
 
 std::optional<UpdateInfo> newest(std::string* why) {
-  const auto r = http(request("/latest/download/update.json"));
+  const auto r = from_github(request("/latest/download/update.json"));
   if (r.status != 200) {
     *why = trouble(r);
     log_info("update: no list, {}", r.status ? std::to_string(r.status) : r.error);

@@ -4,10 +4,17 @@
 #include <string>
 #include "gl/update.h"
 #include "gl/util.h"
+#include "http.h"
 
 // Getting a release from GitHub and putting it in place. Shared by the app, which updates itself, and
 // the small setup (client/setup), which gets everything the first time.
 namespace gl::update {
+
+// Our project on GitHub. It was called Gamelayers first: from_github() looks there too when the new name doesn't have it,
+// so it doesn't matter which of the two GitHub knows. Paths begin with kRepo.
+inline constexpr const char* kRepo = "/YordalStun/Lobby-Tapes";
+inline constexpr const char* kOldRepo = "/YordalStun/Gamelayers";
+HttpResult from_github(HttpRequest r);
 
 // Tests use a server on this PC instead of GitHub: LOBBYTAPES_UPDATE_URL=http://127.0.0.1:<port>/<path>.
 // Any other address is ignored, so nothing on a PC can point updates somewhere else that way.
