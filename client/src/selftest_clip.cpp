@@ -396,7 +396,16 @@ void check_clips(const fs::path& where, bool windows, const std::function<void(b
     play(500);
     pl.volumes({0, 0.5f, 0, 1});
     play(1500);
-    auto part = [&](int from_ms, int to_ms, double hz) { return heard.size() < (size_t)to_ms * 96 ? -1 : strength(heard.data() + (size_t)from_ms * 96, (size_t)(to_ms - from_ms) * 48, hz); };
+    // In pieces of 50 ms: the player catches up with the picture by playing a hair faster (0.2% for 5 ms). Nobody hears that, but one
+    // long look at exactly one pitch takes it for less sound. Sound that's really missing is still missing.
+    auto part = [&](int from_ms, int to_ms, double hz) {
+      if (heard.size() < (size_t)to_ms * 96) return -1.0;
+      const int step = std::min(50, to_ms - from_ms);
+      double sum = 0;
+      int n = 0;
+      for (int ms = from_ms; ms + step <= to_ms; ms += step, ++n) sum += strength(heard.data() + (size_t)ms * 96, (size_t)step * 48, hz);
+      return sum / n;
+    };
     const double g1 = part(200, 480, 300), d1 = part(200, 480, 600), g2 = part(600, 950, 300), d2 = part(600, 950, 600);
     // The beep two seconds into the recording: one second after the start, on the video's clock.
     int beep = -1;
