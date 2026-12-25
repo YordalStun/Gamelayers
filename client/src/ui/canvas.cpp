@@ -8,8 +8,6 @@
 #include "ui/backdrop.h"
 
 namespace gl::ui {
-bool g_lab_wait = false;
-
 
 static int64_t steady_us() { return std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 using Microsoft::WRL::ComPtr;
@@ -30,10 +28,10 @@ bool Canvas::begin(HWND hwnd) {
   RECT rc;
   GetClientRect(hwnd, &rc);
   if (rc.right <= 0 || rc.bottom <= 0) return false;
-  if (win_ && at_once_ != (palette().glass && !g_lab_wait)) win_.Reset(), let_go();
+  if (win_ && at_once_ != palette().glass) win_.Reset(), let_go();
   if (!win_) {
     // A moving picture is handed over at once: waiting for the screen each time, for every page in the window, would hold up the mouse.
-    at_once_ = palette().glass && !g_lab_wait;
+    at_once_ = palette().glass;
     D2D1_RENDER_TARGET_PROPERTIES p = D2D1::RenderTargetProperties();
     if (FAILED(d2d()->CreateHwndRenderTarget(p, D2D1::HwndRenderTargetProperties(hwnd, {(UINT)rc.right, (UINT)rc.bottom}, at_once_ ? D2D1_PRESENT_OPTIONS_IMMEDIATELY : D2D1_PRESENT_OPTIONS_NONE), &win_)))
       return false;

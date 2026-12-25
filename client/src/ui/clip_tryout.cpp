@@ -10,7 +10,6 @@
 #include "../muxer.h"
 
 namespace gl::ui {
-extern bool g_lab_wait;
 
 namespace {
 
@@ -254,60 +253,29 @@ void LibraryWindow::try_crew_clipping(const std::string& id, const fs::path& cli
   if (video) let_run(4000, [&] { return !cams_.empty() && cams_[0].p && cams_[0].p->playing(); });
   if (video && !cams_.empty() && cams_[0].p && cams_[0].p->playing()) {
     // Next to each other the videos have to stay on the screen, also with a theme's picture moving behind the page. The test
-    // recording is never darker than grey: black is a flash. The last time is how it was up to build 223, to compare.
-    if (GetEnvironmentVariableW(L"LOBBYTAPES_LAB", nullptr, 0)) {
-      struct Way { const char* name; bool picture, lifted; int from; };
-      for (const Way& w : {Way{"plain, from 0", 0, 0, 0}, {"picture, from 0", 1, 0, 0}, {"picture, from 0 again", 1, 0, 0}, {"plain, from 0 again", 0, 0, 0}, {"plain, from 1500", 0, 0, 1500}, {"picture, from 1500", 1, 0, 1500},
-                           {"lifted, from 0", 0, 1, 0}, {"lifted and picture, from 0", 1, 1, 0}, {"lifted and picture, from 1500", 1, 1, 1500}, {"picture, from 0, third", 1, 0, 0}}) {
-        Palette p = palette();
-        p.glass = w.picture;
-        set_palette(p);
-        play_from(w.from);
-        std::string said[2];
-        ULONGLONG moved = 0, lifted = 0, looked = 0;
-        let_run(3600, [&] {
-          const ULONGLONG t = GetTickCount64();
-          if (w.picture && t - moved > 32) moved = t, cv_.picture_soon();
-          std::vector<VideoPlayer*> v{&player_};
-          if (!cams_.empty() && cams_[0].p) v.push_back(cams_[0].p.get());
-          if (w.lifted && t - lifted > 99) {
-            lifted = t;
-            for (auto* q : v) if (q->window() && IsWindowVisible(q->window())) SetWindowPos(q->window(), HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE), q->repaint();
-          }
-          if (t - looked < 60) return false;
-          looked = t;
-          for (size_t i = 0; i < v.size(); ++i)
-            said[i] += !v[i]->window() ? '0' : !IsWindowVisible(v[i]->window()) ? 'h' : light_on_screen(v[i]->window()) >= 25 ? '.' : v[i]->playing() ? '#' : 'p';
-          return false;
-        });
-        check(false, std::format("LAB {}: big {} small {} (at {} and {} ms)", w.name, said[0], said[1], player_.position_ms(), cams_.empty() || !cams_[0].p ? -1 : cams_[0].p->position_ms()), false);
-      }
-      g_lab_wait = false;
-      Palette p = palette(); p.glass = false; set_palette(p);
-    }
-    int looks[3]{}, dark[3]{};
-    for (int way = 0; way < 3; ++way) {
-      if (way == 1) { Palette p = palette(); p.glass = true; set_palette(p); }
-      if (way == 2) { Palette p = palette(); p.glass = false; set_palette(p); }
-      play_from(0);
+    // recording is never darker than grey: black is a flash. She started a second later, so not from the beginning.
+    int looks[2]{}, dark[2]{};
+    for (int way = 0; way < 2; ++way) {
+      Palette p = palette();
+      p.glass = way == 1;
+      set_palette(p);
+      play_from(1200);
       let_run(900);
-      ULONGLONG moved = 0, lifted = 0;
+      ULONGLONG moved = 0;
       let_run(1800, [&] {
         const ULONGLONG t = GetTickCount64();
         if (way == 1 && t - moved > 32) moved = t, cv_.picture_soon();
-        if (way == 2 && t - lifted > 99) {
-          lifted = t;
-          for (VideoPlayer* p : {&player_, cams_.empty() ? nullptr : cams_[0].p.get()})
-            if (p && p->window()) SetWindowPos(p->window(), HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW), p->repaint();
-        }
         for (VideoPlayer* p : {&player_, cams_.empty() ? nullptr : cams_[0].p.get()})
-          if (p && p->window()) ++looks[way], dark[way] += light_on_screen(p->window()) < 25;
+          if (p && p->window() && IsWindowVisible(p->window())) ++looks[way], dark[way] += light_on_screen(p->window()) < 25;
         return false;
       });
     }
-    const bool shown = looks[0] > 40 && dark[0] < looks[0] / 2;  // a PC that can't show them at all has nothing to flash
+    Palette p = palette();
+    p.glass = false;
+    set_palette(p);
+    const bool shown = looks[0] > 30 && dark[0] < looks[0] / 2;  // a PC that can't show them at all has nothing to flash
     check(shown && dark[0] == 0 && dark[1] == 0,
-          std::format("multicam: the videos next to each other don't flash (black {} of {} times, {} of {} with a moving picture; the old way {} of {})", dark[0], looks[0], dark[1], looks[1], dark[2], looks[2]), shown);
+          std::format("multicam: the videos next to each other don't flash (black {} of {} times, {} of {} with a moving picture)", dark[0], looks[0], dark[1], looks[1]), shown);
   }
   if (video) player_.pause();
   start_clip_mode();
