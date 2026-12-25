@@ -74,6 +74,7 @@ void FriendServer::routes() {
     if (!bound.empty() && !machine.empty() && bound != machine) return error(res, 403, "this setup file is already used on another PC", "other_pc");
     if (bound.empty() && !machine.empty()) d.run("UPDATE devices SET machine_id=? WHERE fingerprint=?", {machine, fp});
     clear_failures(src);
+    impl_->gate->known(src, now_ms());
     std::string token = crypto::random_token();
     d.run("INSERT INTO tokens(token,user_id,kind,fingerprint,expires_ms) VALUES(?,?,?,?,?)",
           {crypto::sha256_hex(token), uid, std::string("user"), fp, now_ms() + opt_.session_hours * 3600000LL});

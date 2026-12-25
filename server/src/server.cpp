@@ -564,6 +564,7 @@ std::optional<FriendServer::Caller> FriendServer::auth(const httplib::Request& r
   u.bind(1, c.user_id).bind(2, fp);
   if (!u.step()) { error(res, 401, "this device has been revoked"); return std::nullopt; }
   c.username = u.str(0); c.role = u.str(1); c.group_id = u.i64(2); c.admin = u.i64(3) != 0; c.name = u.str(4);
+  impl_->gate->known(req.remote_addr, now_ms());
   if (admin && !c.admin) { error(res, 403, "only the owner can do this"); return std::nullopt; }
   if (admin && u.i64(5)) { error(res, 403, "choose your own password first"); return std::nullopt; }
   return c;
@@ -652,6 +653,14 @@ bool FriendServer::start(std::string* err) {
   if (!impl_->http->is_valid()) { if (err) *err = "TLS setup failed: check server.pem, server.key and ca.pem"; return false; }
   impl_->http->new_task_queue = [] { return new httplib::ThreadPool(32); };  // slow transfers hold one each
   impl_->http->set_tcp_nodelay(true);
+  impl_->gate = std::make_unique<Gate>(opt_.gate_local_too);
+  impl_->http->on_accept = [this](socket_t s) {
+    std::string ip;
+    int port = 0;
+    httplib::detail::get_remote_ip_and_port(s, ip, port);
+    return impl_->gate->enter(ip, now_ms());
+  };
+  impl_->http->on_disconnect = [this](int64_t ticket) { impl_->gate->leave(ticket); };
   impl_->started_ms = now_ms();
   start_encoder();
   join_routes();
@@ -682,6 +691,10 @@ bool FriendServer::start(std::string* err) {
       try {
         if (n % 10 == 0) maintenance();
         else count_traffic();
+        // The owner sees who was blocked in the log. A flood from everywhere is one line.
+        const auto blocked = impl_->gate->new_blocks();
+        if (blocked.size() > 3) audit("server", std::format("blocked {} addresses that kept knocking", blocked.size()));
+        else for (auto& ip : blocked) audit("server", "blocked " + ip + ", which kept knocking");
       } catch (const std::exception& e) { log_error("maintenance: {}", e.what()); }
       lk.lock();
       if (!running_) break;

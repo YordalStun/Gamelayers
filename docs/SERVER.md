@@ -36,6 +36,17 @@ Everything else is in the app from then on, under **Crew › Admin**. Only you s
 A friend on the same home network as the server can use its local address. Friends elsewhere can't,
 and the Overview page warns you while the address is a local one.
 
+## When strangers knock
+
+An open port gets found. An address nobody has signed in from is blocked when it connects more than 60 times a minute:
+15 minutes, then an hour, then a day. It's hung up on before the server does any work. All strangers together never take
+more than half the server. Friends who signed in in the last day, and your own network, are never blocked. Overview says
+when somebody is blocked now, **Log** keeps who it was, and starting the server again forgives everybody.
+
+Five wrong passwords or codes lock an address out of signing in for 15 minutes, as always. This doesn't stop a flood that
+fills your whole internet line; only your provider can. Some routers show every visitor as the router itself: then the
+server can't tell them apart, and only the wrong tries count.
+
 ## What the Admin pages do
 
 | Page | For |

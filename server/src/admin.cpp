@@ -69,6 +69,8 @@ void FriendServer::admin_routes() {
       if (auto p = impl_->lan.problem(); !p.empty()) alert("gold", p + ".");
       if (m.disk_total && m.disk_free < 50 * GB) alert(m.disk_free < 10 * GB ? "red" : "gold", "LAN Mode is on and the disk has " + size_text(m.disk_free) + " left. One hour of one person's game is about 11 GB.");
     }
+    if (const int n = impl_->gate->blocked(now_ms()); n > 0)
+      alert("gold", n == 1 ? std::string("1 address is blocked because it kept knocking. Your crew isn't affected.") : std::format("{} addresses are blocked because they kept knocking. Your crew isn't affected.", n));
     std::string other;
     Stmt b(d.raw(), "SELECT u.display_name FROM presence p JOIN users u ON u.id=p.user_id WHERE p.updated_ms>? AND p.client_build<>? AND p.client_build>0");
     b.bind(1, now_ms() - 86400000LL).bind(2, static_cast<int64_t>(this_build().build));

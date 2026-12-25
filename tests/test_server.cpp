@@ -9,6 +9,7 @@
 #include "gl/version.h"
 #include "db.h"
 #include "encoder.h"
+#include "gate.h"
 #include "proc.h"
 #include "server.h"
 #include "settings.h"
@@ -419,6 +420,60 @@ TEST("server: an owner sets up, a friend joins with the invite") {
   for (std::string n : {"riv", "jo", "mel"}) CHECK_EQ(try_join({{"username", n}, {"password", "long-enough"}}, crew->code).first, 201);
   CHECK_EQ(try_join({{"username", "late"}, {"password", "long-enough"}}, crew->code).second, std::string("crew_full"));
   CHECK_EQ(door.post("/join/lookup", {{"code", crew->code}}).second["seats_left"].get<int>(), 0);
+}
+
+TEST("server: the gate blocks who keeps knocking, never the crew") {
+  constexpr int64_t kMin = 60'000;
+  CHECK_EQ(Gate::address("::ffff:203.0.113.7"), std::string("203.0.113.7"));
+  CHECK_EQ(Gate::address("2001:db8:1:2:3:4:5:6"), Gate::address("2001:db8:1:2::99"));
+  CHECK(Gate::address("2001:db8:1:2::1") != Gate::address("2001:db8:1:3::1"));
+  Gate g;
+  int64_t t = 1'000'000'000;
+  auto knock = [&](const std::string& ip) { const auto k = g.enter(ip, t); if (k) g.leave(k); return k != 0; };
+  // Now and then is fine, for hours.
+  for (int i = 0; i < 600; ++i, t += 3000) CHECK(knock("203.0.113.1"));
+  // Hammering isn't, and it takes longer each time.
+  auto hammer = [&] { int n = 0; while (knock("203.0.113.9")) CHECK(++n < 100); return n; };
+  const int first = hammer();
+  CHECK(first >= 50 && first <= 60);
+  CHECK_EQ(g.blocked(t), 1);
+  t += 14 * kMin; CHECK(!knock("203.0.113.9"));
+  t += 2 * kMin; CHECK(knock("203.0.113.9"));
+  hammer();
+  t += 59 * kMin; CHECK(!knock("203.0.113.9"));
+  t += 2 * kMin; hammer();
+  t += 23 * 60 * kMin; CHECK(!knock("203.0.113.9"));
+  CHECK_EQ(g.new_blocks().size(), (size_t)3);
+  CHECK(g.new_blocks().empty());
+  CHECK(knock("203.0.113.1"));
+  // Somebody who signed in, and this network, can do as they like.
+  g.known("203.0.113.2", t);
+  for (int i = 0; i < 1000; ++i) CHECK(knock("203.0.113.2") && knock("192.168.1.20") && knock("::ffff:10.0.0.3") && knock("127.0.0.1") && knock("fe80::1%3"));
+  t += 25 * 60 * kMin;
+  int again = 0; while (knock("203.0.113.2")) CHECK(++again < 100);  // a day later it's a stranger again
+  // Connections that stay open without signing in: a few for one, half the server for all.
+  std::vector<int64_t> open;
+  for (int i = 0; i < 20; ++i) if (auto k = g.enter("198.51.100.1", t)) open.push_back(k);
+  CHECK_EQ(open.size(), (size_t)Gate::kAtOnce);
+  for (int i = 2; i < 60; ++i) if (auto k = g.enter("198.51.100." + std::to_string(i), t)) open.push_back(k);
+  CHECK_EQ(open.size(), (size_t)Gate::kStrangers);
+  g.known("198.51.100.1", t);  // signs in: makes room
+  CHECK(g.enter("198.51.100.99", t) != 0);
+  for (auto k : open) g.leave(k);
+  CHECK(knock("198.51.100.200"));
+}
+
+TEST("server: a real server hangs up on who keeps knocking") {
+  Env e([](Options& o) { o.gate_local_too = true; });
+  int answered = 0, refused = 0;
+  for (int i = 0; i < 90; ++i) {
+    httplib::SSLClient c("127.0.0.1", e.srv->port());
+    c.enable_server_certificate_verification(false);
+    c.set_connection_timeout(2);
+    (c.Get("/api/version") ? answered : refused)++;
+  }
+  CHECK(answered >= 50 && answered <= 75);
+  CHECK(refused >= 15);
 }
 
 TEST("server: without a certificate only the join door opens, and it locks") {

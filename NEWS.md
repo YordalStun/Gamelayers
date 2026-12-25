@@ -7,6 +7,7 @@ Plain words, one line each, the biggest first.
 
 - Sounds: every page of a theme has its own, from birds and a stream to your crew's campfire, and so does the way to the next page. Buttons give a soft tap. Turn them off or down in Settings, Look.
 - You only hear them while you use the window, never during a game or a video.
+- The server blocks addresses that keep hammering it and aren't in your crew.
 - This is V0.2 now, the app and the server.
 
 ## Build 217

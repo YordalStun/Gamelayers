@@ -1162,6 +1162,12 @@ public:
 
   std::function<TaskQueue *(void)> new_task_queue;
 
+  // Lobby Tapes: asked for every new connection, before anything is read from
+  // it or encrypted for it. 0 hangs up; any other number is given to
+  // on_disconnect when the connection has ended.
+  std::function<int64_t(socket_t)> on_accept;
+  std::function<void(int64_t)> on_disconnect;
+
 protected:
   bool process_request(Stream &strm, const std::string &remote_addr,
                        int remote_port, const std::string &local_addr,
@@ -7999,13 +8005,24 @@ inline bool Server::listen_internal() {
         break;
       }
 
+      const int64_t ticket = on_accept ? on_accept(sock) : 1;  // Lobby Tapes
+      if (!ticket) {
+        detail::close_socket(sock);
+        continue;
+      }
+
       detail::set_socket_opt_time(sock, SOL_SOCKET, SO_RCVTIMEO,
                                   read_timeout_sec_, read_timeout_usec_);
       detail::set_socket_opt_time(sock, SOL_SOCKET, SO_SNDTIMEO,
                                   write_timeout_sec_, write_timeout_usec_);
 
-      if (!task_queue->enqueue(
-              [this, sock]() { process_and_close_socket(sock); })) {
+      if (!task_queue->enqueue([this, sock, ticket]() {
+            auto left = detail::scope_exit([&]() {
+              if (on_disconnect) { on_disconnect(ticket); }
+            });
+            process_and_close_socket(sock);
+          })) {
+        if (on_disconnect) { on_disconnect(ticket); }
         output_error_log(Error::ResourceExhaustion, nullptr);
         detail::shutdown_socket(sock);
         detail::close_socket(sock);

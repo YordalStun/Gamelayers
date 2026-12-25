@@ -33,6 +33,7 @@ struct Options {
   int64_t max_chunk_bytes = 16LL * 1024 * 1024;
   int64_t lan_keep_free = 2 * GB;          // LAN Mode fills the disk up to here
   int session_hours = 24;
+  bool gate_local_too = false;             // tests: the gate counts their own network too
   int presence_fresh_ms = 90'000;          // the app reports every 30 s
 };
 
