@@ -31,6 +31,12 @@ else()
 endif()
 
 add_executable(gl_server src/main.cpp)
+if(WIN32)  # its name, version and icon, so Windows can say what it is
+  enable_language(RC)
+  target_sources(gl_server PRIVATE res/server.rc)
+  set_source_files_properties(res/server.rc PROPERTIES INCLUDE_DIRECTORIES "${GL_GEN_DIR};${CMAKE_SOURCE_DIR}/client/res"
+    OBJECT_DEPENDS "${GL_GEN_DIR}/gl/build_info.h")
+endif()
 target_link_libraries(gl_server PRIVATE gl_server_lib)
 install(TARGETS gl_server RUNTIME DESTINATION .)
 

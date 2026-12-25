@@ -5,6 +5,12 @@ Plain words, one line each, the biggest first.
 
 ## Next
 
+- The first setup has a volume slider in the corner, and Settings, Look has a real one now instead of plus and minus.
+- Deep Sea's crew page has a new sound without static. It comes with the theme by itself.
+- The server's program says what it is and which version, so Windows knows more about it.
+
+## Build 223
+
 - Sounds: every page of a theme has its own, from birds and a stream to your crew's campfire, and so does the way to the next page. Buttons give a soft tap. Turn them off or down in Settings, Look.
 - You only hear them while you use the window, never during a game or a video.
 - The server blocks addresses that keep hammering it and aren't in your crew.

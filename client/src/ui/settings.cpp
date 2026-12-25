@@ -22,7 +22,7 @@ using Microsoft::WRL::ComPtr;
 namespace {
 
 constexpr float kNav = 220, kPad = 30;
-enum HitId { H_NAV = 1, H_TEMPLATE, H_ADVANCED, H_DROP, H_TOGGLE, H_HOTKEY, H_MINUS, H_PLUS, H_BUTTON, H_GAME, H_UNIGNORE };
+enum HitId { H_NAV = 1, H_TEMPLATE, H_ADVANCED, H_DROP, H_TOGGLE, H_HOTKEY, H_MINUS, H_PLUS, H_BUTTON, H_GAME, H_UNIGNORE, H_VOLUME };
 enum Key {
   K_NONE, K_QUALITY, K_FPS, K_ENCODER, K_CODEC, K_BITRATE, K_MIC, K_DISCORD, K_MIC_MONO, K_AAC, K_HK_MARK, K_HK_TOGGLE,
   K_HK_LIB, K_BADGE, K_SOUND, K_PRE, K_POST, K_OTHER_GAMES, K_DIR, K_CAP, K_ARCH_DIR, K_ARCH_CAP, K_RETENTION, K_ARCHIVE_ON,
@@ -293,6 +293,7 @@ LRESULT SettingsWindow::handle(UINT m, WPARAM wp, LPARAM lp) {
         TrackMouseEvent(&t);
         tracking_ = true;
       }
+      if (loud_held_) { loud_to(mouse_x_); return 0; }
       const auto* h = cv_.hit_at(mouse_x_, mouse_y_);
       int id = h ? h->id : 0, arg = h ? h->arg : 0;
       if (id && (id != hover_id_ || arg != hover_arg_)) ambience().tick();
@@ -310,8 +311,26 @@ LRESULT SettingsWindow::handle(UINT m, WPARAM wp, LPARAM lp) {
       }
       break;
     case WM_MOUSELEAVE: tracking_ = false; hover_id_ = 0; InvalidateRect(hwnd_, nullptr, FALSE); return 0;
-    case WM_LBUTTONDOWN: SetFocus(hwnd_); return 0;  // keys (hotkey capture, Esc) come here
-    case WM_LBUTTONUP: click(dip(GET_X_LPARAM(lp)), dip(GET_Y_LPARAM(lp))); return 0;
+    case WM_LBUTTONDOWN: {
+      SetFocus(hwnd_);  // keys (hotkey capture, Esc) come here
+      const float x = dip(GET_X_LPARAM(lp));
+      if (const auto* h = cv_.hit_at(x, dip(GET_Y_LPARAM(lp))); h && h->id == H_VOLUME) {
+        loud_held_ = true;
+        SetCapture(hwnd_);
+        loud_to(x);
+      }
+      return 0;
+    }
+    case WM_CAPTURECHANGED:
+      if (std::exchange(loud_held_, false)) changed();  // let go of, wherever the mouse is
+      return 0;
+    case WM_LBUTTONUP:
+      if (loud_held_) {
+        ReleaseCapture();
+        ambience().tap();  // so you hear how loud it is now
+        return 0;
+      }
+      click(dip(GET_X_LPARAM(lp)), dip(GET_Y_LPARAM(lp))); return 0;
     case WM_MOUSEWHEEL: {
       const float view = cv_.height() - 70;
       scroll_ = std::clamp(scroll_ - GET_WHEEL_DELTA_WPARAM(wp) / 120.f * 70.f, 0.f, std::max(0.f, content_h_ - view));
@@ -342,6 +361,12 @@ LRESULT SettingsWindow::handle(UINT m, WPARAM wp, LPARAM lp) {
       break;
   }
   return DefWindowProcW(hwnd_, m, wp, lp);
+}
+
+void SettingsWindow::loud_to(float x) {
+  cfg_.sound_volume = std::clamp((int)std::lround((x - loud_at_.left) / std::max(1.f, loud_at_.right - loud_at_.left) * 100), 0, 100);
+  ambience().set(cfg_.sounds, cfg_.sound_volume);  // heard at once; saved when it's let go of
+  InvalidateRect(hwnd_, nullptr, FALSE);
 }
 
 void SettingsWindow::changed() {
@@ -380,6 +405,7 @@ void SettingsWindow::click(float x, float y) {
   ambience().tap();
   const int k = h->arg;
   switch (h->id) {
+    case H_VOLUME: break;
     case H_NAV: page_ = k; scroll_ = 0; capturing_ = 0; saved_note_.clear(); break;
     case H_DROP: dropdown(k, h->r); break;
     case H_TEMPLATE:
@@ -422,7 +448,6 @@ void SettingsWindow::click(float x, float y) {
       switch (k) {
         case K_PRE: cfg_.highlight_pre_s = std::clamp(cfg_.highlight_pre_s + 5 * d, 5, 120); break;
         case K_POST: cfg_.highlight_post_s = std::clamp(cfg_.highlight_post_s + 5 * d, 0, 60); break;
-        case K_VOLUME: cfg_.sound_volume = std::clamp((cfg_.sound_volume + 5) / 10 * 10 + 10 * d, 10, 100); break;
         case K_CAP:
         case K_ARCH_CAP: {
           int& gb = k == K_CAP ? cfg_.storage_cap_gb : cfg_.archive_cap_gb;
@@ -768,7 +793,18 @@ void SettingsWindow::paint() {
       button(K_THEME, L"Theme", theme_text_.empty() ? L"Low performance: nothing moves, your PC keeps its power for the game." : theme_text_, L"Change theme", true);
       toggle(H_TOGGLE, K_MOVING, L"Moving pictures", L"The theme moves while you use this window. During a game it always stands still.", cfg_.animations);
       toggle(H_TOGGLE, K_SOUNDS, L"Sounds", L"Every page of a theme has its own quiet sound, and buttons give a soft tap. Only while you use this window, never during a game or a video.", cfg_.sounds);
-      if (cfg_.sounds) stepper(K_VOLUME, L"Volume", L"Only of these sounds. Your recordings play as loud as always.", std::format(L"{}%", cfg_.sound_volume));
+      if (cfg_.sounds) {
+        const float h = 70, mid = y + h / 2;
+        label(L"Volume", L"Only of these sounds. Your recordings play as loud as always.", h);
+        loud_at_ = {cx + cw - 236, mid - 4, cx + cw - 58, mid + 4};
+        const float e = loud_at_.left + (loud_at_.right - loud_at_.left) * cfg_.sound_volume / 100.f;
+        cv_.fill(loud_at_, 0xFFFFFF, 0.14f, 4);
+        if (e > loud_at_.left + 4) cv_.hgrad({loud_at_.left, loud_at_.top, e, loud_at_.bottom}, kCyan, kViolet, 1, 4);
+        cv_.circle({e, mid}, loud_held_ || hover_id_ == H_VOLUME ? 11.f : 10.f, kText);
+        cv_.text(std::format(L"{}%", cfg_.sound_volume), {cx + cw - 46, mid - 13, cx + cw, mid + 13}, 14.5f, kText, 1, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_TRAILING);
+        cv_.hit({loud_at_.left - 12, mid - 18, loud_at_.right + 12, mid + 18}, H_VOLUME, K_VOLUME);
+        sep(h);
+      }
       break;
   }
   content_h_ = y + scroll_ + 30;

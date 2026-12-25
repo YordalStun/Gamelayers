@@ -1,3 +1,4 @@
+#include "ui/ambience.h"
 #include "ui/setup.h"
 #include <d2d1_1helper.h>
 #include <d2d1effects.h>
@@ -18,6 +19,11 @@
 #include "ui/svg_path.h"
 
 namespace gl::ui {
+// Drawn once, for the clip screens (match_clip.cpp).
+extern const char* const kIconSpeaker;
+extern const char* const kIconSound;
+extern const char* const kIconSilent;
+void icon(Canvas& c, const char* d, float x, float y, float size, UINT32 col, float a, bool filled, float width);
 namespace {
 
 constexpr UINT WM_FRAME = WM_APP + 1;
@@ -28,7 +34,7 @@ constexpr bool kThemes = false;    // the app can't change its look yet (TODO 6.
 
 enum Id {
   B_NONE, B_REC, B_CUSTOM, B_YES, B_NO, B_STOP, B_USE, B_CHANGE, B_NEXT, B_MAIN_DIR, B_ARCH_DIR, B_LATER, B_BACK, B_SHARE,
-  S_MAIN = 50, S_ARCH, F_INVITE = 60, F_CREW, F_NAME, F_PASS,
+  S_MAIN = 50, S_ARCH, S_VOLUME, B_MUTE, F_INVITE = 60, F_CREW, F_NAME, F_PASS,
   P_QUALITY = 100, P_SHRINK = 110, P_LOOK = 120,           // steppers: +0 left, +1 right
   C_QUALITY = 200, C_SHRINK = 220, C_LOOK = 240,           // choices: + which
 };
@@ -231,6 +237,7 @@ void SetupWindow::show(const Config& cfg) {
   for (const char* s : {"intro", "leg1", "leg2", "leg3", "leg4", "leg5", "leg6", "leg7", "leg8", "up", "found", "main", "tap", "tick"})
     sound_.add(s, media_ / widen(std::format("setup-{}.m4a", s)));
   sound_.start();
+  use_volume();
   sound_.set_audible(active_ && !in_game_);
   opened_ = last_ = now();
   page_ = Page::Welcome;
@@ -278,6 +285,11 @@ LRESULT SetupWindow::handle(UINT m, WPARAM wp, LPARAM lp) {
     const float k = std::max(0.1f, stage_.scale());
     return D2D1_POINT_2F{(GET_X_LPARAM(l) / k - at_.x) / at_.s, (GET_Y_LPARAM(l) / k - at_.y) / at_.s};
   };
+  auto on_window = [&](LPARAM l) {
+    const float k = std::max(0.1f, stage_.scale());
+    return D2D1_POINT_2F{GET_X_LPARAM(l) / k, GET_Y_LPARAM(l) / k};
+  };
+  double loud = 0;  // where on the volume's line the mouse is
   // Nothing can be pressed until the page is there.
   auto live = [&] { return !finished_ && dissolve_ < 0 && walk_.empty() && page_from_ >= 0 && now() >= page_from_ + (page_ == Page::Welcome ? 3.2 : 0.1); };
   switch (m) {
@@ -298,6 +310,7 @@ LRESULT SetupWindow::handle(UINT m, WPARAM wp, LPARAM lp) {
       }
       if (stage_.ok() && wp != SIZE_MINIMIZED && stage_.resize()) {
         cv_.forget();
+        over_.forget();
         layer_ = stage_.layer();
         old_layer_ = stage_.layer();
         old_from_ = -1;
@@ -323,7 +336,9 @@ LRESULT SetupWindow::handle(UINT m, WPARAM wp, LPARAM lp) {
         tracking_ = TrackMouseEvent(&t);
       }
       const auto p = here(lp);
-      if (drag_ == S_MAIN || drag_ == S_ARCH) {
+      const int vol = volume_at(on_window(lp), &loud);
+      if (drag_ == S_VOLUME) set_loud((int)std::lround(loud * 100));
+      else if (drag_ == S_MAIN || drag_ == S_ARCH) {
         const double pos = (p.x - 302) / 676.0;
         const double other = one_drive_ ? (drag_ == S_MAIN ? cfg_.archive_cap_gb : cfg_.storage_cap_gb) : 0;
         const double most = std::max(5.0, (drag_ == S_MAIN ? main_free_ : arch_free_) - other);
@@ -337,7 +352,7 @@ LRESULT SetupWindow::handle(UINT m, WPARAM wp, LPARAM lp) {
         dirty_ = true;
       }
       const auto* h = live() ? cv_.hit_at(p.x, p.y) : nullptr;
-      const int id = h ? h->id : 0;
+      const int id = drag_ == S_VOLUME ? S_VOLUME : vol ? vol : h ? h->id : 0;
       if (id != hover_) {
         hover_ = id;
         if (id && !(id >= F_INVITE && id <= F_PASS)) sound_.play("tick", 0.8f);
@@ -360,6 +375,13 @@ LRESULT SetupWindow::handle(UINT m, WPARAM wp, LPARAM lp) {
       const auto* h = live() ? cv_.hit_at(p.x, p.y) : nullptr;
       down_ = h ? h->id : 0;
       dirty_ = true;
+      if (const int vol = finished_ || dissolve_ >= 0 ? 0 : volume_at(on_window(lp), &loud)) {  // also on the way to another page
+        down_ = 0;
+        SetCapture(hwnd_);
+        if (vol == B_MUTE) press(B_MUTE);
+        else { drag_ = S_VOLUME; set_loud((int)std::lround(loud * 100)); }
+        return 0;
+      }
       if (!down_) {
         if (!walk_.empty() && film_.walk_time() > 1.0 && page_ != Page::Welcome && leaving_ < 0) film_.finish_walk(0.35);  // in a hurry
         return 0;
@@ -385,6 +407,7 @@ LRESULT SetupWindow::handle(UINT m, WPARAM wp, LPARAM lp) {
       const auto* h = cv_.hit_at(p.x, p.y);
       const int was = std::exchange(down_, 0);
       const bool dragged = drag_ != 0;
+      if (drag_ == S_VOLUME) tap();  // so you hear how loud it is now
       drag_ = 0;
       dirty_ = true;
       if (was && !dragged && h && h->id == was && live()) press(was);
@@ -424,6 +447,11 @@ LRESULT SetupWindow::handle(UINT m, WPARAM wp, LPARAM lp) {
           if (focus_ == F_INVITE) check_invite();
           if (focus_ == F_NAME) taken_ = 0;
         }
+        return 0;
+      }
+      if (focus_ == S_VOLUME) {
+        const int dir = wp == VK_RIGHT || wp == VK_UP ? 1 : wp == VK_LEFT || wp == VK_DOWN ? -1 : 0;
+        if (dir) set_loud(cfg_.sound_volume + 10 * dir), tap();
         return 0;
       }
       if (focus_ == S_MAIN || focus_ == S_ARCH) {
@@ -585,6 +613,13 @@ void SetupWindow::primary() {
 void SetupWindow::use_settings() { go(Page::Folders); }
 
 void SetupWindow::press(int id) {
+  if (id == B_MUTE) {
+    const bool off = !cfg_.sounds || !cfg_.sound_volume;
+    if (off) set_loud(cfg_.sound_volume ? cfg_.sound_volume : 70), tap();
+    else cfg_.sounds = false, use_volume();
+    dirty_ = true;
+    return;
+  }
   const auto& qs = quality_templates();
   auto step_quality = [&](int dir) {
     int i = 0;
@@ -1079,10 +1114,12 @@ void SetupWindow::paint(const fs::path& png) {
   }
   if (leaving_ < 0 && page_from_ >= 0)
     show(layer_.Get(), page_, page_fade_ > 0 ? (float)ss((t - page_from_) / page_fade_) : 1.f, false);
+  volume_mark();
   moved_ = false;
   if (!stage_.present(png)) {  // the graphics card was reset: from the start of this page
     film_.close();
     cv_.forget();
+    over_.forget();
     shades_.clear();
     layer_.Reset();
     old_layer_.Reset();
@@ -1252,6 +1289,50 @@ std::wstring SetupWindow::said_quality(const Config& c) const {
   return c.max_height > 0 ? std::format(L"{}p at {} fps", c.max_height, c.fps) : std::format(L"Your screen\u2019s size at {} fps", c.fps);
 }
 
+namespace {
+constexpr float kVolW = 196, kVolFrom = 52, kVolTo = 168;  // the volume's own numbers: from the window's right edge
+}
+
+void SetupWindow::use_volume() { sound_.set_volume(cfg_.sounds ? Ambience::gain_of(cfg_.sound_volume) : 0.f); }
+
+void SetupWindow::set_loud(int volume) {
+  cfg_.sound_volume = std::clamp(volume, 0, 100);
+  cfg_.sounds = true;
+  use_volume();
+  dirty_ = true;
+}
+
+int SetupWindow::volume_at(D2D1_POINT_2F p, double* pos) const {
+  const float x = (p.x - (stage_.width() / stage_.scale() - kVolW * at_.s)) / at_.s, y = p.y / at_.s;
+  *pos = (x - kVolFrom) / (kVolTo - kVolFrom);
+  if (y < 12 || y > 58 || x < 6 || x > kVolW - 8) return 0;
+  return x < kVolFrom - 10 ? B_MUTE : S_VOLUME;
+}
+
+void SetupWindow::volume_mark() {
+  auto* dc = stage_.dc();
+  const float W = stage_.width() / stage_.scale(), H = stage_.height() / stage_.scale(), y = 35;
+  float a = 1;  // on the first page it comes with the words
+  if (page_ == Page::Welcome && old_page_ == Page::Welcome) a = (float)ss(((film_on_ && !still_ ? (film_.walking() ? film_.walk_time() : 99) : now() - opened_ + 2.2) - 2.3) / 0.6);
+  if (a <= 0) return;
+  over_.begin_on(dc, W, H);
+  dc->SetTransform(D2D1::Matrix3x2F::Scale(at_.s, at_.s) * D2D1::Matrix3x2F::Translation(W - kVolW * at_.s, 0));
+  const bool off = !cfg_.sounds || !cfg_.sound_volume;
+  const float mute = std::min(1.f, hot(B_MUTE)), held = drag_ == S_VOLUME ? 1 : std::min(1.f, hot(S_VOLUME));
+  over_.fill({8, y - 21, kVolW - 10, y + 21}, 0x0C0E14, (0.42f + 0.2f * std::max(mute, held)) * a, 21);
+  const UINT32 ink = off ? 0xA9A5BC : 0xFFFFFF;
+  ui::icon(over_, kIconSpeaker, 20, y - 10, 20, ink, (0.85f + 0.15f * mute) * a, false, 1.8f);
+  ui::icon(over_, off ? kIconSilent : kIconSound, 20, y - 10, 20, ink, (0.85f + 0.15f * mute) * a, false, 1.8f);
+  const float e = kVolFrom + (kVolTo - kVolFrom) * (cfg_.sounds ? cfg_.sound_volume : 0) / 100.f;
+  over_.fill({kVolFrom, y - 3, kVolTo, y + 3}, 0xFFFFFF, 0.2f * a, 3);
+  if (e > kVolFrom + 3) over_.hgrad({kVolFrom, y - 3, e, y + 3}, kCyan, kViolet, a, 3);
+  over_.circle({e, y}, 8 + held, 0xFFFFFF, a);
+  if (by_keys_ && focus_ == S_VOLUME) over_.stroke({e - 13, y - 13, e + 13, y + 13}, 0xFFFFFF, 0.9f, 13, 2);
+  if (by_keys_ && focus_ == B_MUTE) over_.stroke({15, y - 15, 45, y + 15}, 0xFFFFFF, 0.9f, 15, 2);
+  over_.end_on();
+  dc->SetTransform(D2D1::Matrix3x2F::Identity());
+}
+
 void SetupWindow::page_marks() {
   const float left = -at_.x / at_.s, top = -at_.y / at_.s, bottom = (stage_.height() / stage_.scale() - at_.y) / at_.s;
   const int stop = stop_of(page_);
@@ -1298,6 +1379,8 @@ void SetupWindow::paint_page() {
     case Page::In: in_page(); break;
   }
   page_marks();
+  order_.push_back(B_MUTE);
+  order_.push_back(S_VOLUME);
 }
 
 void SetupWindow::welcome_page() {

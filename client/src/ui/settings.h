@@ -64,6 +64,9 @@ class SettingsWindow {
   bool advanced_ = false;  // Recording: the Advanced encoding section is open
   int capturing_ = 0;    // hotkey key being recorded, 0 = none
   int hover_id_ = 0, hover_arg_ = 0;
+  bool loud_held_ = false;               // the volume is being dragged
+  D2D1_RECT_F loud_at_{};                // its line
+  void loud_to(float x);
   float mouse_x_ = -1, mouse_y_ = -1, scroll_ = 0, content_h_ = 0;
   bool tracking_ = false;
   std::wstring saved_note_;

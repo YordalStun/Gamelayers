@@ -104,13 +104,17 @@ class SetupWindow {
   void welcome_page(), ask_page(), run_page(), result_page(), change_page(), quality_page(), old_page(), folders_page(),
       space_page(), start_page(), crew_page(), invite_page(), account_page(), in_page();
   void page_marks();                  // Back, and the dots at the bottom
+  void volume_mark();                 // the sound, top right: on the window itself, so it stays there on the way to another page
+  int volume_at(D2D1_POINT_2F p, double* pos) const;  // p in the window; S_VOLUME, B_MUTE or 0
+  void set_loud(int volume);          // 0..100, and on again when it was muted
+  void use_volume();
   ComPtr<ID2D1Bitmap1> shade(Page p, float* strength);
 
   HINSTANCE inst_ = nullptr;
   HWND hwnd_ = nullptr;
   fs::path media_;
   Stage stage_;
-  Canvas cv_;
+  Canvas cv_, over_;                  // the page's, the window's
   FilmStrip film_;
   AppSound sound_;
   CrewHub* hub_ = nullptr;
