@@ -48,7 +48,8 @@ std::optional<int64_t> game_clock_zero(const std::vector<Marker>& markers) {
 
 float catch_up_rate(int64_t ahead_ms, float rate) {
   const int64_t d = std::llabs(ahead_ms);
-  if (d < 25 || (rate == 1.f && d < 60)) return 1.f;
+  // A tenth of a second apart isn't seen between two views, and every new speed is a hiccup for the player.
+  if (d < 25 || (rate == 1.f && d < 110)) return 1.f;
   // In steps of a twentieth, so the player isn't told a new speed ten times a second.
   const int64_t steps = std::clamp<int64_t>((d + 25) / 50, 1, ahead_ms > 0 ? 4 : 5);
   return 1.f + (float)(ahead_ms > 0 ? -steps : steps) * 0.05f;

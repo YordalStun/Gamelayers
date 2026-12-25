@@ -124,7 +124,6 @@ void LibraryWindow::paint_look() {
 void LibraryWindow::picture_rest() {
   const int place = page_ == Page::Game ? 1 : page_ == Page::Match ? 2 : page_ == Page::Crew ? 3 : page_ == Page::Settings ? 4 : 0;
   if (!on_the_way_) backdrop().go(place);
-  backdrop().move(active_ && !in_game_ && IsWindowVisible(hwnd_));
   ambience().go(IsWindowVisible(hwnd_) && !IsIconic(hwnd_) ? place : -1, on_the_way_ ? 1.2 : 0.6);
   sound_rest();
 }
@@ -133,6 +132,8 @@ void LibraryWindow::picture_rest() {
 void LibraryWindow::sound_rest() {
   bool video = player_.is_open() && player_.wants_play();
   for (auto& c : cams_) video |= c.p && c.p->is_open() && c.p->wants_play();
+  // The picture behind the page stands still for a video: each time it moves the whole page is drawn again, right around the videos.
+  backdrop().move(active_ && !in_game_ && IsWindowVisible(hwnd_) && (!video || on_the_way_));
   ambience().audible(active_ && !in_game_ && !video && IsWindowVisible(hwnd_) && !IsIconic(hwnd_));
 }
 
