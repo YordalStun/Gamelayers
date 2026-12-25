@@ -64,4 +64,4 @@ jobs:
         run: |
           $env:LOBBYTAPES_LAB = "1"
           Start-Process ./client/LobbyTapes.exe -ArgumentList "--selftest" -Wait -NoNewWindow
-          Get-Content "$env:LOCALAPPDATA\LobbyTapes\logs\selftest.log" | Select-String "LAB|flash|multicam|failed"
+          Get-Content "$env:LOCALAPPDATA\LobbyTapes\logs\selftest.log" | Select-String -NoEmphasis "LAB|flash|multicam|failed"
