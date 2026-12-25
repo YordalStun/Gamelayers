@@ -10,6 +10,7 @@
 #include "../muxer.h"
 
 namespace gl::ui {
+extern bool g_lab_wait;
 
 namespace {
 
@@ -254,6 +255,41 @@ void LibraryWindow::try_crew_clipping(const std::string& id, const fs::path& cli
   if (video && !cams_.empty() && cams_[0].p && cams_[0].p->playing()) {
     // Next to each other the videos have to stay on the screen, also with a theme's picture moving behind the page. The test
     // recording is never darker than grey: black is a flash. The last time is how it was up to build 223, to compare.
+    if (GetEnvironmentVariableW(L"LOBBYTAPES_LAB", nullptr, 0)) {
+      struct Way { const char* name; bool picture, layered, wait, again, alone; };
+      for (const Way& w : {Way{"as it is, no picture", 0, 0, 0, 0, 0}, {"picture", 1, 0, 0, 0, 0}, {"picture, layered videos", 1, 1, 0, 0, 0}, {"no picture, layered videos", 0, 1, 0, 0, 0}, {"picture, waits for the screen", 1, 0, 1, 0, 0},
+                           {"picture, videos drawn again after it", 1, 0, 0, 1, 0}, {"picture, one video", 1, 0, 0, 0, 1}, {"picture, one layered video", 1, 1, 0, 0, 1}, {"picture, layered, again", 1, 1, 0, 0, 0}}) {
+        Palette p = palette();
+        p.glass = w.picture;
+        set_palette(p);
+        g_lab_wait = w.wait;
+        play_from(0);
+        let_run(700);
+        std::vector<VideoPlayer*> v{&player_};
+        if (!cams_.empty() && cams_[0].p) v.push_back(cams_[0].p.get());
+        for (auto* q : v)
+          if (q->window()) {
+            const LONG_PTR ex = GetWindowLongPtrW(q->window(), GWL_EXSTYLE);
+            SetWindowLongPtrW(q->window(), GWL_EXSTYLE, w.layered ? ex | WS_EX_LAYERED : ex & ~WS_EX_LAYERED);
+            if (w.layered) SetLayeredWindowAttributes(q->window(), 0, 255, LWA_ALPHA);
+            q->repaint();
+          }
+        if (w.alone && v.size() > 1) v[1]->place({}), v.pop_back();
+        let_run(500);
+        int n[2]{}, d[2]{}, low[2]{255, 255}, high[2]{};
+        ULONGLONG moved = 0;
+        const int64_t from = player_.position_ms();
+        let_run(2500, [&] {
+          const ULONGLONG t = GetTickCount64();
+          if (w.picture && t - moved > 32) { moved = t; cv_.picture_soon(); UpdateWindow(hwnd_); if (w.again) for (auto* q : v) q->repaint(); }
+          for (size_t i = 0; i < v.size(); ++i) { const int l = light_on_screen(v[i]->window()); ++n[i], d[i] += l < 25, low[i] = std::min(low[i], l), high[i] = std::max(high[i], l); }
+          return false;
+        });
+        check(false, std::format("LAB {}: big black {} of {} (light {}..{}), small {} of {} ({}..{}), played {} ms", w.name, d[0], n[0], low[0], high[0], d[1], n[1], low[1], high[1], player_.position_ms() - from), false);
+      }
+      g_lab_wait = false;
+      Palette p = palette(); p.glass = false; set_palette(p);
+    }
     int looks[3]{}, dark[3]{};
     for (int way = 0; way < 3; ++way) {
       if (way == 1) { Palette p = palette(); p.glass = true; set_palette(p); }
