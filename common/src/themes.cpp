@@ -50,14 +50,17 @@ bool numbers(const json& a, size_t want, float least, float most, std::vector<fl
   return true;
 }
 
+bool place(const std::string& s) { return std::find(kPlaces.begin(), kPlaces.end(), s) != kPlaces.end(); }
+
 std::optional<Move> read_move(const json& j) {
   if (!j.is_object()) return std::nullopt;
   Move m;
   m.from = text(j, "from", 20), m.to = text(j, "to", 20);
-  auto place = [](const std::string& s) { return std::find(kPlaces.begin(), kPlaces.end(), s) != kPlaces.end(); };
   auto f = file(j);
   if (!f || !place(m.from) || !place(m.to) || m.from == m.to) return std::nullopt;
   m.file = std::move(*f);
+  if (const auto s = j.find("sound"); s != j.end() && s->is_object())
+    if (auto one = file(*s)) m.sound = std::move(*one);
   if (const auto g = j.find("grows"); g != j.end()) m.grows = g->is_boolean() && g->get<bool>();
   for (auto [name, to] : {std::pair{"leaving", &m.leaving}, {"coming", &m.coming}})
     if (const auto a = j.find(name); a != j.end()) {
@@ -95,11 +98,23 @@ std::optional<Theme> read(const json& j) {
   if (const auto m = j.find("moves"); m != j.end() && m->is_array())
     for (auto& x : *m)
       if (auto one = read_move(x); one && !t.move(one->from, one->to)) t.moves.push_back(std::move(*one));  // one it can't read: that change just fades
+  if (const auto l = j.find("sounds"); l != j.end() && l->is_array())
+    for (auto& x : *l)
+      if (auto one = x.is_object() ? file(x) : std::nullopt; one && place(text(x, "place", 20)))
+        if (const auto p = text(x, "place", 20); std::none_of(t.sounds.begin(), t.sounds.end(), [&](auto& o) { return o.place == p; })) t.sounds.push_back({p, std::move(*one)});
   if (!t.file("library.jpg")) return std::nullopt;  // there has to be something to show
   return t;
 }
 
 }  // namespace
+
+int64_t Theme::size() const {
+  int64_t n = 0;
+  for (auto& f : files) n += f.size;
+  for (auto& s : sounds) n += s.file.size;
+  for (auto& m : moves) n += m.file.size + m.sound.size;
+  return n;
+}
 
 std::optional<Index> read_index(std::string_view text) {
   const auto j = json::parse(text, nullptr, false);

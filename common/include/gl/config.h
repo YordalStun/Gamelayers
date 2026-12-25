@@ -66,6 +66,8 @@ struct Config {
   std::string theme = "forest";      // the folder of a theme, or low: the app's own look, nothing moves
   bool theme_picked = false;         // it was chosen: until then the app asks
   bool animations = true;
+  bool sounds = true;                // the theme's sounds and the buttons' tap, only while you use the window
+  int sound_volume = 70;             // 0..100
   bool welcome_done = false;         // the first setup was finished or skipped
   int64_t lan_told = 0;              // the LAN party this PC has already said hello to
   bool share_games = true;           // send the crew a 720p copy after each game

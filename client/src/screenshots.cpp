@@ -326,7 +326,7 @@ static std::optional<ui::Wear> look_for_tests() {
   if (!GetEnvironmentVariableW(L"LOBBYTAPES_LOOK", b, MAX_PATH)) return std::nullopt;
   const fs::path dir = b;
   const auto x = themes::read_index(read_file(dir.parent_path() / L"index.json").value_or(""));
-  if (x) for (auto& t : x->themes) if (widen(t.id) == dir.filename().wstring()) return ui::Wear{t.id, dir, t.colours, t.moves};
+  if (x) for (auto& t : x->themes) if (widen(t.id) == dir.filename().wstring()) return ui::Wear{t.id, dir, t.colours, t.moves, t.sounds};
   log_warn("no theme in {}", narrow(dir.wstring()));
   return std::nullopt;
 }
@@ -336,7 +336,7 @@ static int shoot_picker(ui::LibraryWindow& lib, const ui::Wear& w, const fs::pat
   const auto x = themes::read_index(read_file(root / L"index.json").value_or(""));
   std::vector<ui::LibraryWindow::ThemeCard> cards;
   auto wear = [&](const std::string& id) {
-    for (auto& t : x->themes) if (t.id == id) return ui::wear({t.id, root / widen(t.id), t.colours, t.moves}, true);
+    for (auto& t : x->themes) if (t.id == id) return ui::wear({t.id, root / widen(t.id), t.colours, t.moves, t.sounds}, true);
     ui::wear({}, true);
   };
   for (auto& t : x->themes) cards.push_back({t.id, widen(t.name), widen(t.line), root / widen(t.id) / L"library.jpg", t.id != "deep-sea", t.id == "deep-sea", false, 62, {}});

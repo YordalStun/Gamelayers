@@ -1,5 +1,6 @@
 // Making a clip out of a recording: set where it starts and ends while it plays, mix its sound, watch it
 // before it's saved. And full screen, where all of it goes away when nobody touches anything.
+#include "ui/ambience.h"
 #include "ui/library.h"
 #include "ui/library_parts.h"
 #include <algorithm>
@@ -281,6 +282,7 @@ void LibraryWindow::moved(HWND h, Canvas& c, float x, float y) {
   const auto* hit = c.hit_at(x, y);
   const int id = hit ? hit->id : 0, arg = hit ? hit->arg : 0;
   SetCursor(cursor_for(id));
+  if (id && (id != hover_id_ || arg != hover_arg_) && id != H_TIMELINE && id != H_STRIP) ambience().tick();
   if (id != hover_id_ || arg != hover_arg_ || id == H_TIMELINE || id == H_STRIP) {
     hover_id_ = id;
     hover_arg_ = arg;

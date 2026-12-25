@@ -42,6 +42,15 @@ TEST("themes: the ways between pages are the theme's own, and a bad one only cos
   const auto* m = x->themes[0].move("library", "game");
   CHECK(m && m->grows && m->coming.empty());
   CHECK_EQ(x->themes[0].size(), (int64_t)24);
+  CHECK(m->sound.name.empty());
+  // Sounds: one for a page, one for a way.
+  const std::string snd = R"("name":"library.m4a","size":3,"sha256":")" + kSum + "\"";
+  const auto z = themes::read_index(index_of(theme("ok", R"("sounds":[{"place":"library",)" + snd + R"(},{"place":"library",)" + snd + R"(},{"place":"attic",)" + snd + R"(},7],"moves":[)" + way(R"(,"sound":{)" + snd + "}") + "," + way(R"(,"sound":{"name":"../x"})", "game", "library") + "],")));
+  CHECK_EQ(z->themes[0].sounds.size(), (size_t)1);
+  CHECK_EQ(z->themes[0].moves[0].sound.name, std::string("library.m4a"));
+  CHECK_EQ(z->themes[0].moves.size(), (size_t)2);
+  CHECK(z->themes[0].moves[1].sound.name.empty());  // the way is still there, without its sound
+  CHECK_EQ(z->themes[0].size(), (int64_t)(10 + 3 + 7 + 3 + 7));
   CHECK(!x->themes[0].move("library", "crew"));  // none for that: it fades
   const auto half = themes::pose_at(m->leaving, 0.5f);
   CHECK(std::fabs(half.scale - 1.45f) < 1e-5 && std::fabs(half.dy + 0.1f) < 1e-5);

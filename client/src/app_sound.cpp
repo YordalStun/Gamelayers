@@ -77,7 +77,7 @@ void AppSound::play(const std::string& name, float gain, double from_s) {
   std::lock_guard lk(mu_);
   auto it = sounds_.find(name);
   if (it == sounds_.end()) {
-    if (files_.count(name)) later_.push_back({name, gain, false, 0, from_s});
+    if (files_.count(name)) later_.push_back({name, gain, false, 0, from_s, false, steady_ms()});
     return;
   }
   if (!it->second) return;
@@ -93,7 +93,7 @@ void AppSound::play(const std::string& name, float gain, double from_s) {
   voices_.push_back(std::move(v));
 }
 
-void AppSound::loop(const std::string& name, float gain, double fade_s) {
+void AppSound::loop(const std::string& name, float gain, double fade_s, bool anywhere) {
   std::lock_guard lk(mu_);
   const float frames = (float)std::max(1.0, fade_s * kRate);
   for (auto& v : voices_)
@@ -106,7 +106,7 @@ void AppSound::loop(const std::string& name, float gain, double fade_s) {
   auto it = sounds_.find(name);
   if (it == sounds_.end()) {
     std::erase_if(later_, [&](auto& l) { return l.loop && l.name == name; });
-    if (files_.count(name)) later_.push_back({name, gain, true, fade_s, 0});
+    if (files_.count(name)) later_.push_back({name, gain, true, fade_s, 0, anywhere, steady_ms()});
     return;
   }
   if (!it->second) return;
@@ -114,6 +114,7 @@ void AppSound::loop(const std::string& name, float gain, double fade_s) {
   v.name = name;
   v.pcm = it->second;
   v.loop = true;
+  if (anywhere) v.at = (size_t)(steady_ms() * 48) % std::max<size_t>(1, v.pcm->size() / 2);
   v.target = gain;
   v.step = gain / frames;
   voices_.push_back(std::move(v));
@@ -132,7 +133,27 @@ void AppSound::fade_out(const std::string& name, double fade_s) {
 
 void AppSound::set_audible(bool on) {
   std::lock_guard lk(mu_);
-  master_to_ = on ? 1.f : 0.f;
+  audible_ = on;
+  master_to_ = on ? volume_ : 0.f;
+}
+
+void AppSound::set_volume(float v) {
+  std::lock_guard lk(mu_);
+  volume_ = std::clamp(v, 0.f, 4.f);
+  if (audible_) master_to_ = volume_;
+}
+
+bool AppSound::wanted() const {
+  std::lock_guard lk(mu_);
+  return !stop_ && master_to_ > 0;
+}
+
+void AppSound::remove(const std::string& name) {
+  std::lock_guard lk(mu_);
+  sounds_.erase(name);
+  files_.erase(name);
+  std::erase_if(waiting_, [&](auto& w) { return w.name == name; });
+  std::erase_if(later_, [&](auto& l) { return l.name == name; });
 }
 
 void AppSound::load_waiting() {
@@ -150,14 +171,16 @@ void AppSound::load_waiting() {
     std::vector<Later> now;
     {
       std::lock_guard lk(mu_);
+      if (!files_.count(next.name)) continue;  // nobody wants it any more
       sounds_[next.name] = ok ? Pcm(pcm) : nullptr;
       for (auto& l : later_)
         if (l.name == next.name) now.push_back(l);
       std::erase_if(later_, [&](auto& l) { return l.name == next.name; });
     }
-    // A single sound that comes too late is left out: it belongs to something that has passed.
+    // A single sound that comes late begins where it would be by now, or is left out when it belongs to something that has passed.
     for (auto& l : now)
-      if (l.loop) loop(l.name, l.gain, l.fade_s);
+      if (l.loop) loop(l.name, l.gain, l.fade_s, l.anywhere);
+      else if (steady_ms() - l.asked < 400) play(l.name, l.gain, l.from_s + (double)std::max<int64_t>(0, steady_ms() - l.asked - 60) / 1000);
   }
 }
 
@@ -222,12 +245,15 @@ bool AppSound::stream() {
   DWORD task = 0;
   HANDLE pro = AvSetMmThreadCharacteristicsW(L"Audio", &task);
   bool gone = false;
+  int64_t heard = steady_ms();
   while (!gone) {
     WaitForSingleObject(wake_, 200);
     {
       std::lock_guard lk(mu_);
       if (stop_) break;
+      if (master_ > 0 || master_to_ > 0) heard = steady_ms();
     }
+    if (steady_ms() - heard > 5000) break;  // let the speakers go: an open one keeps a PC from going to sleep
     UINT32 used = 0;
     if (FAILED(client->GetCurrentPadding(&used))) { gone = true; break; }
     if (const UINT32 room = size - used; room > 0) {
@@ -258,14 +284,15 @@ void AppSound::run() {
     });
   });
   for (;;) {
-    guarded("app sound", [this] { stream(); });
+    bool fine = false;
+    if (wanted()) guarded("app sound", [&] { fine = stream(); });
     bool end = false;
-    for (int i = 0; i < 20 && !end; ++i) {  // the speakers changed: carry on with the new ones in 2 s
+    for (int i = 0; i < (fine || !wanted() ? 1 : 33) && !end; ++i) {  // the speakers changed: carry on with the new ones in 2 s
       {
         std::lock_guard lk(mu_);
         end = stop_;
       }
-      if (!end) Sleep(100);
+      if (!end) Sleep(wanted() && fine ? 0 : 60);
     }
     if (end) break;
   }

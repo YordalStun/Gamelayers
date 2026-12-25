@@ -2,7 +2,7 @@
   "id": "deep-sea",
   "name": "Deep Sea",
   "line": "Sunbeams through clear water",
-  "version": 2,
+  "version": 3,
   "min_build": 205,
   "colours": {
     "night": "#03141c", "panel": "#06212c", "panel2": "#0d3a49",

@@ -1,4 +1,5 @@
 #include "ui/settings.h"
+#include "ui/ambience.h"
 #include <dwmapi.h>
 #include <initguid.h>  // define PKEY_Device_FriendlyName here
 #include <functiondiscoverykeys_devpkey.h>
@@ -26,7 +27,7 @@ enum Key {
   K_NONE, K_QUALITY, K_FPS, K_ENCODER, K_CODEC, K_BITRATE, K_MIC, K_DISCORD, K_MIC_MONO, K_AAC, K_HK_MARK, K_HK_TOGGLE,
   K_HK_LIB, K_BADGE, K_SOUND, K_PRE, K_POST, K_OTHER_GAMES, K_DIR, K_CAP, K_ARCH_DIR, K_ARCH_CAP, K_RETENTION, K_ARCHIVE_ON,
   K_ARCHIVE_CODEC, K_ARCHIVE_WINDOW, K_START_WIN, K_SERVER_OPEN, K_SELFTEST, K_FIRST_SETUP,
-  K_OPEN_LOGS, K_OPEN_DATA, K_RES, K_BENCH_ASK, K_BENCH_YES, K_BENCH_NO, K_BENCH_STOP, K_BENCH_USE, K_UPDATE, K_AUTO_UPDATE, K_THEME, K_MOVING
+  K_OPEN_LOGS, K_OPEN_DATA, K_RES, K_BENCH_ASK, K_BENCH_YES, K_BENCH_NO, K_BENCH_STOP, K_BENCH_USE, K_UPDATE, K_AUTO_UPDATE, K_THEME, K_MOVING, K_SOUNDS, K_VOLUME
 };
 const wchar_t* kPages[] = {L"Recording", L"Audio", L"Hotkeys & markers", L"Games", L"Storage", L"Crew Clips", L"About", L"Look"};
 constexpr int kPageCount = 8;
@@ -294,6 +295,7 @@ LRESULT SettingsWindow::handle(UINT m, WPARAM wp, LPARAM lp) {
       }
       const auto* h = cv_.hit_at(mouse_x_, mouse_y_);
       int id = h ? h->id : 0, arg = h ? h->arg : 0;
+      if (id && (id != hover_id_ || arg != hover_arg_)) ambience().tick();
       if (id != hover_id_ || arg != hover_arg_) {
         hover_id_ = id;
         hover_arg_ = arg;
@@ -375,6 +377,7 @@ void SettingsWindow::dropdown(int key, D2D1_RECT_F at) {
 void SettingsWindow::click(float x, float y) {
   const auto* h = cv_.hit_at(x, y);
   if (!h) return;
+  ambience().tap();
   const int k = h->arg;
   switch (h->id) {
     case H_NAV: page_ = k; scroll_ = 0; capturing_ = 0; saved_note_.clear(); break;
@@ -394,6 +397,7 @@ void SettingsWindow::click(float x, float y) {
         case K_ARCHIVE_ON: cfg_.archive_enabled = !cfg_.archive_enabled; break;
         case K_AUTO_UPDATE: cfg_.auto_update = !cfg_.auto_update; break;
         case K_MOVING: cfg_.animations = !cfg_.animations; break;
+        case K_SOUNDS: cfg_.sounds = !cfg_.sounds; break;
         case K_START_WIN: {
           std::string err;
           if (set_start_with_windows(!cfg_.start_with_windows, &err)) cfg_.start_with_windows = !cfg_.start_with_windows;
@@ -418,6 +422,7 @@ void SettingsWindow::click(float x, float y) {
       switch (k) {
         case K_PRE: cfg_.highlight_pre_s = std::clamp(cfg_.highlight_pre_s + 5 * d, 5, 120); break;
         case K_POST: cfg_.highlight_post_s = std::clamp(cfg_.highlight_post_s + 5 * d, 0, 60); break;
+        case K_VOLUME: cfg_.sound_volume = std::clamp((cfg_.sound_volume + 5) / 10 * 10 + 10 * d, 10, 100); break;
         case K_CAP:
         case K_ARCH_CAP: {
           int& gb = k == K_CAP ? cfg_.storage_cap_gb : cfg_.archive_cap_gb;
@@ -762,6 +767,8 @@ void SettingsWindow::paint() {
     case 7:  // Look
       button(K_THEME, L"Theme", theme_text_.empty() ? L"Low performance: nothing moves, your PC keeps its power for the game." : theme_text_, L"Change theme", true);
       toggle(H_TOGGLE, K_MOVING, L"Moving pictures", L"The theme moves while you use this window. During a game it always stands still.", cfg_.animations);
+      toggle(H_TOGGLE, K_SOUNDS, L"Sounds", L"Every page of a theme has its own quiet sound, and buttons give a soft tap. Only while you use this window, never during a game or a video.", cfg_.sounds);
+      if (cfg_.sounds) stepper(K_VOLUME, L"Volume", L"Only of these sounds. Your recordings play as loud as always.", std::format(L"{}%", cfg_.sound_volume));
       break;
   }
   content_h_ = y + scroll_ + 30;

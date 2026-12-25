@@ -1,5 +1,6 @@
 // The Crew view's window, and the pieces every one of its pages is drawn with.
 #include "ui/crew_view.h"
+#include "ui/ambience.h"
 #include <commctrl.h>
 #include <windowsx.h>
 #include <algorithm>
@@ -198,6 +199,7 @@ LRESULT CrewView::handle(UINT m, WPARAM wp, LPARAM lp) {
       const auto* h = cv_.hit_at(mouse_x_, mouse_y_);
       const int arg = h ? h->arg : -1;
       SetCursor(LoadCursorW(nullptr, arg >= 0 ? IDC_HAND : IDC_ARROW));
+      if (arg >= 0 && arg != hover_arg_) ambience().tick();
       if (arg != hover_arg_) { hover_arg_ = arg; redraw(); }
       return 0;
     }
@@ -216,6 +218,7 @@ LRESULT CrewView::handle(UINT m, WPARAM wp, LPARAM lp) {
     case WM_LBUTTONDOWN: SetFocus(hwnd_); return 0;
     case WM_LBUTTONUP: {
       const auto* h = cv_.hit_at(dip(GET_X_LPARAM(lp)), dip(GET_Y_LPARAM(lp)));
+      if (h) ambience().tap();
       if (h && h->arg >= 0 && h->arg < (int)clicks_.size()) {
         const Click f = clicks_[h->arg];  // a copy: the click may redraw the page, and the list with it
         if (f) f();

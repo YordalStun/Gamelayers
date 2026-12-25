@@ -5,6 +5,12 @@ Plain words, one line each, the biggest first.
 
 ## Next
 
+- Sounds: every page of a theme has its own, from birds and a stream to your crew's campfire, and so does the way to the next page. Buttons give a soft tap. Turn them off or down in Settings, Look.
+- You only hear them while you use the window, never during a game or a video.
+- This is V0.2 now, the app and the server.
+
+## Build 217
+
 - Going to another page is a walk through the forest now: past a mossy trunk to Settings, through the leaves into a game, past the trees to the campfire of your crew. Every theme brings its own ways.
 - In Forest the whole window is in the theme's colours now, the bar at the top too.
 

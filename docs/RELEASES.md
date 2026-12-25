@@ -7,7 +7,7 @@ happens when a release is made on purpose.
 
 1. Write what's new under the first heading of `NEWS.md`, one plain line each. It goes on the release page
    and in the note the app shows after updating.
-2. The name people see ("V0.1 beta") is in the file `VERSION_NAME`. The number that decides who updates is the build.
+2. The name people see ("V0.2 beta") is in the file `VERSION_NAME`. The number that decides who updates is the build.
 3. Any of these works:
    - GitHub → **Releases** → **Draft a new release**, new tag `build-<number>`, the branch as target, **Publish release**.
      The build then puts the files in, about 20 minutes later.

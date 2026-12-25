@@ -32,7 +32,11 @@ HttpResult fetch(const std::string& ref, const std::string& file, int timeout_ms
 
 std::vector<themes::File> all_files(const themes::Theme& t) {  // what you see first comes first, the moves between pages last
   auto l = t.files;
-  for (auto& m : t.moves) l.push_back(m.file);
+  for (auto& s : t.sounds) l.push_back(s.file);
+  for (auto& m : t.moves) {
+    l.push_back(m.file);
+    if (!m.sound.name.empty()) l.push_back(m.sound);
+  }
   return l;
 }
 
@@ -46,6 +50,19 @@ std::string trouble(int status) {
 ThemeStore::ThemeStore(fs::path folder) : dir_(std::move(folder)) {
   if (const auto x = themes::read_index(read_file(dir_ / L"index.json").value_or(""))) index_ = *x;
   from_ = trim(read_file(dir_ / L"from.txt").value_or(kRefs[0]));
+  // A newer file that couldn't take its place because the old one was on the screen (get_file). Nothing is open yet now.
+  for (auto& t : index_.themes)
+    for (auto& f : all_files(t)) {
+      const auto at = dir_ / widen(t.id) / widen(f.name), wait = dir_ / widen(t.id) / widen(f.name + ".new");
+      std::error_code ec;
+      if (!fs::exists(wait, ec)) continue;
+      const auto sum = read_file(dir_ / widen(t.id) / widen(f.name + ".new.is"));
+      if (fs::remove(dir_ / widen(t.id) / widen(f.name + ".is"), ec); !sum) { fs::remove(wait, ec); continue; }
+      fs::rename(wait, at, ec);
+      std::string why;
+      if (!ec) atomic_write(dir_ / widen(t.id) / widen(f.name + ".is"), *sum, &why);
+      fs::remove(dir_ / widen(t.id) / widen(f.name + ".new.is"), ec);
+    }
   // What's here from the last time. A file with the right size was checked when it came.
   for (auto& t : index_.themes)
     for (auto& f : all_files(t)) {
@@ -172,8 +189,13 @@ bool ThemeStore::get_file(const themes::Theme& t, const themes::File& f, std::st
   std::error_code ec;
   const auto dir = dir_ / widen(t.id);
   fs::create_directories(dir, ec);
-  if (!atomic_write(dir / widen(f.name), r.body, why)) return false;
-  atomic_write(dir / widen(f.name + ".is"), f.sha256, why);
+  std::string busy;
+  if (atomic_write(dir / widen(f.name), r.body, &busy)) atomic_write(dir / widen(f.name + ".is"), f.sha256, why);
+  else {  // the old one is being shown: this one takes its place the next time the app starts
+    if (!fs::exists(dir / widen(f.name), ec)) { *why = busy; return false; }
+    if (!atomic_write(dir / widen(f.name + ".new"), r.body, why) || !atomic_write(dir / widen(f.name + ".new.is"), f.sha256, why)) return false;
+    log_info("theme {}: {} is in use, the new one waits for the next start", t.id, f.name);
+  }
   std::lock_guard lk(mu_);
   here_.insert(key);
   return true;
@@ -216,6 +238,8 @@ ThemeStore::Item ThemeStore::describe(const themes::Theme& t) const {
   i.pages = (int)std::count_if(t.files.begin(), t.files.end(), has);
   i.whole = std::all_of(files.begin(), files.end(), has);
   std::erase_if(i.moves, [&](auto& m) { return !has(m.file); });  // only the ones that are here
+  for (auto& m : i.moves) if (!m.sound.name.empty() && !has(m.sound)) m.sound = {};
+  std::erase_if(i.sounds, [&](auto& s) { return !has(s.file); });
   const auto* f = t.file("library.jpg");
   i.shows = f && has(*f);
   i.busy = busy_.contains(t.id);

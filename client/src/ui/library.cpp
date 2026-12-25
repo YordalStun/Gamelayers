@@ -1,4 +1,5 @@
 #include "ui/library.h"
+#include "ui/ambience.h"
 #include "ui/backdrop.h"
 #include "ui/library_parts.h"
 #include <dwmapi.h>
@@ -184,6 +185,7 @@ void LibraryWindow::show() {
   SetForegroundWindow(hwnd_);
   if (hub_) hub_->refresh();
   SetTimer(hwnd_, TIMER_CREW_POLL, 60'000, nullptr);
+  SetTimer(hwnd_, TIMER_SOUND, 150, nullptr);  // a video that starts, by itself or not, makes the rest quiet
 }
 
 void LibraryWindow::set_recordings_dir(const std::wstring& dir) {
@@ -266,9 +268,11 @@ LRESULT LibraryWindow::handle(UINT m, WPARAM wp, LPARAM lp) {
       cams_.clear();
       player_.close();
       ShowWindow(hwnd_, SW_HIDE);  // stays in the tray
+      KillTimer(hwnd_, TIMER_SOUND);
       go(Page::Home);
       return 0;
     case WM_TIMER:
+      if (wp == TIMER_SOUND) return sound_rest(), 0;
       if (wp == TIMER_TOAST) {
         KillTimer(hwnd_, TIMER_TOAST);
         toast_.clear();
@@ -508,6 +512,7 @@ void LibraryWindow::set_status(const LibraryStatus& s) {
 void LibraryWindow::click(Canvas& c, float x, float y) {
   const auto* found = c.hit_at(x, y);
   if (!found) return;
+  if (found->id != H_TIMELINE && found->id != H_STRIP) ambience().tap();
   const Canvas::Hit at = *found;  // drawing makes a new list
   const auto* h = &at;
   if (save_click(h->id, h->arg) || clip_click(h->id, h->arg) || look_click(h->id, h->arg)) return InvalidateRect(hwnd_, nullptr, FALSE), void();

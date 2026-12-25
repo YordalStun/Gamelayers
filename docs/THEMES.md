@@ -12,6 +12,8 @@ A theme is a folder in `themes/`. The app reads the list from GitHub, so a new o
 | `game`, `match`, `crew`, `settings` (`.jpg` and `.mp4`) | The other pages. A page without its own files shows the Library's |
 
 | `library-game.mp4` and `library-game.json` | The way from one page to another, see below. Any two pages, in either direction, as many or as few as the theme likes. Without one, the picture fades |
+| `library.m4a`, `game.m4a`, ... | What a page sounds like, round and round. The app melts the last second into the first |
+| `library-game.m4a` | What you hear on that way. Only together with its video |
 
 Pictures: 1280 x 720 JPG. Videos: 1600 x 900, HEVC, 24 or 30 pictures a second, no sound, ends where it begins. Try to stay under about 40 MB for a whole theme: everything stays in the project's history for good.
 
@@ -53,6 +55,7 @@ Forest stays first in the list: that's the one picked from the start.
 - `client/src/ui/backdrop.*` plays the background. It stands still when the window isn't in use, during a game, and with "Moving pictures" off.
 - `client/src/ui/look.*` holds the colours, `common/src/look_change.cpp` makes the change from one theme to the next: the light in the old picture swells into beams, and the new one comes in through them. It's worked out live, so it works with any pack.
 - `LibraryWindow::go` sets out on a way when the theme has one, `Canvas::draw_way` puts the two pages into it.
+- `client/src/ui/ambience.*` plays the sounds: only while the window is in use, never during a game or a video. How they were made: `docs/mockups/sounds/make.py`.
 - **Low performance** is the app's own look. It has no folder.
 
 To see every page in a theme: `LobbyTapes.exe --screenshots <folder>` with `LOBBYTAPES_LOOK` set to the theme's folder.

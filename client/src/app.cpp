@@ -41,6 +41,7 @@
 #include "gl/games.h"
 #include "ui/overlay.h"
 #include "ui/packs_view.h"
+#include "ui/ambience.h"
 #include "ui/backdrop.h"
 #include "ui/look.h"
 #include "theme_store.h"
@@ -128,6 +129,7 @@ class App {
   void tray_menu();
   void notify(const std::wstring& title, const std::wstring& text);
   void detect();
+  bool quiet_game();
   void start_recording(const Found& f);
   void stop_recording(const char* why);
   void add_manual_marker();
@@ -286,6 +288,8 @@ int App::run(HINSTANCE inst, bool start_in_tray, bool after_setup) {
   themes_ = std::make_unique<ThemeStore>(paths::app_data() / L"themes");
   ui::backdrop().set_calm(!cfg_.animations);
   ui::backdrop().start(hwnd_, WM_LOOK);
+  ui::ambience().start(update::media_folder());
+  ui::ambience().set(cfg_.sounds, cfg_.sound_volume);
   library_.on_try_theme = [this](const std::string& id) { wear_theme(id, true); };
   library_.on_take_theme = [this](const std::string& id) {
     cfg_.theme = id;
@@ -409,6 +413,7 @@ int App::run(HINSTANCE inst, bool start_in_tray, bool after_setup) {
   packs_->stop();
   themes_->stop();
   ui::backdrop().stop();
+  ui::ambience().stop();
   sync_.stop();
   hub_.stop();
   archive_.stop();
@@ -627,6 +632,16 @@ void App::notify(const std::wstring& title, const std::wstring& text) {
   wcsncpy(n.szInfo, text.c_str(), std::size(n.szInfo) - 1);
   Shell_NotifyIconW(NIM_MODIFY, &n);
   DestroyIcon(n.hBalloonIcon);
+}
+
+// A game that's open but isn't recorded: you paused, stopped it by hand, or turned it off. The app stays silent for it all the same.
+bool App::quiet_game() {
+  if (!IsWindowVisible(library_.hwnd())) return false;  // nothing to hear then
+  if (ignore_pid_ && find_pid_alive(ignore_pid_)) return true;
+  for (const auto& g : cfg_.games)
+    if (!g.process.empty())
+      if (const DWORD pid = find_pid(g.process); pid && main_window_of(pid)) return true;
+  return false;
 }
 
 void App::detect() {
@@ -923,7 +938,7 @@ void App::install_update(bool in_tray) {
 void App::update_updates() {
   updater_.set_in_game((rec_ && rec_->recording()) || watch_ || screen_taken());
   setup_.set_in_game((rec_ && rec_->recording()) || watch_);
-  library_.set_in_game((rec_ && rec_->recording()) || watch_);
+  library_.set_in_game((rec_ && rec_->recording()) || watch_ || quiet_game());
   const auto st = updater_.state();
   using S = Updater::State;
   std::string text = st.text();
@@ -948,7 +963,7 @@ void App::wear_theme(const std::string& id, bool with_light) {
       if (ui::worn().id != "low") ui::wear({}, with_light);
       return;
     }
-    w = {id, t->folder, t->colours, t->moves};
+    w = {id, t->folder, t->colours, t->moves, t->sounds};
     if (!t->whole) themes_->get(id);
   }
   worn_files_ = id == "low" ? 0 : themes_->item(id)->pages;
@@ -962,7 +977,7 @@ void App::themes_changed() {
     if (!t.shows && !t.needs_app) continue;  // without its picture there's nothing to pick
     cards.push_back({t.id, widen(t.name), widen(t.line), t.folder / L"library.jpg", t.whole, t.busy, t.needs_app, t.percent, widen(t.error)});
     if (t.id == cfg_.theme && cfg_.theme_picked) text = widen(t.name) + L": " + widen(t.line) + L"." + (t.busy ? std::format(L" Getting it: {}%", t.percent) : L"");
-    if (ui::worn().id == t.id) ui::worn_moves(t.moves);
+    if (ui::worn().id == t.id) ui::worn_more(t.moves, t.sounds);
     if (ui::worn().id == t.id && t.pages != worn_files_) {  // more of it is here: the pictures start to move
       worn_files_ = t.pages;
       ui::backdrop().refresh();
@@ -1023,6 +1038,7 @@ void App::apply_settings(const Config& c) {
   const bool dir_changed = paths::recordings(c) != paths::recordings(cfg_), archive_changed = c.archive_dir != cfg_.archive_dir;
   cfg_ = c;
   ui::backdrop().set_calm(!cfg_.animations);
+  ui::ambience().set(cfg_.sounds, cfg_.sound_volume);
   updater_.set_by_itself(cfg_.auto_update && this_build().build > 0);
   if (hotkeys_changed) {
     UnregisterHotKey(hwnd_, HK_MARKER);

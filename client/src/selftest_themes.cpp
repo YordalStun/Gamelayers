@@ -1,10 +1,12 @@
 // The themes in the self-test: from the folder on GitHub to a moving picture behind the pages.
 #include "selftest_themes.h"
 #include <windows.h>
+#include <cmath>
 #include <format>
 #include "gl/util.h"
 #include "theme_store.h"
 #include "thumbs.h"
+#include "ui/ambience.h"
 #include "ui/backdrop.h"
 #include "ui/gfx.h"
 #include "ui/look.h"
@@ -39,10 +41,10 @@ void check_themes(const fs::path& where, const std::function<void(bool, const st
   back.shape(1200, 800);
   themes::Colours blue;
   blue.night = 0x031020, blue.accent = 0x40E0FF;
-  ui::wear({"a", where / L"a", {}, {}}, false);
+  ui::wear({"a", where / L"a", {}, {}, {}}, false);
   const bool first = wait(5000, [&] { ui::look_moves(); const auto v = back.view(); return v.sharp && v.through >= 1 && v.sharp->px[2] < 60; });
   check(first && ui::palette().glass, "themes: the picture comes behind the pages", true);
-  ui::wear({"b", where / L"b", blue, {}}, true);
+  ui::wear({"b", where / L"b", blue, {}, {}}, true);
   int steps = 0;
   unsigned long long last = 0;
   const int64_t t0 = steady_ms();
@@ -70,7 +72,7 @@ void check_themes(const fs::path& where, const std::function<void(bool, const st
     const auto t = store.item(id);
     check(whole, std::format("themes: {} downloads{}", t->name, t->error.empty() ? "" : ": " + t->error), false);
     if (whole && fs::exists(t->folder / L"library.mp4", ec)) {
-      ui::wear({id, t->folder, t->colours, t->moves}, false);
+      ui::wear({id, t->folder, t->colours, t->moves, t->sounds}, false);
       back.move(true);
       unsigned long long from = 0;
       wait(8000, [&] { ui::look_moves(); const auto v = back.view(); if (v.sharp && v.through >= 1 && !from) from = v.id; return from && v.id > from + 15; });
@@ -82,6 +84,45 @@ void check_themes(const fs::path& where, const std::function<void(bool, const st
       check(moves && back.view().id == still, "themes: its picture moves, and stands still when it's told to", true);
       ui::wear({}, false);
       wait(1000, [&] { ui::look_moves(); return !ui::palette().glass; });
+    }
+  }
+  // What a page sounds like. Mixed here instead of by the speakers: most test machines have none.
+  if (list) {
+    const auto t = store.item(store.list().front().id);
+    if (t->sounds.empty()) check(false, "themes: this theme's sounds aren't here yet", false);
+    else {
+      ui::Ambience a;
+      a.start(where);
+      a.set(true, 70);
+      a.wear(t->folder, t->sounds, 0.2);
+      std::vector<float> out(4800 * 2);
+      auto loud = [&](int tenths) {
+        double e = 0;
+        for (int i = 0; i < tenths; ++i) {
+          a.player().mix(out.data(), 4800);
+          for (float v : out) e += v * v;
+        }
+        return std::sqrt(e / (9600.0 * tenths));
+      };
+      a.audible(true);
+      a.go(0, 0.2);
+      double page = 0;
+      wait(8000, [&] { return (page = loud(3)) > 0.002; });
+      a.go(3, 0.2);
+      double other = 0;
+      wait(4000, [&] { loud(3); return (other = loud(10)) > 0.002; });
+      a.audible(false);
+      loud(4);
+      const double off = loud(3);
+      a.audible(true);
+      a.set(false, 70);
+      loud(4);
+      const double never = loud(3);
+      a.set(true, 100);
+      const double on = (loud(4), loud(5));
+      a.stop();
+      check(page > 0.002 && page < 0.2 && other > 0.002, std::format("themes: every page has its sound ({:.4f}, {:.4f})", page, other), true);
+      check(off == 0 && never == 0 && on > other, std::format("themes: silent when the window isn't used or sounds are off, louder when turned up ({:.4f})", on), true);
     }
   }
   store.stop();

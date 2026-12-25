@@ -3,7 +3,7 @@
 # Both built from the same commit always share it.
 file(READ "${SRC_DIR}/VERSION" GL_VERSION)
 string(STRIP "${GL_VERSION}" GL_VERSION)
-file(READ "${SRC_DIR}/VERSION_NAME" GL_VERSION_NAME)  # what people see: "V0.1 beta"
+file(READ "${SRC_DIR}/VERSION_NAME" GL_VERSION_NAME)  # what people see: "V0.2 beta"
 string(STRIP "${GL_VERSION_NAME}" GL_VERSION_NAME)
 set(GL_BUILD 0)
 set(GL_COMMIT "nogit")

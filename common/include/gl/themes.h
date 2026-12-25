@@ -33,6 +33,7 @@ struct Pose {                   // a page on its way: made larger around a point
 struct Move {
   std::string from, to;         // two of kPlaces
   File file;
+  File sound;                   // what you hear on the way; without a name: nothing
   bool grows = false;           // what you clicked flies over and becomes the top of the new page (and back)
   std::vector<Pose> leaving, coming;  // spread evenly over the video; empty: it stands still
   std::vector<float> covered;   // how much of the picture has a page over it, 0..1
@@ -40,13 +41,20 @@ struct Move {
 Pose pose_at(const std::vector<Pose>& p, float t);  // t: 0..1 of the way
 float value_at(const std::vector<float>& v, float t, float without);
 
+// What a page sounds like, round and round: birds, a stream, a fire. The last second is melted into the first.
+struct Sound {
+  std::string place;            // one of kPlaces
+  File file;
+};
+
 struct Theme {
   std::string id, name, line;   // "forest", "Forest", "Morning light between the trees"
   int version = 0, min_build = 0;
   Colours colours;
   std::vector<File> files;
   std::vector<Move> moves;
-  int64_t size() const { int64_t n = 0; for (auto& f : files) n += f.size; for (auto& m : moves) n += m.file.size; return n; }
+  std::vector<Sound> sounds;
+  int64_t size() const;
   const Move* move(std::string_view from, std::string_view to) const { for (auto& m : moves) if (m.from == from && m.to == to) return &m; return nullptr; }
   const File* file(std::string_view name) const { for (auto& f : files) if (f.name == name) return &f; return nullptr; }
 };

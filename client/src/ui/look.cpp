@@ -1,4 +1,5 @@
 #include "ui/look.h"
+#include "ui/ambience.h"
 #include "ui/backdrop.h"
 #include "ui/gfx.h"
 #include <cstdlib>
@@ -75,12 +76,17 @@ void wear(const Wear& w, bool with_light) {
   g_from = had ? g_palette.c : themes::Colours{};
   g_worn = w;
   g_on_the_way = with_light;
+  ambience().wear(w.folder, w.sounds, with_light ? 1.9 : 0.6);
   backdrop().show(w.id == "low" ? std::filesystem::path{} : w.folder, w.c.night, with_light);
   g_palette.glass = needs_picture();
   if (!with_light) g_palette.c = w.c;
 }
 const Wear& worn() { return g_worn; }
-void worn_moves(std::vector<themes::Move> m) { g_worn.moves = std::move(m); }
+void worn_more(std::vector<themes::Move> m, std::vector<themes::Sound> s) {
+  g_worn.moves = std::move(m);
+  g_worn.sounds = std::move(s);
+  ambience().wear(g_worn.folder, g_worn.sounds, 1.5);
+}
 
 void picking_look(bool on) {
   g_picking = on;

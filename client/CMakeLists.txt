@@ -55,6 +55,7 @@ add_executable(LobbyTapes WIN32
   src/update_fetch.cpp
   src/updater.cpp
   src/video_encoder.cpp
+  src/ui/ambience.cpp
   src/ui/backdrop.cpp
   src/ui/canvas.cpp
   src/ui/look.cpp

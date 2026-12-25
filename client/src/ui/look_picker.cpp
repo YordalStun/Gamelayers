@@ -5,6 +5,7 @@
 #include <format>
 #include "gl/log.h"
 #include "gl/themes.h"
+#include "ui/ambience.h"
 #include "ui/backdrop.h"
 #include "ui/library.h"
 #include "ui/library_parts.h"
@@ -124,6 +125,15 @@ void LibraryWindow::picture_rest() {
   const int place = page_ == Page::Game ? 1 : page_ == Page::Match ? 2 : page_ == Page::Crew ? 3 : page_ == Page::Settings ? 4 : 0;
   if (!on_the_way_) backdrop().go(place);
   backdrop().move(active_ && !in_game_ && IsWindowVisible(hwnd_));
+  ambience().go(IsWindowVisible(hwnd_) && !IsIconic(hwnd_) ? place : -1, on_the_way_ ? 1.2 : 0.6);
+  sound_rest();
+}
+
+// Only while you use this window, never during a game, and never together with a video: not even a tap.
+void LibraryWindow::sound_rest() {
+  bool video = player_.is_open() && player_.wants_play();
+  for (auto& c : cams_) video |= c.p && c.p->is_open() && c.p->wants_play();
+  ambience().audible(active_ && !in_game_ && !video && IsWindowVisible(hwnd_) && !IsIconic(hwnd_));
 }
 
 // ---------------------------------------------------------------- the way from one page to another
@@ -172,12 +182,14 @@ void LibraryWindow::set_out(const themes::Move& m, Page from) {
   cv_.way = {m, kHead, 0, back, {}, {}};
   if (m.grows && s.bottom > kHead && s.top < cv_.height() && b.bottom > kHead && s.right > s.left && b.right > b.left) cv_.way.small = s, cv_.way.big = b;
   cv_.way.no = backdrop().play(worn().folder / m.file.name, place_of(page_));
-  if (!cv_.way.no) arrive();
+  if (!cv_.way.no) return arrive();
+  if (!m.sound.name.empty()) ambience().way(worn().folder / m.sound.name);
 }
 
 void LibraryWindow::arrive() {
   if (!on_the_way_) return;
   on_the_way_ = false;
+  if (backdrop().playing()) ambience().cut_short();
   if (backdrop().playing()) log_info("cut the way to {} short at {:.2f}", place_of(page_) < 0 ? "?" : themes::kPlaces[(size_t)place_of(page_)], backdrop().view().at);
   cv_.let_go();
   child_copy_.forget();
