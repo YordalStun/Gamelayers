@@ -49,11 +49,11 @@ python3 tape_into.py forest.blend mixtape --forest --play --window --exposure 1 
 
 Lettering: Permanent Marker (Apache 2.0), Unbounded, Shrikhand and Rubik Mono One (SIL OFL).
 
-## In the app (draft, not approved)
+## In the app (approved 26 December 2026)
 
 Board: https://claude.ai/artifact/EQGVtUtHbA5e5RBEx2kEv2
 
-`app/mark.py` draws the tape in three sizes (`app/svg/`), `app/lobbytapes.ico` is the program icon. All plain shapes, so `draw_mark()` in `client/src/ui/gfx.cpp` can draw them.
+`app/mark.py` draws the tape in three sizes (`app/svg/`), `app/lobbytapes.ico` is the program icon. The app draws them itself: `client/src/ui/mark.cpp`.
 
 | Place | Code | New |
 |---|---|---|

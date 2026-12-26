@@ -1,0 +1,8 @@
+/build/
+/build-*/
+/third_party/ffmpeg-win64/
+/third_party/openssl-win64/
+/out/
+*.user
+/downloads/
+__pycache__/

@@ -1,0 +1,138 @@
+{
+  "schema": 2,
+  "id": "f1-25",
+  "name": "F1 25",
+  "version": 1,
+  "min_build": 0,
+  "tells": "Overtakes, crashes, penalties, fastest laps and where you finished",
+  "runs": ["F1_25.exe", "F1_25_trial.exe"],
+  "guide": {
+    "steps": [
+      {
+        "text": "In the game open Settings, then Telemetry Settings.",
+        "draw": {
+          "title": "Settings",
+          "rows": [["Controls, Vibration & Force Feedback", ""], ["Audio", ""], ["Telemetry Settings", "Click this", 1], ["Accessibility", ""]]
+        }
+      },
+      {
+        "text": "Set UDP Telemetry to On. The other lines are usually right already: compare them with the picture.",
+        "draw": {
+          "title": "Telemetry Settings",
+          "rows": [
+            ["UDP Telemetry", "On", 1],
+            ["UDP Broadcast Mode", "Off"],
+            ["UDP IP Address", "127.0.0.1"],
+            ["UDP Port", "20777"],
+            ["UDP Send Rate", "60Hz"],
+            ["UDP Format", "2025"]
+          ]
+        }
+      },
+      {"text": "Go back and drive. That was all."}
+    ]
+  },
+  "from": {"udp": {"kind": "udp", "port": 20777}},
+  "vars": {"pos": null},
+  "reads": [
+    {
+      "as": "lap",
+      "of": "udp",
+      "when": "fmt >= 2025 and id == 2",
+      "least": 1283,
+      "take": {
+        "fmt": ["u16", 0],
+        "id": ["u8", 6],
+        "uid": ["u64", 7],
+        "time": ["f32", 15],
+        "me": ["u8", 27],
+        "pos": ["u8", 61, {"each": 57, "at": "me"}],
+        "lap": ["u8", 62, {"each": 57, "at": "me"}],
+        "last": ["u32", 29, {"each": 57, "at": "me"}],
+        "pit": ["u8", 63, {"each": 57, "at": "me"}],
+        "pen": ["u8", 67, {"each": 57, "at": "me"}],
+        "bad": ["u8", 66, {"each": 57, "at": "me"}]
+      }
+    },
+    {
+      "as": "ev",
+      "of": "udp",
+      "when": "fmt >= 2025 and id == 3",
+      "least": 37,
+      "take": {
+        "fmt": ["u16", 0],
+        "id": ["u8", 6],
+        "uid": ["u64", 7],
+        "time": ["f32", 15],
+        "me": ["u8", 27],
+        "code": ["str4", 29],
+        "a": ["u8", 33],
+        "b": ["u8", 34],
+        "who": ["u8", 35],
+        "lap": ["f32", 34]
+      }
+    },
+    {
+      "as": "fin",
+      "of": "udp",
+      "when": "fmt >= 2025 and id == 8",
+      "least": 950,
+      "take": {
+        "fmt": ["u16", 0],
+        "id": ["u8", 6],
+        "uid": ["u64", 7],
+        "time": ["f32", 15],
+        "me": ["u8", 27],
+        "pos": ["u8", 30, {"each": 46, "at": "me"}],
+        "grid": ["u8", 32, {"each": 46, "at": "me"}],
+        "points": ["u8", 33, {"each": 46, "at": "me"}]
+      }
+    }
+  ],
+  "rules": [
+    {"on": "ev", "when": "ev.code == 'LGOT'", "mark": {"label": "Lights out", "high": false, "kind": "start"}, "sync": "lights out"},
+    {
+      "on": "ev",
+      "when": "ev.code == 'OVTK' and ev.a == ev.me",
+      "gap_ms": 2000,
+      "mark": {"label": "Overtake", "high": true, "kind": "overtake", "back_ms": 300}
+    },
+    {
+      "on": "ev",
+      "when": "ev.code == 'OVTK' and ev.b == ev.me",
+      "gap_ms": 2000,
+      "mark": {"label": "Overtaken", "high": false, "kind": "overtaken", "back_ms": 300}
+    },
+    {
+      "on": "ev",
+      "when": "ev.code == 'COLL' and (ev.a == ev.me or ev.b == ev.me)",
+      "gap_ms": 4000,
+      "mark": {"label": "Crash", "high": true, "kind": "crash", "back_ms": 300}
+    },
+    {
+      "on": "ev",
+      "when": "ev.code == 'PENA' and ev.who == ev.me and ev.a <= 5",
+      "mark": {"label": "{if(ev.a == 5, 'Warning', 'Penalty')}", "high": "ev.a < 5", "kind": "penalty"}
+    },
+    {"on": "ev", "when": "ev.code == 'FTLP' and ev.a == ev.me", "mark": {"label": "Fastest lap {lap(ev.lap)}", "high": true, "kind": "lap"}},
+    {
+      "on": "ev",
+      "when": "ev.code == 'SCAR' or ev.code == 'RDFL' or ev.code == 'CHQF'",
+      "gap_ms": 3000,
+      "mark": {"label": "{if(ev.code == 'RDFL', 'Red flag', if(ev.code == 'CHQF', 'Chequered flag', 'Safety car'))}", "high": false, "kind": "flag"},
+      "sync": "{ev.code}"
+    },
+    {"on": "ev", "when": "ev.code == 'OVTK' or ev.code == 'COLL' or ev.code == 'FTLP'", "sync": "{ev.code} {ev.a} {ev.b}"},
+    {
+      "on": "fin",
+      "when": "fin.pos > 0",
+      "gap_ms": 60000,
+      "set": {"pos": "fin.pos"},
+      "mark": {"label": "{if(fin.pos == 1, 'Won', 'Finished P' + fin.pos)}", "high": "fin.pos <= 3", "kind": "end"}
+    },
+    {"on": "lap", "when": "lap.pos > 0", "set": {"pos": "lap.pos"}}
+  ],
+  "match": {"playing": "known(lap.time) or known(ev.time)", "id": "{lap.uid}"},
+  "clock": {"on": "lap", "when": "lap.time > 1", "ms": "lap.time * 1000", "key": "{lap.uid}", "unique": true},
+  "stats": {"position": "pos"}
+}

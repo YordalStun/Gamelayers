@@ -1,0 +1,38 @@
+{
+  "schema": 2,
+  "id": "eve-online",
+  "name": "EVE Online",
+  "version": 1,
+  "min_build": 0,
+  "tells": "When a fight starts, being held in place, and every jump",
+  "note": "The game has to be in English: its messages are in its own language.",
+  "runs": ["exefile.exe"],
+  "from": {
+    "log": {
+      "kind": "log",
+      "files": ["{documents}/EVE/logs/Gamelogs/*.txt"],
+      "time": "^\\[ \\d{4}\\.\\d\\d\\.\\d\\d (\\d\\d):(\\d\\d):(\\d\\d) \\]",
+      "utc": true
+    }
+  },
+  "vars": {"last": null},
+  "rules": [
+    {"on": "log", "has": "(combat)", "when": "not known(last) or now - last > 60000", "mark": {"label": "Fight", "high": true, "kind": "fight"}},
+    {"on": "log", "has": "(combat)", "set": {"last": "now"}},
+    {
+      "on": "log",
+      "has": "(combat)",
+      "line": "Warp (scramble|disruption) attempt.*to\\W*(?:<[^>]*>|\\s)*you",
+      "any_case": true,
+      "gap_ms": 30000,
+      "mark": {"label": "Held in place", "high": true, "kind": "tackled"}
+    },
+    {
+      "on": "log",
+      "has": "Jumping from ",
+      "line": "Jumping from (?:<[^>]*>)*([^<]+?)(?:<[^>]*>)* to (?:<[^>]*>)*([^<]+?)(?:<[^>]*>)*\\s*$",
+      "mark": {"label": "Jumped to {$2}", "high": false, "kind": "area"}
+    },
+    {"on": "log", "has": "Undocking from ", "mark": {"label": "Undocked", "high": false, "kind": "area"}}
+  ]
+}

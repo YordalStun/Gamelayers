@@ -1,0 +1,17 @@
+{
+  "answers": {"me": "Bob#1234"},
+  "feed": [
+    {"t": 1000, "line": "log", "text": "D 12:00:01.0000000 GameState.DebugPrintPower() - CREATE_GAME"},
+    {"t": 1000, "line": "log", "text": "D 12:00:01.0000000 GameState.DebugPrintGame() - PlayerID=1, PlayerName=Bob#1234"},
+    {"t": 1000, "line": "log", "text": "D 12:00:01.0000000 GameState.DebugPrintGame() - PlayerID=2, PlayerName=Ann#99"},
+    {"t": 300000, "line": "log", "text": "D 12:05:00.0000000 GameState.DebugPrintPower() -     TAG_CHANGE Entity=GameEntity tag=TURN value=13"},
+    {"t": 330000, "line": "log", "text": "D 12:05:30.0000000 GameState.DebugPrintPower() -     TAG_CHANGE Entity=Bob#1234 tag=PLAYSTATE value=WON"},
+    {
+      "t": 334000,
+      "line": "log",
+      "text": "D 12:05:34.0000000 PowerTaskList.DebugPrintPower() -     TAG_CHANGE Entity=Bob#1234 tag=PLAYSTATE value=WON"
+    }
+  ],
+  "marks": ["0:01.0 Match started", "5:34.0 Won the match on turn 7 !"],
+  "stats": {"games": 1, "wins": 1}
+}

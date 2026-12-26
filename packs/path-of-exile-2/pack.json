@@ -1,0 +1,64 @@
+{
+  "schema": 2,
+  "id": "path-of-exile-2",
+  "name": "Path of Exile 2",
+  "version": 1,
+  "min_build": 0,
+  "tells": "Deaths, level ups and the areas you go to",
+  "note": "The game has to be in English: its messages are in its own language.",
+  "runs": [
+    {"exe": "PathOfExile.exe", "title": "Path of Exile 2"},
+    {"exe": "PathOfExileSteam.exe", "title": "Path of Exile 2"},
+    {"exe": "PathOfExileEGS.exe", "title": "Path of Exile 2"},
+    {"exe": "PathOfExile_x64.exe", "title": "Path of Exile 2"},
+    {"exe": "PathOfExile_x64Steam.exe", "title": "Path of Exile 2"}
+  ],
+  "ask": [{"name": "me", "text": "Your character's name. Leave it empty and every death in your party counts as yours"}],
+  "from": {
+    "log": {"kind": "log", "files": ["{game}/logs/Client.txt", "{game}/logs/LatestClient.txt"], "time": "^\\d{4}/\\d\\d/\\d\\d (\\d\\d):(\\d\\d):(\\d\\d)"}
+  },
+  "vars": {"me": null, "area": "", "deaths": 0},
+  "rules": [
+    {
+      "on": "log",
+      "has": " has been slain",
+      "line": "\\] : %me% has been slain",
+      "set": {"deaths": "deaths + 1"},
+      "mark": {"label": "Died", "high": true, "kind": "death"},
+      "sync": "{lower(me)} slain"
+    },
+    {
+      "on": "log",
+      "has": " has been slain",
+      "line": "\\] : (\\S+) has been slain",
+      "when": "lower($1) != lower(me)",
+      "mark": {"label": "{$1} died", "high": false, "kind": "death_other"},
+      "sync": "{lower($1)} slain"
+    },
+    {
+      "on": "log",
+      "has": " has been slain",
+      "line": "\\] : (\\S+) has been slain",
+      "when": "not known(me)",
+      "set": {"deaths": "deaths + 1"},
+      "mark": {"label": "{$1} died", "high": true, "kind": "death"},
+      "sync": "{lower($1)} slain"
+    },
+    {
+      "on": "log",
+      "has": " is now level ",
+      "line": "\\] : (\\S+) \\((.+)\\) is now level (\\d+)",
+      "mark": {"label": "{$1} is level {$3}", "high": "number($3) % 10 == 0", "kind": "level"},
+      "sync": "{lower($1)} level {$3}"
+    },
+    {
+      "on": "log",
+      "has": "[SCENE] Set Source [",
+      "line": "Set Source \\[([^\\]()]+)\\]",
+      "when": "$1 != area",
+      "set": {"area": "$1"},
+      "mark": {"label": "{$1}", "high": false, "kind": "area"}
+    }
+  ],
+  "stats": {"deaths": "deaths"}
+}

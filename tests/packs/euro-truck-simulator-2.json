@@ -1,0 +1,24 @@
+{
+  "feed": [
+    {"t": 0, "json": "truck", "data": {"event": "hello"}},
+    {"t": 1000, "json": "truck", "data": {"event": "job"}},
+    {"t": 5000, "json": "truck", "data": {"event": "job", "cargo": "Yogurt", "source.city": "Berlin", "destination.city": "Praha", "income": 12000}},
+    {"t": 6000, "json": "truck", "data": {"event": "tick", "speed": 20.0, "damage": 0.01}},
+    {"t": 6100, "json": "truck", "data": {"event": "job", "cargo": "Yogurt", "source.city": "Berlin", "destination.city": "Praha", "income": 12000}},
+    {"t": 9000, "json": "truck", "data": {"event": "tick", "speed": 25.0, "damage": 0.01}},
+    {"t": 9300, "json": "truck", "data": {"event": "tick", "speed": 6.0, "damage": 0.034}},
+    {"t": 9400, "json": "truck", "data": {"event": "tick", "speed": 1.0, "damage": 0.036}},
+    {"t": 20000, "json": "truck", "data": {"event": "player.fined", "fine.offence": "red_signal", "fine.amount": 700}},
+    {"t": 60000, "json": "truck", "data": {"event": "player.use.ferry", "source.name": "Calais", "target.name": "Dover", "pay.amount": 500}},
+    {"t": 300000, "json": "truck", "data": {"event": "job.delivered", "revenue": 11800, "distance.km": 350.4}},
+    {"t": 300100, "json": "truck", "data": {"event": "job"}}
+  ],
+  "marks": [
+    "0:05.0 Job: Yogurt to Praha",
+    "0:08.7 Crash at 90 km/h !",
+    "0:20.0 Fined for a red light",
+    "1:00.0 Took the ferry to Dover",
+    "5:00.0 Delivered the Yogurt to Praha !"
+  ],
+  "stats": {"deliveries": 1, "earned": 11800, "fines": 1, "top_speed_kmh": 90}
+}

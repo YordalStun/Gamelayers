@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Forest theme drafts</title>
+<meta name="claude:search" content="A review page for the Forest theme drafts of a desktop app: ten page transitions, a startup splash, an in-game badge and special quadra kill, pentakill and ace badges, each as a short looping video. The viewer watches each draft, presses Approve or Change it, and leaves a note. Dark woodland look with one large video and a list of drafts beside it. Also: approval board, sign-off page, video review.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600&family=Young+Serif&display=swap">
+<style>
+:root{color-scheme:dark;--bg:#11211a;--deep:#0a1611;--lift:#1c3227;--ink:#f0f4e6;--soft:#b3c2ae;--sun:#f6d58a;--leaf:#8fd15c;--fire:#ff9b61}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Figtree,"Segoe UI",sans-serif;overflow-x:clip}
+main{max-width:1320px;margin:auto;padding:24px max(16px,2.4vw) 48px}
+header{display:flex;flex-wrap:wrap;gap:4px 28px;align-items:end;justify-content:space-between;margin-bottom:18px}
+h1{font:400 clamp(32px,4.6vw,48px)/1.05 "Young Serif",Georgia,serif;margin:0}
+h2{font:400 clamp(24px,3vw,32px)/1.1 "Young Serif",Georgia,serif;margin:0;text-wrap:balance}
+p{margin:0}
+#tally{color:var(--soft)}#tally b{color:var(--ink);font-weight:600}
+.board{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:24px;align-items:start}
+.film{position:relative;background:var(--deep);border-radius:12px;overflow:hidden;aspect-ratio:1028/780}
+.film video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;display:block;cursor:pointer}
+.tools{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 18px}
+button{font:inherit;color:inherit;border:0;border-radius:10px;min-height:44px;padding:8px 16px;background:var(--lift);cursor:pointer;font-weight:500}
+button:hover{background:#274536}
+button:focus-visible,textarea:focus-visible,video:focus-visible{outline:3px solid var(--sun);outline-offset:2px}
+.tools button[aria-pressed=true]{background:var(--sun);color:#1f2a14}
+.what{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px 32px}
+.what p{margin-top:8px;max-width:62ch}
+.what .facts{color:var(--soft);font-size:15px}
+.vote{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.vote button{min-height:56px;font-size:18px;font-weight:600}
+#yes[aria-pressed=true]{background:var(--leaf);color:#10210a}
+#no[aria-pressed=true]{background:var(--fire);color:#2c1003}
+label{display:block;margin:14px 0 6px;font-weight:500}
+textarea{width:100%;min-height:88px;resize:vertical;font:inherit;font-size:16px;color:var(--ink);background:var(--deep);border:1px solid #3a5846;border-radius:10px;padding:10px 12px}
+textarea::placeholder{color:#8fa38f}
+#saved{min-height:24px;margin-top:6px;color:var(--soft);font-size:14px}
+nav h3{font:500 14px/1.3 Figtree,sans-serif;color:var(--soft);margin:16px 0 6px}nav h3:first-child{margin-top:0}
+.row{display:grid;grid-template-columns:84px minmax(0,1fr);gap:12px;align-items:center;width:100%;text-align:left;background:none;padding:5px;border-radius:10px;min-height:56px}
+.row img{width:84px;height:54px;object-fit:cover;object-position:50% 62%;border-radius:6px;display:block;background:var(--deep)}
+.row[aria-current=true]{background:var(--lift)}
+.row span{display:block;line-height:1.25}.row small{font-size:14px;color:var(--soft);font-weight:400}
+.row[data-s=yes] small{color:var(--leaf)}.row[data-s=no] small{color:var(--fire)}
+#copy{margin-top:18px;width:100%}
+#out{display:none;margin-top:8px}
+@media(max-width:900px){.board{grid-template-columns:minmax(0,1fr)}.list{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:0 12px}.list h3{grid-column:1/-1}}
+@media(max-width:620px){.what{grid-template-columns:minmax(0,1fr)}}
+.tools{align-items:center}.vol.vol{margin:0;display:flex;align-items:center;gap:8px;min-height:44px;color:var(--soft)}.vol input{width:110px;accent-color:var(--leaf)}
+#sndmsg{margin:10px 0 14px}
+#snd[aria-pressed=false]{background:var(--leaf);color:#0c1812}
+</style></head><body><main>
+<header><h1>Forest theme drafts</h1><p id="tally" aria-live="polite"></p></header>
+<div class="board">
+<section aria-label="Draft">
+<div class="film"><video id="v" muted loop playsinline tabindex="0" aria-label="Draft video, press to pause"></video></div>
+<div class="tools"><button id="play">Pause</button><button id="snd" aria-pressed="false">Turn sound on</button><label class="vol" for="vol">Volume<input id="vol" type="range" min="0" max="100" value="70"></label><button id="slow" aria-pressed="false">Slow motion</button><button id="old" aria-pressed="false" hidden>Show today's splash</button><button id="full">Full screen</button><button id="prev">Previous</button><button id="next">Next</button></div>
+<p id="sndmsg" class="facts" aria-live="polite"></p>
+<div class="what"><div><h2 id="t"></h2><p id="d"></p><p id="f" class="facts"></p></div>
+<div><div class="vote"><button id="yes" aria-pressed="false">Approve</button><button id="no" aria-pressed="false">Change it</button></div>
+<label for="note">What should change?</label><textarea id="note" placeholder="Faster, darker, different idea…"></textarea><p id="saved" aria-live="polite"></p></div></div>
+</section>
+<nav aria-label="All drafts"><div id="list" class="list"></div><button id="copy">Copy my answers</button><textarea id="out" readonly aria-label="Your answers"></textarea></nav>
+</div></main>
+<script>{
+const G=[["Full quality",[
+["hq_set","Library to Settings","The finished forest in Full HD, with the app's pages as they look today. A leaf clears the page, then the camera glides past the mossy trunk to Settings.","Every picture is really rendered, nothing is made up in between. 3.35 seconds in, 1.25 back. The other page changes follow one by one."],
+["hq_crew","Library to Crew","Three trees slide past while evening falls. The last one brings in the Crew page by the campfire.","Every picture is really rendered, nothing is made up in between. 1.5 seconds in, 1.05 back."]]],
+["Window",[
+["resize","Resizing the window","The forest fills every window shape without stretching, and your game cards re-flow using the app's own layout rules.","A mock-up of the Library, not the real app. The game cards use stand-in pictures. No sound."]]],
+["Sound of each screen",[
+["a_crew","Crew: campfire","A real campfire crackling close by, with faint crickets behind it.","The warmest and most present of the five.",1],
+["a_lib","Library: birds and breeze","Morning birdsong in the woods with a light breeze.","The screen you see most, so it stays light.",1],
+["a_game","Game: small stream","Deeper in the woods: a small stream, with one bird that keeps coming back.","A little fuller than the Library.",1],
+["a_match","Match: quiet night","An owl far away and faint crickets.","The quietest one. It would go silent whenever your match video plays.",1],
+["a_set","Settings: soft wind","Just wind in the pines, almost nothing else.","Calm, so you can think. Every Settings page shares it.",1]]],
+["Main pages",[
+["lib_set","Library to Settings","A leaf falls and clears the page, then the camera glides past a mossy trunk with Settings behind it.","3.3 seconds in, 1.25 back. Sound: a leaf rustles, then the birds go muffled as the trunk slides past.",1],
+["lib_game","Library to Game","You walk into the woods. Leaves brush past while the game you clicked flies up and becomes the banner.","1.25 seconds in, 0.85 back. Sound: leaves brush past and the stream fades in.",1],
+["game_match","Game to Match","A cloud covers the sun and fireflies come out. The match you clicked grows into the video player.","1.35 seconds in, 0.9 back. The forest stays dark here so it doesn't distract from your video. Sound: the breeze drops and night sounds take over.",1],
+["lib_crew","Library to Crew","You slip behind three trees as evening falls. The first takes the Library away, the last brings in Crew by the campfire.","1.5 seconds in, 1.05 back. Sound: birds fade tree by tree, and the fire gets closer.",1],
+["game_crew","Game to Crew","Mist rolls in and swallows the page, then thins out around the glow of the campfire.","1.6 seconds. Back goes to the Library, so it uses the three trees. Sound: a soft rush of mist, then the campfire.",1],
+["match_crew","Match to Crew","The fireflies are drawn together and light the campfire. Its light opens the Crew page.","1.6 seconds. Back goes to the Library, so it uses the three trees. Sound: the fire lights with a low whoomph.",1],
+["crew_match","Crew to Match","The campfire burns the page away from the middle outwards, with embers on the edge.","1.6 seconds. Back goes to the Game page, so it uses the fireflies. Sound: the fire flares up, then dies to a quiet night.",1],
+["game_set","Game to Settings","You turn towards the sun. Its warm light washes over and Settings settles out of it.","1.2 seconds in, 0.9 back. Sound: a warm breath of wind.",1],
+["match_set","Match to Settings","You rise up out of the ferns. The Match page sinks into them and daylight comes back.","1.45 seconds in, 1.0 back. Sound: ferns brush past on the way up.",1],
+["crew_set","Crew to Settings","A gust blows a wall of leaves across the window and leaves Settings behind it.","1.3 seconds in, 1.0 back. Sound: a big gust of leaves, the loudest of them all.",1]]],
+["Startup and in-game",[
+["splash","Forest splash","The same splash you have now, with the forest behind it and one leaf that lands on the loading line.","2.2 seconds, today's is 1.8. Today's splash stays for every other theme. Sound: the forest slowly fades in.",1],
+["badge","Forest in-game badge","Now with real plants: a leafy vine grows along the top, moss fills the bottom and ferns fan out at the ends. A leaf still lands on it and falls off as it leaves.","The badge keeps its size, place and timing; only the plants reach past the edge. The game scene is only a stand-in. No sound: the game stays silent.",1],
+["quad","Quadra kill","One step below the pentakill: four claw marks in cold moonlight blue, a softer hit and lower embers.","Same size and place as the normal badge. About 3.7 seconds. League only, and only for your own. No sound: the game stays silent.",1],
+["penta","Pentakill","The normal dark badge, kept simple. Five small claw marks count up your kills, PENTAKILL lands on the fifth, and green embers glow along the bottom.","Same size and place as the normal badge. About 3.7 seconds, a normal one is about 3. Only for your own pentakills. No sound: the game stays silent.",1],
+["ace","Ace","The same five claw marks in orange, then ACE lands over glowing embers.","Same size and place as the normal badge. About 3.7 seconds. Only for your own aces, a teammate's ace shows nothing. No sound: the game stays silent.",1]]]];
+const A=G.flatMap(g=>g[1]),$=i=>document.getElementById(i),v=$('v'),S={},busy={},again={},tm={};let cur=0,db=null,ready=false;
+const st=i=>S[i]?.status??(A.find(a=>a[0]===i)[4]?'yes':''),word={yes:'Approved',no:'Change it','':'Waiting for you'};
+$('list').innerHTML=G.map(g=>`<h3>${g[0]}</h3>`+g[1].map(a=>`<button class="row" id="r-${a[0]}"><img src="p/${a[0]}.jpg" alt="" loading="lazy"><span>${a[1]}<br><small></small></span></button>`).join('')).join('');
+const calm=matchMedia('(prefers-reduced-motion: reduce)').matches;
+// Sound plays only while this window is the one in use. Click away or switch tab: it fades out at once and comes back when you return.
+let want=false,lev=0,tick=0;const quiet=new Set(['resize','badge','quad','penta','ace']);
+function mix(){const id=A[cur][0],now=$('old').ariaPressed==='true',slow=$('slow').ariaPressed==='true',here=document.hasFocus()&&!document.hidden,none=quiet.has(id)||now,on=want&&here&&!slow&&!none,to=on?(+$('vol').value/100)**1.6:0;
+$('snd').ariaPressed=want;$('snd').textContent=want?'Turn sound off':'Turn sound on';
+$('sndmsg').textContent=none?(id==='resize'?'No sound in this clip.':now?"Today's splash has no sound.":'Silent on purpose: the forest makes no sound in a game.'):!want?'Sound is off. These drafts have sound now.':slow?'No sound in slow motion.':!here?'Paused the sound because you clicked away. Click the page to bring it back.':'Sound is on. Click another window and it stops.';
+clearInterval(tick);if(document.hidden){lev=0;v.volume=0;v.muted=true;return}if(on)v.muted=false;tick=setInterval(()=>{const d=to-lev;lev=Math.abs(d)<.02?to:lev+d*(d<0?.42:.10);v.volume=lev;if(lev===to){clearInterval(tick);if(!to)v.muted=true}},16)}
+for(const e of ['focus','blur','pageshow','pagehide'])addEventListener(e,()=>setTimeout(mix));document.addEventListener('visibilitychange',mix);
+function paint(){let y=0,n=0;for(const a of A){const s=st(a[0]),r=$('r-'+a[0]);r.dataset.s=s;r.querySelector('small').textContent=word[s];s==='yes'?y++:s==='no'&&n++}
+$('tally').innerHTML=`<b>${y}</b> approved, <b>${n}</b> to change, <b>${A.length-y-n}</b> waiting`;const s=st(A[cur][0]);$('yes').ariaPressed=s==='yes';$('no').ariaPressed=s==='no'}
+function src(f){v.src=f+'.mp4';v.playbackRate=v.defaultPlaybackRate=$('slow').ariaPressed==='true'?.4:1;v.muted=true;v.volume=0;lev=0;if(!calm||want)v.play().catch(()=>{});mix()}
+function show(i,hash=1){cur=(i+A.length)%A.length;const a=A[cur];$('t').textContent=a[1];$('d').textContent=a[2];$('f').textContent=a[3];$('note').value=S[a[0]]?.note??'';$('saved').textContent='';document.querySelector('.film').style.aspectRatio=a[0].startsWith('hq_')?'16/9':'';$('old').hidden=a[0]!=='splash';$('old').ariaPressed=false;v.poster='p/'+a[0]+'.jpg';src('v/'+a[0]);
+for(const b of A)$('r-'+b[0]).setAttribute('aria-current',b===a);if(hash)try{history.replaceState(null,'','#'+a[0].replaceAll('_','-'))}catch{}paint()}
+async function save(id){if(!db){$('saved').textContent=ready?"Couldn't save here. Use Copy my answers and paste it in the chat.":'Connecting…';return}
+if(busy[id]){again[id]=1;return}busy[id]=1;try{await db.doc('reviews/'+id).set({status:st(id),note:S[id]?.note??'',draft:1,at:new Date().toISOString()});if(A[cur][0]===id)$('saved').textContent='Saved'}catch{$('saved').textContent="Couldn't save. Use Copy my answers and paste it in the chat."}busy[id]=0;if(again[id]){again[id]=0;save(id)}}
+function vote(s){const id=A[cur][0];S[id]={...S[id],status:s,mine:1};paint();save(id);if(s==='no')$('note').focus()}
+$('yes').onclick=()=>vote('yes');$('no').onclick=()=>vote('no');
+$('note').oninput=e=>{const id=A[cur][0];S[id]={...S[id],status:st(id),note:e.target.value,mine:1};$('saved').textContent='Saving…';clearTimeout(tm[id]);tm[id]=setTimeout(()=>save(id),700)};
+for(const a of A)$('r-'+a[0]).onclick=()=>{show(A.indexOf(a));if(innerWidth<900)document.querySelector('.film').scrollIntoView({block:'start',behavior:calm?'auto':'smooth'})};
+const tog=()=>v.paused?v.play().catch(()=>{}):v.pause();$('play').onclick=v.onclick=tog;v.onplay=()=>$('play').textContent='Pause';v.onpause=()=>$('play').textContent='Play';if(calm)$('play').textContent='Play';
+$('slow').onclick=e=>{const on=e.target.ariaPressed!=='true';e.target.ariaPressed=on;v.playbackRate=v.defaultPlaybackRate=on?.4:1;mix()};
+$('snd').onclick=()=>{want=!want;if(want){v.muted=false;v.play().catch(()=>{})}mix()};$('vol').oninput=mix;
+$('old').onclick=e=>{const on=e.target.ariaPressed!=='true';e.target.ariaPressed=on;src(on?'v/splash-now':'v/splash')};
+$('full').onclick=()=>v.requestFullscreen?.().catch(()=>{});$('prev').onclick=()=>show(cur-1);$('next').onclick=()=>show(cur+1);
+addEventListener('keydown',e=>{if(e.target.tagName==='TEXTAREA')return;if(e.key==='ArrowRight')show(cur+1);if(e.key==='ArrowLeft')show(cur-1)});
+$('copy').onclick=async()=>{const t=A.map(a=>`${a[1]}: ${word[st(a[0])]}${S[a[0]]?.note?' - '+S[a[0]].note:''}`).join('\n');try{await navigator.clipboard.writeText(t);$('copy').textContent='Copied'}catch{$('out').style.display='block';$('out').value=t;$('out').select()}setTimeout(()=>$('copy').textContent='Copy my answers',1800)};
+const at=()=>A.findIndex(a=>'#'+a[0].replaceAll('_','-')===location.hash);addEventListener('hashchange',()=>{const i=at();if(i>=0&&i!==cur)show(i,0)});show(at()<0?Math.max(0,A.findIndex(a=>!a[4])):at(),0);
+(async()=>{try{db=await window.claude?.use?.('db')??null}catch{}ready=true;if(!db)return;for(const id in S)if(S[id].mine)save(id);
+db.collection('reviews').onSnapshot(q=>{for(const d of q.docs){const x=d.data(),id=d.id;if(!A.some(a=>a[0]===id)||busy[id]||tm[id]&&document.activeElement===$('note')&&A[cur][0]===id)continue;S[id]={status:x.status,note:x.note};if(A[cur][0]===id&&document.activeElement!==$('note'))$('note').value=x.note??''}paint()},()=>{})})();
+}</script></body></html>

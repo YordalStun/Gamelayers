@@ -1,0 +1,65 @@
+{
+  "schema": 2,
+  "id": "magic-the-gathering-arena",
+  "name": "Magic: The Gathering Arena",
+  "version": 1,
+  "min_build": 0,
+  "tells": "When each match starts, who it is against, win or loss",
+  "runs": ["MTGA.exe"],
+  "guide": {
+    "steps": [
+      {
+        "text": "In the game click the wheel at the top right, then Account.",
+        "draw": {"title": "Options", "rows": [["Gameplay", ""], ["Graphics", ""], ["Audio", ""], ["Account", "Open this", 1]]}
+      },
+      {"text": "Tick Detailed Logs (Plugin Support).", "draw": {"title": "Account", "rows": [["Detailed Logs (Plugin Support)", "✓", 1]]}},
+      {"text": "Close the game and start it again. That was all."}
+    ]
+  },
+  "from": {"log": {"kind": "log", "files": ["{locallow}/Wizards Of The Coast/MTGA/Player.log"], "json": true}},
+  "vars": {"me": null, "team": null, "on": 0, "games": 0, "wins": 0},
+  "reads": [
+    {"as": "who", "of": "log", "when": "known(id)", "take": {"id": "/authenticateResponse/clientId", "name": "/authenticateResponse/screenName"}},
+    {
+      "as": "m",
+      "of": "log",
+      "when": "known(state)",
+      "take": {
+        "state": "/matchGameRoomStateChangedEvent/gameRoomInfo/stateType",
+        "id": "/matchGameRoomStateChangedEvent/gameRoomInfo/gameRoomConfig/matchId",
+        "team": "/matchGameRoomStateChangedEvent/gameRoomInfo/gameRoomConfig/reservedPlayers/[userId=%me%]/teamId",
+        "p0": "/matchGameRoomStateChangedEvent/gameRoomInfo/gameRoomConfig/reservedPlayers/0/playerName",
+        "u0": "/matchGameRoomStateChangedEvent/gameRoomInfo/gameRoomConfig/reservedPlayers/0/userId",
+        "p1": "/matchGameRoomStateChangedEvent/gameRoomInfo/gameRoomConfig/reservedPlayers/1/playerName",
+        "winner": "/matchGameRoomStateChangedEvent/gameRoomInfo/finalMatchResult/resultList/[scope=MatchScope_Match]/winningTeamId",
+        "why": "/matchGameRoomStateChangedEvent/gameRoomInfo/finalMatchResult/matchCompletedReason"
+      }
+    }
+  ],
+  "rules": [
+    {"on": "who", "old": true, "set": {"me": "who.id"}},
+    {"on": "m", "when": "known(m.team)", "old": true, "set": {"team": "m.team"}},
+    {
+      "on": "m",
+      "when": "m.state == 'MatchGameRoomStateType_Playing' and not on",
+      "set": {"on": "1"},
+      "mark": {"label": "{if(known(me), 'Against ' + if(m.u0 == me, m.p1, m.p0), 'Match started')}", "high": false, "kind": "start"},
+      "sync": "{m.id} start",
+      "unique": true
+    },
+    {
+      "on": "m",
+      "when": "has(m.state, 'MatchCompleted') and on",
+      "set": {"on": "0", "games": "games + 1", "wins": "wins + if(known(team), m.winner == team, 0)"},
+      "mark": {
+        "label": "{if(known(team) and known(m.winner), if(m.winner == team, 'Won the match', 'Lost the match'), 'Match over')}",
+        "high": "known(team) and m.winner == team",
+        "kind": "end"
+      },
+      "sync": "{m.id} end",
+      "unique": true
+    }
+  ],
+  "match": {"playing": "on", "id": "{m.id}"},
+  "stats": {"games": "games", "wins": "wins"}
+}

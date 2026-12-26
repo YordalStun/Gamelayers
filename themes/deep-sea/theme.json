@@ -1,0 +1,13 @@
+{
+  "id": "deep-sea",
+  "name": "Deep Sea",
+  "line": "Sunbeams through clear water",
+  "version": 5,
+  "min_build": 205,
+  "colours": {
+    "night": "#03141c", "panel": "#06212c", "panel2": "#0d3a49",
+    "text": "#eefafc", "muted": "#a7ced8",
+    "accent": "#4fe3e6", "accent2": "#ff8f6b", "from": "#4fe3e6", "to": "#8cf0c6",
+    "edge": "#1b5c70", "well": "#010c12", "notch": "#1f6476"
+  }
+}

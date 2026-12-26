@@ -1,0 +1,29 @@
+{
+  "feed": [
+    {"t": 5000, "line": "log", "text": "12/24/2026 12:00:05.0001  ENCOUNTER_START,2820,\"Gnarlroot\",15,20,2549"},
+    {
+      "t": 60000,
+      "line": "log",
+      "text": "12/24/2026 12:01:00.0001  UNIT_DIED,0000000000000000,nil,0x80000000,0x80000000,Player-1403-0A,\"Ann-Hyjal-EU\",0x514,0x0,0"
+    },
+    {
+      "t": 61000,
+      "line": "log",
+      "text": "12/24/2026 12:01:01.0001  UNIT_DIED,0000000000000000,nil,0x80000000,0x80000000,Player-1403-0B,\"Bob-Hyjal-EU\",0x511,0x0,0"
+    },
+    {
+      "t": 62000,
+      "line": "log",
+      "text": "12/24/2026 12:01:02.0001  UNIT_DIED,0000000000000000,nil,0x80000000,0x80000000,Creature-0-1,\"Boar\",0xa48,0x0,0"
+    },
+    {"t": 130000, "line": "log", "text": "12/24/2026 12:02:00.0001  ENCOUNTER_END,2820,\"Gnarlroot\",15,20,1,115000"},
+    {
+      "t": 200000,
+      "line": "log",
+      "text": "12/24/2026 12:03:20.0001  PARTY_KILL,Player-1403-0B,\"Bob-Hyjal-EU\",0x511,0x0,Player-9-9,\"Eve-Hyjal-EU\",0x548,0x0,0"
+    }
+  ],
+  "marks": ["0:05.0 Gnarlroot: pull", "1:01.0 Died !", "2:00.0 Gnarlroot beaten !", "3:20.0 Beat Eve !"],
+  "stats": {"bosses": 1, "deaths": 1, "kills": 1},
+  "shared": 4
+}

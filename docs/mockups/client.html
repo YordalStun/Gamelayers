@@ -1,0 +1,665 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Lobby Tapes: client app, logos and splash</title>
+<meta name="claude:search" content="Clickable mockups for the Lobby Tapes Windows game recorder. Shows the play-button logo built from layers, its animation in four versions, app and tray icons, splash screens, first-run setup, the library, tray menu and notifications. Dark navy design with a cyan, violet and pink gradient; a brand kit and UI prototype.">
+<style>
+  :root { --card:rgba(255,255,255,.035); --line:rgba(255,255,255,.08); --text:#e9e7f5; --muted:#8f8aa8;
+          --cyan:#22d3ee; --violet:#a855f7; --pink:#f472b6; --gold:#f59e0b; --green:#34d399; --red:#f43f5e; --speed:1; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:#07060f; color:var(--text); font:13px/1.45 "Segoe UI Variable","Segoe UI",system-ui,sans-serif; padding:24px; }
+  .stage { background:radial-gradient(circle at 10% 10%,rgba(34,211,238,.16),transparent 40%),radial-gradient(circle at 92% 90%,rgba(244,114,182,.16),transparent 45%),linear-gradient(120deg,#0b0a1a,#141029,#1a0b22); background-size:200% 200%; animation:drift 18s ease infinite; border-radius:18px; padding:18px; }
+  @keyframes drift { 0%{background-position:0% 50%} 50%{background-position:100% 50%} 100%{background-position:0% 50%} }
+  @keyframes rise { from { opacity:0; transform:translateY(10px) } to { opacity:1; transform:none } }
+  @keyframes pulse { 0%,100% { opacity:1 } 50% { opacity:.35 } }
+  @keyframes shimmer { 0% { background-position:0% 50% } 100% { background-position:200% 50% } }
+  @keyframes slideL { from { opacity:0; transform:translateX(-26px) } to { opacity:1; transform:none } }
+  @keyframes glow { 0%,100% { filter:drop-shadow(0 0 10px rgba(34,211,238,.35)) } 50% { filter:drop-shadow(0 0 22px rgba(168,85,247,.55)) } }
+  @keyframes toastIn { from { opacity:0; transform:translateX(30px) } to { opacity:1; transform:none } }
+  @keyframes spin { to { transform:rotate(360deg) } }
+
+  .win { background:rgba(16,14,32,.94); border:1px solid var(--line); border-radius:16px; overflow:hidden; max-width:1100px; margin:0 auto; box-shadow:0 20px 60px rgba(0,0,0,.45); }
+  .top { display:flex; justify-content:space-between; align-items:center; padding:10px 18px; border-bottom:1px solid var(--line); }
+  .brand { display:flex; align-items:center; gap:9px; font-weight:800; font-size:15px; }
+  .brand .wm { background:linear-gradient(90deg,var(--cyan),var(--violet),var(--pink)); background-size:200% auto; -webkit-background-clip:text; background-clip:text; color:transparent; animation:shimmer 6s linear infinite; }
+  .body { display:grid; grid-template-columns:190px 1fr; min-height:640px; }
+  nav { padding:14px; border-right:1px solid var(--line); display:flex; flex-direction:column; gap:4px; }
+  nav .grp { font-size:10px; letter-spacing:.1em; text-transform:uppercase; color:var(--muted); margin:10px 10px 2px; }
+  nav button { background:none; border:none; color:var(--muted); text-align:left; padding:9px 10px; border-radius:10px; cursor:pointer; font:inherit; transition:background .2s,color .2s; position:relative; }
+  nav button:hover { background:rgba(255,255,255,.05); color:var(--text); }
+  nav button.on { background:linear-gradient(90deg,rgba(34,211,238,.2),rgba(168,85,247,.15)); color:#fff; }
+  nav button.on::before { content:""; position:absolute; left:-14px; top:8px; bottom:8px; width:3px; border-radius:3px; background:linear-gradient(var(--cyan),var(--violet)); }
+  main { padding:18px; display:flex; flex-direction:column; gap:14px; min-width:0; }
+  .screen { display:none; flex-direction:column; gap:14px; }
+  .screen.on { display:flex; }
+  .screen.on > * { animation:rise .45s ease-out both; }
+  .screen.on > *:nth-child(2) { animation-delay:.06s; }
+  .screen.on > *:nth-child(3) { animation-delay:.12s; }
+  .screen.on > *:nth-child(4) { animation-delay:.18s; }
+  h2 { margin:0; font-size:18px; }
+  h3 { margin:0 0 6px; font-size:14px; }
+  .sub { color:var(--muted); font-size:12px; margin-top:2px; }
+  .label { font-size:11px; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); margin-bottom:8px; }
+  .note { color:var(--muted); font-size:11px; margin-top:6px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px; transition:transform .25s ease,border-color .25s ease; }
+  .card:hover { border-color:rgba(34,211,238,.3); }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+  .grid3 { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; }
+  .grid4 { display:grid; grid-template-columns:repeat(4,1fr); gap:12px; }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .between { justify-content:space-between; }
+  .pill { display:inline-block; padding:2px 9px; border-radius:999px; font-size:11px; border:1px solid var(--line); }
+  .ok { color:var(--green); border-color:rgba(52,211,153,.4); background:rgba(52,211,153,.1); }
+  .warn { color:var(--gold); border-color:rgba(245,158,11,.4); background:rgba(245,158,11,.1); }
+  .bad { color:var(--red); border-color:rgba(244,63,94,.4); background:rgba(244,63,94,.1); }
+  .live { color:var(--cyan); border-color:rgba(34,211,238,.4); background:rgba(34,211,238,.1); }
+  .btn { background:rgba(255,255,255,.05); border:1px solid var(--line); color:var(--text); border-radius:999px; padding:7px 14px; cursor:pointer; font:inherit; transition:background .2s,transform .15s; }
+  .btn:hover { background:rgba(255,255,255,.1); transform:translateY(-1px); }
+  .btn.go { background:linear-gradient(90deg,var(--cyan),var(--violet)); background-size:200% 100%; animation:shimmer 4s linear infinite; border:none; color:#0b0a1a; font-weight:700; }
+  .bar { height:8px; background:rgba(255,255,255,.07); border-radius:8px; overflow:hidden; margin-top:6px; }
+  .bar i { display:block; height:100%; border-radius:8px; background:linear-gradient(90deg,var(--cyan),var(--violet)); }
+  .dot { width:9px; height:9px; border-radius:50%; background:var(--red); box-shadow:0 0 10px var(--red); animation:pulse 1.4s ease-in-out infinite; display:inline-block; }
+  table { width:100%; border-collapse:collapse; }
+  th,td { text-align:left; padding:9px 8px; border-bottom:1px solid var(--line); font-size:12px; }
+  th { color:var(--muted); font-weight:600; }
+
+  /* logo */
+  .mark { display:block; }
+  .mark .l1, .mark .l2, .mark .l3 { transform-box:fill-box; }
+  .build .l1 { animation:slideL calc(.32s * var(--speed)) ease-out both; }
+  .build .l2 { animation:slideL calc(.32s * var(--speed)) ease-out both; animation-delay:calc(.12s * var(--speed)); }
+  .build .l3 { animation:slideL calc(.32s * var(--speed)) ease-out both; animation-delay:calc(.24s * var(--speed)); }
+  .glow { animation:glow 3s ease-in-out infinite; }
+  .tile { border-radius:14px; border:1px solid var(--line); padding:18px 12px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px; text-align:center; min-height:150px; }
+  .tile.dark { background:#0d0b1c; }
+  .tile.light { background:#f4f3f9; color:#1a1530; }
+  .tile.light .note { color:#6b6684; }
+  .wordmark { font-weight:800; font-size:26px; letter-spacing:.01em; line-height:1; }
+  .wordmark b { background:linear-gradient(90deg,var(--cyan),var(--violet),var(--pink)); -webkit-background-clip:text; background-clip:text; color:transparent; }
+  .light .wordmark b { background:linear-gradient(90deg,#0891b2,#7c3aed,#db2777); -webkit-background-clip:text; background-clip:text; }
+  .appicon { position:relative; display:inline-flex; line-height:0; }
+  .badge { position:absolute; right:-3px; bottom:-3px; border-radius:50%; border:2px solid #0d0b1c; }
+
+  /* splash */
+  .desk { position:relative; border-radius:14px; overflow:hidden; height:400px; background:linear-gradient(160deg,#0f1c33,#1a1038 60%,#2a0f2a); border:1px solid var(--line); display:flex; align-items:center; justify-content:center; }
+  .desk::after { content:""; position:absolute; left:0; right:0; bottom:0; height:34px; background:rgba(8,8,16,.85); border-top:1px solid var(--line); }
+  .splash { position:relative; z-index:1; width:460px; height:270px; border-radius:18px; background:radial-gradient(circle at 50% 30%,rgba(168,85,247,.22),transparent 60%),rgba(14,12,28,.97); border:1px solid rgba(255,255,255,.1); box-shadow:0 30px 80px rgba(0,0,0,.6); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px; }
+  .splash .wordmark { opacity:0; }
+  .splash.play .wordmark { animation:rise calc(.3s * var(--speed)) ease-out both; animation-delay:calc(.36s * var(--speed)); }
+  .splash .status { color:var(--muted); font-size:12px; height:16px; }
+  .splash .pbar { width:220px; height:3px; border-radius:3px; background:rgba(255,255,255,.08); overflow:hidden; }
+  .splash .pbar i { display:block; height:100%; width:0; background:linear-gradient(90deg,var(--cyan),var(--violet),var(--pink)); transition:width calc(.18s * var(--speed)) linear; }
+  .splash .ver { position:absolute; bottom:10px; right:14px; font-size:10px; color:#5e5a78; }
+  .splash .tag { position:absolute; bottom:10px; left:14px; font-size:10px; color:#5e5a78; }
+  .mini { height:190px; }
+  .mini .splash { transform:scale(.62); }
+  .spin { width:14px; height:14px; border:2px solid rgba(255,255,255,.15); border-top-color:var(--cyan); border-radius:50%; animation:spin .8s linear infinite; display:inline-block; vertical-align:-2px; margin-right:6px; }
+  .tl { display:grid; grid-template-columns:70px 1fr; gap:6px 12px; font-size:12px; }
+  .tl b { color:var(--cyan); font-family:Consolas,monospace; font-weight:400; }
+
+  /* first run */
+  .welcome { display:grid; grid-template-columns:260px 1fr; gap:0; border-radius:14px; overflow:hidden; border:1px solid var(--line); }
+  .welcome .side { background:radial-gradient(circle at 30% 20%,rgba(34,211,238,.2),transparent 55%),radial-gradient(circle at 70% 90%,rgba(244,114,182,.2),transparent 55%),#100d22; padding:26px 22px; display:flex; flex-direction:column; gap:14px; }
+  .welcome .side ol { margin:0; padding-left:18px; color:var(--muted); display:flex; flex-direction:column; gap:8px; }
+  .welcome .side li.on { color:#fff; font-weight:600; }
+  .welcome .side li.done { color:var(--green); }
+  .welcome .content { padding:22px; display:flex; flex-direction:column; gap:12px; }
+  .field { display:flex; flex-direction:column; gap:4px; }
+  .field input, .field select { background:#1c1932; color:var(--text); border:1px solid var(--line); border-radius:10px; padding:8px 10px; font:inherit; }
+  .game { display:flex; align-items:center; gap:10px; padding:8px 10px; border:1px solid var(--line); border-radius:10px; }
+  .gicon { width:30px; height:30px; border-radius:8px; display:flex; align-items:center; justify-content:center; font-weight:800; font-size:11px; color:#0b0a1a; }
+  .meter { height:8px; border-radius:8px; background:rgba(255,255,255,.07); overflow:hidden; }
+  .meter i { display:block; height:100%; background:linear-gradient(90deg,#34d399,#22d3ee,#f59e0b); border-radius:8px; animation:mtr 2.4s ease-in-out infinite; }
+  @keyframes mtr { 0%{width:30%} 35%{width:82%} 70%{width:50%} 100%{width:30%} }
+
+  /* library */
+  .thumb { aspect-ratio:16/9; border-radius:10px; background:linear-gradient(135deg,#1d1a33,#0b0a17); border:1px solid var(--line); position:relative; overflow:hidden; }
+  .thumb::before { content:""; position:absolute; inset:0; background:radial-gradient(circle at 30% 30%,rgba(168,85,247,.28),transparent 60%); }
+  .thumb .t { position:absolute; left:8px; bottom:8px; background:rgba(0,0,0,.6); padding:2px 8px; border-radius:6px; font-size:11px; }
+  .thumb .mk { position:absolute; bottom:6px; height:10px; border-radius:2px; }
+  .thumb .t { bottom:20px !important; }
+  .avatars { display:flex; }
+  .av { width:26px; height:26px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-weight:800; font-size:11px; color:#0b0a1a; border:2px solid #120f24; margin-left:-6px; }
+  .av:first-child { margin-left:0; }
+
+  /* tray + toasts */
+  .taskbar { position:relative; height:440px; border-radius:14px; overflow:hidden; background:linear-gradient(160deg,#0f1c33,#1a1038 60%,#2a0f2a); border:1px solid var(--line); }
+  .taskbar .tb { position:absolute; left:0; right:0; bottom:0; height:40px; background:rgba(10,10,20,.92); border-top:1px solid var(--line); display:flex; align-items:center; justify-content:flex-end; gap:14px; padding:0 14px; font-size:11px; color:#cfcde0; }
+  .menu { position:absolute; right:60px; bottom:48px; width:250px; background:rgba(22,19,40,.98); border:1px solid rgba(255,255,255,.1); border-radius:12px; padding:6px; box-shadow:0 20px 50px rgba(0,0,0,.5); }
+  .menu .hd { display:flex; align-items:center; gap:10px; padding:8px 10px 10px; border-bottom:1px solid var(--line); margin-bottom:4px; }
+  .menu .it { padding:7px 10px; border-radius:8px; display:flex; justify-content:space-between; color:#dcdaf0; }
+  .menu .it:hover { background:rgba(255,255,255,.06); }
+  .menu .it span { color:var(--muted); font-size:11px; }
+  .menu hr { border:none; border-top:1px solid var(--line); margin:4px 0; }
+  .toasts { display:flex; flex-direction:column; gap:10px; }
+  .toast { display:flex; gap:12px; align-items:flex-start; background:rgba(22,19,40,.98); border:1px solid rgba(255,255,255,.1); border-radius:12px; padding:12px; animation:toastIn .5s ease-out both; }
+  .toast:nth-child(2){animation-delay:.1s} .toast:nth-child(3){animation-delay:.2s} .toast:nth-child(4){animation-delay:.3s} .toast:nth-child(5){animation-delay:.4s}
+  .toast .app { font-size:10px; color:var(--muted); margin-bottom:2px; }
+  .toast b { display:block; margin-bottom:2px; }
+  .toast .acts { margin-top:8px; display:flex; gap:6px; }
+  .toast .acts .btn { padding:4px 10px; font-size:11px; }
+  .overlay { position:relative; aspect-ratio:16/9; border-radius:14px; overflow:hidden; background:linear-gradient(135deg,#2a3a2a,#11201a 40%,#2b1a12); border:1px solid var(--line); }
+  .overlay::before { content:"game"; position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:rgba(255,255,255,.08); font-size:60px; font-weight:800; letter-spacing:.2em; }
+  .ov { position:absolute; display:flex; align-items:center; gap:7px; background:rgba(0,0,0,.55); border:1px solid rgba(255,255,255,.1); border-radius:999px; padding:4px 10px 4px 6px; font-size:11px; backdrop-filter:blur(4px); }
+
+  /* logo animation */
+  .anim-stage { position:relative; height:420px; border-radius:14px; overflow:hidden; border:1px solid var(--line); background:radial-gradient(circle at 50% 45%,rgba(168,85,247,.18),transparent 55%),#0b0a1a; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:18px; --as:1; }
+  .anim-stage svg { overflow:visible; }
+  .a-outer { fill-opacity:0; stroke-dasharray:200; stroke-dashoffset:200; }
+  .a-mid, .a-inner { opacity:0; transform-box:fill-box; transform-origin:33.3% 50%; }
+  .a-ring { opacity:0; transform-box:fill-box; transform-origin:center; }
+  .a-word span { display:inline-block; opacity:0; }
+  .a-word span.g { background:linear-gradient(90deg,var(--cyan),var(--violet),var(--pink)); background-size:600% 100%; -webkit-background-clip:text; background-clip:text; color:transparent; }
+  .a-word span.g:nth-child(7){background-position:20% 0} .a-word span.g:nth-child(8){background-position:40% 0} .a-word span.g:nth-child(9){background-position:60% 0} .a-word span.g:nth-child(10){background-position:80% 0} .a-word span.g:nth-child(11){background-position:100% 0}
+  .a-tag { opacity:0; color:var(--muted); font-size:13px; letter-spacing:.18em; text-transform:uppercase; }
+  .a-glowwrap { transition:filter .4s; }
+
+  .run .a-outer { animation:aDraw calc(.55s*var(--as)) ease-in-out forwards, aFill calc(.3s*var(--as)) ease-out calc(.45s*var(--as)) forwards; }
+  .run .a-mid { animation:aSlide calc(.35s*var(--as)) cubic-bezier(.2,.8,.2,1) calc(.55s*var(--as)) forwards; }
+  .run .a-inner { animation:aPop calc(.45s*var(--as)) cubic-bezier(.3,1.6,.5,1) calc(.75s*var(--as)) forwards; }
+  .run .a-ring { animation:aRing calc(.7s*var(--as)) ease-out calc(1.05s*var(--as)) forwards; }
+  .run .a-word span { animation:aLetter calc(.35s*var(--as)) ease-out forwards; animation-delay:calc((1.15s + var(--i) * .04s) * var(--as)); }
+  .run .a-tag { animation:aFade calc(.5s*var(--as)) ease-out calc(1.75s*var(--as)) forwards; }
+  .run.idle .a-glowwrap { animation:aGlow 3.2s ease-in-out calc(2.3s*var(--as)) infinite; }
+  .run.idle .a-inner { animation:aPop calc(.45s*var(--as)) cubic-bezier(.3,1.6,.5,1) calc(.75s*var(--as)) forwards, aBreathe 3.2s ease-in-out calc(2.3s*var(--as)) infinite; }
+
+  /* short: splash version, no outline draw, no letters */
+  .short .a-outer { stroke-dashoffset:0; }
+  .run.short .a-outer { animation:aSlide calc(.32s*var(--as)) ease-out forwards, aFill 1ms linear forwards; }
+  .run.short .a-mid { animation-delay:calc(.12s*var(--as)); }
+  .run.short .a-inner { animation-delay:calc(.24s*var(--as)); }
+  .run.short .a-ring { animation:none; }
+  .run.short .a-word span { animation:aLetter calc(.3s*var(--as)) ease-out calc(.36s*var(--as)) forwards; }
+  .run.short .a-tag { animation:none; }
+
+  /* recording: inner layer turns red and pulses with a ring */
+  .rec .a-inner path { fill:#f43f5e; stroke:#f43f5e; }
+  .run.rec .a-ring circle { stroke:#f43f5e; }
+  .run.rec .a-ring { animation:aRing 1.4s ease-out calc(1.05s*var(--as)) infinite; }
+  .run.rec .a-inner { animation:aPop calc(.45s*var(--as)) cubic-bezier(.3,1.6,.5,1) calc(.75s*var(--as)) forwards, aRecPulse 1.4s ease-in-out calc(1.2s*var(--as)) infinite; }
+
+  /* highlight: gold burst */
+  .hl .a-inner path { fill:url(#gGold); stroke:url(#gGold); }
+  .run.hl .a-ring circle { stroke:#f59e0b; }
+  .run.hl .a-inner { animation:aPop calc(.45s*var(--as)) cubic-bezier(.3,1.6,.5,1) calc(.75s*var(--as)) forwards, aBurst calc(.6s*var(--as)) cubic-bezier(.3,1.8,.5,1) calc(1.3s*var(--as)) 2; }
+  .spark { position:absolute; width:6px; height:6px; border-radius:50%; background:#f59e0b; opacity:0; left:50%; top:42%; }
+  .run.hl .spark { animation:aSpark calc(.8s*var(--as)) ease-out calc(1.3s*var(--as)) forwards; }
+
+  @keyframes aDraw { to { stroke-dashoffset:0 } }
+  @keyframes aFill { to { fill-opacity:1 } }
+  @keyframes aSlide { from { opacity:0; transform:translateX(-30%) } to { opacity:1; transform:none } }
+  @keyframes aPop { 0% { opacity:0; transform:translateX(-40%) scale(.6) } 100% { opacity:1; transform:none } }
+  @keyframes aRing { 0% { opacity:.9; transform:scale(.6) } 100% { opacity:0; transform:scale(1.9) } }
+  @keyframes aLetter { from { opacity:0; transform:translateY(14px); filter:blur(4px) } to { opacity:1; transform:none; filter:none } }
+  @keyframes aFade { to { opacity:1 } }
+  @keyframes aGlow { 0%,100% { filter:drop-shadow(0 0 8px rgba(34,211,238,.35)) } 50% { filter:drop-shadow(0 0 26px rgba(168,85,247,.65)) } }
+  @keyframes aBreathe { 0%,100% { transform:none } 50% { transform:scale(1.07) } }
+  @keyframes aRecPulse { 0%,100% { opacity:1 } 50% { opacity:.45 } }
+  @keyframes aBurst { 0%,100% { transform:none } 40% { transform:scale(1.3) } }
+  @keyframes aSpark { 0% { opacity:1; transform:translate(-50%,-50%) } 100% { opacity:0; transform:translate(calc(-50% + var(--dx)), calc(-50% + var(--dy))) scale(.3) } }
+  .chips { display:flex; gap:6px; flex-wrap:wrap; }
+  .chip { border:1px solid var(--line); background:rgba(255,255,255,.04); color:var(--muted); border-radius:999px; padding:6px 12px; cursor:pointer; font:inherit; }
+  .chip.on { color:#fff; border-color:rgba(34,211,238,.5); background:linear-gradient(90deg,rgba(34,211,238,.2),rgba(168,85,247,.15)); }
+</style>
+</head>
+<body>
+
+<!-- Shared logo: A4, play button built from layers -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <linearGradient id="gOuter" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#22d3ee"/><stop offset="1" stop-color="#a855f7"/></linearGradient>
+    <linearGradient id="gInner" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f472b6"/><stop offset="1" stop-color="#f59e0b"/></linearGradient>
+    <linearGradient id="gTile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1c1836"/><stop offset="1" stop-color="#0d0b1c"/></linearGradient>
+    <linearGradient id="gGold" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fde68a"/><stop offset="1" stop-color="#f59e0b"/></linearGradient>
+    <linearGradient id="gOuterL" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0891b2"/><stop offset="1" stop-color="#7c3aed"/></linearGradient>
+    <symbol id="mark" viewBox="0 0 96 96">
+      <path class="l1" d="M24.0 18.0 L76.0 48.0 L24.0 78.0 Z" fill="url(#gOuter)" stroke="url(#gOuter)" stroke-width="6" stroke-linejoin="round"/>
+      <path class="l2" d="M30.2 28.8 L63.5 48.0 L30.2 67.2 Z" fill="#0b0a1a" opacity=".45" stroke="#0b0a1a" stroke-opacity=".45" stroke-width="4" stroke-linejoin="round"/>
+      <path class="l3" d="M35.4 37.8 L53.1 48.0 L35.4 58.2 Z" fill="url(#gInner)" stroke="url(#gInner)" stroke-width="3" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="markLight" viewBox="0 0 96 96">
+      <path d="M24.0 18.0 L76.0 48.0 L24.0 78.0 Z" fill="url(#gOuterL)" stroke="url(#gOuterL)" stroke-width="6" stroke-linejoin="round"/>
+      <path d="M30.2 28.8 L63.5 48.0 L30.2 67.2 Z" fill="#fff" opacity=".35" stroke="#fff" stroke-opacity=".35" stroke-width="4" stroke-linejoin="round"/>
+      <path d="M35.4 37.8 L53.1 48.0 L35.4 58.2 Z" fill="url(#gInner)" stroke="url(#gInner)" stroke-width="3" stroke-linejoin="round"/>
+    </symbol>
+    <mask id="monoCut" maskUnits="userSpaceOnUse" x="0" y="0" width="96" height="96">
+      <path d="M24.0 18.0 L76.0 48.0 L24.0 78.0 Z" fill="#fff" stroke="#fff" stroke-width="6" stroke-linejoin="round"/>
+      <path d="M30.2 28.8 L63.5 48.0 L30.2 67.2 Z" fill="#000" stroke="#000" stroke-width="3" stroke-linejoin="round"/>
+      <path d="M35.4 37.8 L53.1 48.0 L35.4 58.2 Z" fill="#fff" stroke="#fff" stroke-width="5" stroke-linejoin="round"/>
+    </mask>
+    <symbol id="mono" viewBox="0 0 96 96">
+      <rect width="96" height="96" fill="currentColor" mask="url(#monoCut)"/>
+    </symbol>
+    <symbol id="tile16" viewBox="0 0 96 96">
+      <rect x="2" y="2" width="92" height="92" rx="18" fill="#141129"/>
+      <path d="M20.0 12.0 L82.4 48.0 L20.0 84.0 Z" fill="url(#gOuter)" stroke="url(#gOuter)" stroke-width="8" stroke-linejoin="round"/>
+      <path d="M32.5 33.6 L57.4 48.0 L32.5 62.4 Z" fill="url(#gInner)"/>
+    </symbol>
+    <symbol id="tile" viewBox="0 0 96 96">
+      <rect x="4" y="4" width="88" height="88" rx="22" fill="url(#gTile)" stroke="rgba(255,255,255,.12)"/>
+      <use href="#mark" x="14" y="14" width="68" height="68"/>
+    </symbol>
+  </defs>
+</svg>
+
+<div class="stage">
+<div class="win">
+  <div class="top">
+    <span class="brand"><svg width="22" height="22"><use href="#mark"/></svg><span class="wm">Lobby Tapes</span></span>
+    <span class="row" style="color:var(--muted);font-size:12px">Client app mockups · logo A4 · group of 5 (Crew)</span>
+  </div>
+  <div class="body">
+    <nav>
+      <div class="grp">Brand</div>
+      <button class="on" data-s="logo">Logo kit</button>
+      <button data-s="anim">Logo animation</button>
+      <button data-s="icons">App &amp; tray icons</button>
+      <div class="grp">Startup</div>
+      <button data-s="splash">Splash screen</button>
+      <button data-s="variants">Splash variants</button>
+      <button data-s="firstrun">First run</button>
+      <div class="grp">App</div>
+      <button data-s="library">Library</button>
+      <button data-s="tray">Tray &amp; toasts</button>
+      <button data-s="overlay">In-game badge</button>
+      <button data-s="about">About</button>
+    </nav>
+    <main>
+
+      <!-- LOGO KIT -->
+      <section class="screen on" id="logo">
+        <div><h2>Logo kit</h2><div class="sub">A4: a play button built from layers. Outer layer is video, middle is the timeline, inner is the moments you keep.</div></div>
+        <div class="grid3">
+          <div class="tile dark" style="min-height:220px">
+            <svg class="mark build glow" id="bigmark" width="130" height="130"><use href="#mark"/></svg>
+            <div class="note">Primary mark, full colour</div>
+            <button class="btn" onclick="replay('bigmark')">Replay build</button>
+          </div>
+          <div class="tile dark" style="min-height:220px">
+            <div class="row" style="gap:12px;flex-wrap:nowrap"><svg width="58" height="58"><use href="#mark"/></svg><div class="wordmark">Game <b>Layers</b></div></div>
+            <div class="note">Horizontal lock-up: title bar, installer, website</div>
+          </div>
+          <div class="tile dark" style="min-height:220px">
+            <svg width="70" height="70"><use href="#mark"/></svg>
+            <div class="wordmark" style="font-size:22px;text-align:center">Game<br><b>Layers</b></div>
+            <div class="note">Stacked lock-up: splash, About</div>
+          </div>
+        </div>
+        <div class="grid4">
+          <div class="tile light"><div class="row" style="gap:8px;flex-wrap:nowrap"><svg width="40" height="40"><use href="#markLight"/></svg><div class="wordmark" style="font-size:18px">Game <b>Layers</b></div></div><div class="note">On light backgrounds</div></div>
+          <div class="tile dark"><svg width="56" height="56" style="color:#fff"><use href="#mono"/></svg><div class="note">White, one colour</div></div>
+          <div class="tile light"><svg width="56" height="56" style="color:#1a1530"><use href="#mono"/></svg><div class="note">Black, one colour (print, watermark)</div></div>
+          <div class="tile dark" style="background:linear-gradient(135deg,#22d3ee,#a855f7)"><svg width="56" height="56" style="color:#0b0a1a"><use href="#mono"/></svg><div class="note" style="color:#0b0a1a">On brand gradient</div></div>
+        </div>
+        <div class="card">
+          <div class="label">Colours</div>
+          <div class="row" style="gap:14px">
+            <div class="row"><span style="width:26px;height:26px;border-radius:8px;background:#22d3ee"></span><div><b>Cyan</b><div class="note" style="margin:0">#22D3EE · outer layer</div></div></div>
+            <div class="row"><span style="width:26px;height:26px;border-radius:8px;background:#a855f7"></span><div><b>Violet</b><div class="note" style="margin:0">#A855F7 · outer layer end</div></div></div>
+            <div class="row"><span style="width:26px;height:26px;border-radius:8px;background:#f472b6"></span><div><b>Pink</b><div class="note" style="margin:0">#F472B6 · inner layer</div></div></div>
+            <div class="row"><span style="width:26px;height:26px;border-radius:8px;background:#f59e0b"></span><div><b>Gold</b><div class="note" style="margin:0">#F59E0B · inner layer end</div></div></div>
+            <div class="row"><span style="width:26px;height:26px;border-radius:8px;background:#0d0b1c;border:1px solid var(--line)"></span><div><b>Night</b><div class="note" style="margin:0">#0D0B1C · tile and splash</div></div></div>
+          </div>
+          <div class="note">Rules: keep clear space equal to the inner layer's height on every side. Don't rotate, outline or recolour the layers. Below 24 px, use the app tile, not the bare mark.</div>
+        </div>
+      </section>
+
+
+      <!-- LOGO ANIMATION -->
+      <section class="screen" id="anim">
+        <div class="row between">
+          <div><h2>Logo animation</h2><div class="sub">One mark, four uses. Pick a version, then Replay. Everything is vector, so the app can draw it natively at any size.</div></div>
+          <div class="row">
+            <label class="row" style="color:var(--muted);font-size:12px"><input type="checkbox" id="aslow"> Slow motion (4x)</label>
+            <button class="btn go" onclick="runAnim()">Replay</button>
+          </div>
+        </div>
+        <div class="chips" id="achips">
+          <button class="chip on" data-v="full">Full intro · 2.3 s, then idle loop</button>
+          <button class="chip" data-v="short">Splash · 0.6 s</button>
+          <button class="chip" data-v="rec">Recording started</button>
+          <button class="chip" data-v="hl">Highlight saved</button>
+        </div>
+        <div class="anim-stage" id="astage">
+          <div class="a-glowwrap">
+            <svg width="170" height="170" viewBox="0 0 96 96">
+              <g class="a-ring"><circle cx="50" cy="48" r="34" fill="none" stroke="url(#gOuter)" stroke-width="1.5"/></g>
+              <path class="a-outer" stroke-linecap="round" d="M24.0 18.0 L76.0 48.0 L24.0 78.0 Z" fill="url(#gOuter)" stroke="url(#gOuter)" stroke-width="6" stroke-linejoin="round"/>
+              <g class="a-mid"><path d="M30.2 28.8 L63.5 48.0 L30.2 67.2 Z" fill="#0b0a1a" opacity=".45" stroke="#0b0a1a" stroke-opacity=".45" stroke-width="4" stroke-linejoin="round"/></g>
+              <g class="a-inner"><path d="M35.4 37.8 L53.1 48.0 L35.4 58.2 Z" fill="url(#gInner)" stroke="url(#gInner)" stroke-width="3" stroke-linejoin="round"/></g>
+            </svg>
+          </div>
+          <div class="wordmark a-word" style="font-size:40px"><span style="--i:0">G</span><span style="--i:1">a</span><span style="--i:2">m</span><span style="--i:3">e</span><span style="--i:4">&nbsp;</span><span style="--i:5" class="g">L</span><span style="--i:6" class="g">a</span><span style="--i:7" class="g">y</span><span style="--i:8" class="g">e</span><span style="--i:9" class="g">r</span><span style="--i:10" class="g">s</span></div>
+          <div class="a-tag" id="atag">Records itself. Keeps the best bits.</div>
+          <i class="spark" style="--dx:90px;--dy:-60px"></i><i class="spark" style="--dx:-80px;--dy:-70px"></i><i class="spark" style="--dx:110px;--dy:20px"></i><i class="spark" style="--dx:-100px;--dy:30px"></i><i class="spark" style="--dx:40px;--dy:-100px"></i><i class="spark" style="--dx:-30px;--dy:95px"></i><i class="spark" style="--dx:70px;--dy:80px"></i><i class="spark" style="--dx:-70px;--dy:-10px"></i>
+        </div>
+        <div class="grid2">
+          <div class="card">
+            <div class="label">Full intro, beat by beat</div>
+            <div class="tl">
+              <b>0.00 s</b><span>The outer layer's outline draws itself.</span>
+              <b>0.45 s</b><span>Outline fills with the cyan-to-violet gradient.</span>
+              <b>0.55 s</b><span>Middle (timeline) layer slides in from the left.</span>
+              <b>0.75 s</b><span>Inner layer pops in with a small overshoot.</span>
+              <b>1.05 s</b><span>A ring pulses out from the mark.</span>
+              <b>1.15 s</b><span>"Lobby Tapes" rises in, one letter at a time.</span>
+              <b>1.75 s</b><span>Tagline fades in.</span>
+              <b>2.30 s</b><span>Idle: slow glow, the inner layer gently breathes. Loops until closed.</span>
+            </div>
+          </div>
+          <div class="card">
+            <div class="label">Where each version is used</div>
+            <table>
+              <tr><td><b>Full intro</b></td><td style="color:var(--muted)">First launch, installer finish page, website, trailers.</td></tr>
+              <tr><td><b>Splash</b></td><td style="color:var(--muted)">Every normal start. Fits inside the 1 s splash.</td></tr>
+              <tr><td><b>Recording</b></td><td style="color:var(--muted)">Library header and in-game badge when recording starts. The inner layer turns red and pulses.</td></tr>
+              <tr><td><b>Highlight</b></td><td style="color:var(--muted)">Toast and timeline when a highlight is kept. The inner layer turns gold and bursts.</td></tr>
+            </table>
+            <div class="note">Respects Windows "Show animations" off: the mark appears fully drawn, with no motion.</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ICONS -->
+      <section class="screen" id="icons">
+        <div><h2>App &amp; tray icons</h2><div class="sub">One .ico with every size. Tray icons are simplified so they read at 16 px.</div></div>
+        <div class="card">
+          <div class="label">App tile (.ico sizes)</div>
+          <div class="row" style="gap:26px;align-items:flex-end">
+            <div style="text-align:center"><svg width="128" height="128"><use href="#tile"/></svg><div class="note">256 / 128</div></div>
+            <div style="text-align:center"><svg width="64" height="64"><use href="#tile"/></svg><div class="note">64</div></div>
+            <div style="text-align:center"><svg width="48" height="48"><use href="#tile"/></svg><div class="note">48</div></div>
+            <div style="text-align:center"><svg width="32" height="32"><use href="#tile"/></svg><div class="note">32</div></div>
+            <div style="text-align:center"><svg width="24" height="24"><use href="#tile"/></svg><div class="note">24</div></div>
+            <div style="text-align:center"><svg width="16" height="16"><use href="#tile16"/></svg><div class="note">16 (simplified)</div></div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="label">Tray states (shown at 32 px, real size 16 px on the right)</div>
+          <div class="grid4" style="grid-template-columns:repeat(5,1fr)">
+            <div class="tile dark" style="min-height:120px"><div class="row" style="gap:14px"><span class="appicon"><svg width="32" height="32"><use href="#tile"/></svg></span><svg width="16" height="16"><use href="#tile16"/></svg></div><b>Idle</b><div class="note" style="margin:0">Waiting for a game</div></div>
+            <div class="tile dark" style="min-height:120px"><div class="row" style="gap:14px"><span class="appicon"><svg width="32" height="32"><use href="#tile"/></svg><span class="badge dot" style="width:12px;height:12px"></span></span><span class="appicon"><svg width="16" height="16"><use href="#tile16"/></svg><span class="badge" style="width:7px;height:7px;background:var(--red);border-width:1px"></span></span></div><b>Recording</b><div class="note" style="margin:0">Red dot pulses</div></div>
+            <div class="tile dark" style="min-height:120px"><div class="row" style="gap:14px"><span class="appicon"><svg width="32" height="32"><use href="#tile"/></svg><span class="badge" style="width:12px;height:12px;background:var(--cyan)"></span></span><span class="appicon"><svg width="16" height="16"><use href="#tile16"/></svg><span class="badge" style="width:7px;height:7px;background:var(--cyan);border-width:1px"></span></span></div><b>Uploading</b><div class="note" style="margin:0">Multi-cam copy to Crew</div></div>
+            <div class="tile dark" style="min-height:120px"><div class="row" style="gap:14px"><span class="appicon"><svg width="32" height="32"><use href="#tile"/></svg><span class="badge" style="width:12px;height:12px;background:var(--gold)"></span></span><span class="appicon"><svg width="16" height="16"><use href="#tile16"/></svg><span class="badge" style="width:7px;height:7px;background:var(--gold);border-width:1px"></span></span></div><b>Compressing</b><div class="note" style="margin:0">Archive job, idle only</div></div>
+            <div class="tile dark" style="min-height:120px"><div class="row" style="gap:14px"><span class="appicon" style="filter:grayscale(1);opacity:.7"><svg width="32" height="32"><use href="#tile"/></svg></span><span class="appicon" style="filter:grayscale(1);opacity:.7"><svg width="16" height="16"><use href="#tile16"/></svg></span></div><b>Needs you</b><div class="note" style="margin:0">Grey: disk full or capture blocked</div></div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="label">In context: Windows taskbar and Start menu</div>
+          <div class="row" style="gap:30px">
+            <div class="row" style="background:rgba(10,10,20,.92);border:1px solid var(--line);border-radius:10px;padding:8px 14px;gap:16px">
+              <span style="width:22px;height:22px;border-radius:5px;background:#3b82f6;opacity:.6"></span>
+              <span style="width:22px;height:22px;border-radius:5px;background:#94a3b8;opacity:.4"></span>
+              <span style="position:relative"><svg width="24" height="24"><use href="#tile"/></svg><span style="position:absolute;left:6px;right:6px;bottom:-6px;height:3px;border-radius:3px;background:var(--cyan)"></span></span>
+              <span style="width:22px;height:22px;border-radius:5px;background:#5865f2;opacity:.6"></span>
+            </div>
+            <div style="text-align:center;width:90px"><svg width="44" height="44"><use href="#tile"/></svg><div style="font-size:11px;margin-top:4px">Lobby Tapes</div></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- SPLASH -->
+      <section class="screen" id="splash">
+        <div class="row between">
+          <div><h2>Splash screen</h2><div class="sub">About 1 s, then the Library opens. It never waits on the network: the group connects in the background.</div></div>
+          <div class="row">
+            <label class="row" style="color:var(--muted);font-size:12px"><input type="checkbox" id="slow"> Slow motion (4x)</label>
+            <button class="btn go" onclick="runSplash()">Replay</button>
+          </div>
+        </div>
+        <div class="desk">
+          <div class="splash play" id="sp">
+            <svg class="mark build" id="spmark" width="96" height="96"><use href="#mark"/></svg>
+            <div class="wordmark">Game <b>Layers</b></div>
+            <div class="status" id="spstatus">Starting…</div>
+            <div class="pbar"><i id="spbar"></i></div>
+            <div class="tag">Records itself. Keeps the best bits.</div>
+            <div class="ver">v0.1.0</div>
+          </div>
+        </div>
+        <div class="grid2">
+          <div class="card">
+            <div class="label">What happens, in order</div>
+            <div class="tl">
+              <b>0.00 s</b><span>Window appears centred, no title bar. Outer layer slides in.</span>
+              <b>0.12 s</b><span>Middle layer, then inner layer (0.24 s).</span>
+              <b>0.36 s</b><span>Wordmark fades up. Config and game list load.</span>
+              <b>0.60 s</b><span>Game packs checked (checksums). Storage folder and free space checked.</span>
+              <b>0.85 s</b><span>Any unfinished recording found? Hand it to the recovery job (see variants).</span>
+              <b>1.00 s</b><span>Splash fades out, Library fades in. Crew sign-in runs in the background.</span>
+            </div>
+          </div>
+          <div class="card">
+            <div class="label">Rules</div>
+            <ul style="margin:0;padding-left:18px;color:var(--muted);display:flex;flex-direction:column;gap:6px">
+              <li>Shown only on a normal launch. Start with Windows goes straight to the tray, no splash.</li>
+              <li>If a game is already running, skip the splash and start recording.</li>
+              <li>Never more than 1.5 s. Slow steps move to the background.</li>
+              <li>Drawn natively (Direct2D) from the same vector mark, so it stays sharp at any DPI.</li>
+              <li>Click or Esc dismisses it at once.</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <!-- VARIANTS -->
+      <section class="screen" id="variants">
+        <div><h2>Splash variants</h2><div class="sub">The same window, with the status line changed for special starts.</div></div>
+        <div class="grid2">
+          <div class="card" style="padding:0;overflow:hidden">
+            <div class="desk mini"><div class="splash"><svg width="96" height="96"><use href="#mark"/></svg><div class="wordmark" style="opacity:1">Game <b>Layers</b></div><div class="status"><span class="spin"></span>Recovering last session…</div><div class="pbar"><i style="width:64%"></i></div><div class="ver">v0.1.0</div></div></div>
+            <div style="padding:12px"><b>After a crash</b><div class="note">An MKV with no "complete" flag was found. It's converted to MP4 in the background; the Library opens and shows it as <span class="pill warn">recovered</span>.</div></div>
+          </div>
+          <div class="card" style="padding:0;overflow:hidden">
+            <div class="desk mini"><div class="splash"><svg width="96" height="96"><use href="#mark"/></svg><div class="wordmark" style="opacity:1">Game <b>Layers</b></div><div class="status"><span class="spin"></span>Updating game packs · Valorant 1.4</div><div class="pbar"><i style="width:40%"></i></div><div class="ver">v0.1.0</div></div></div>
+            <div style="padding:12px"><b>Pack update</b><div class="note">Packs swap only while no game is running. Checksums are checked before the swap; the old version is kept for rollback.</div></div>
+          </div>
+          <div class="card" style="padding:0;overflow:hidden">
+            <div class="desk mini"><div class="splash"><svg width="96" height="96"><use href="#mark"/></svg><div class="wordmark" style="opacity:1">Game <b>Layers</b></div><div class="status" style="color:var(--cyan)">Welcome! Let's set up recording.</div><div class="pbar"><i style="width:100%"></i></div><div class="ver">v0.1.0</div></div></div>
+            <div style="padding:12px"><b>First launch</b><div class="note">Leads straight into the first-run setup.</div></div>
+          </div>
+          <div class="card" style="padding:0;overflow:hidden">
+            <div class="desk mini"><div class="splash"><svg width="96" height="96"><use href="#mark"/></svg><div class="wordmark" style="opacity:1">Game <b>Layers</b></div><div class="status" style="color:var(--gold)">Recording folder is almost full (4 GB left)</div><div class="pbar"><i style="width:100%;background:var(--gold)"></i></div><div class="ver">v0.1.0</div></div></div>
+            <div style="padding:12px"><b>Warning on start</b><div class="note">Shown for about 2 s, then the Library opens with the Storage panel highlighted.</div></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- FIRST RUN -->
+      <section class="screen" id="firstrun">
+        <div><h2>First run</h2><div class="sub">Four quick steps. Everything can be changed later in Settings.</div></div>
+        <div class="welcome">
+          <div class="side">
+            <div class="row" style="gap:10px;flex-wrap:nowrap"><svg width="40" height="40"><use href="#mark"/></svg><div class="wordmark" style="font-size:18px">Game <b>Layers</b></div></div>
+            <ol>
+              <li class="done">Where to save ✓</li>
+              <li class="on">Your audio</li>
+              <li>Your games</li>
+              <li>Join your group</li>
+            </ol>
+            <div class="note" style="margin-top:auto">Recordings stay on this PC. Only what you choose is shared with your group.</div>
+          </div>
+          <div class="content">
+            <div><h3>Your audio</h3><div class="sub">Each source is saved as its own track, so you can turn any of them down later.</div></div>
+            <div class="field"><label class="label">Microphone</label><select><option>Microphone (Shure MV7) · default</option></select></div>
+            <div class="meter"><i></i></div>
+            <div class="note" style="margin-top:0">Say something: the bar should move.</div>
+            <div class="grid2">
+              <div class="game"><span class="gicon" style="background:#5865f2;color:#fff">D</span><div style="flex:1"><b>Discord</b><div class="note" style="margin:0">Desktop app found · own track</div></div><span class="pill ok">on</span></div>
+              <div class="game"><span class="gicon" style="background:linear-gradient(135deg,var(--cyan),var(--violet))">G</span><div style="flex:1"><b>Game audio</b><div class="note" style="margin:0">Captured per game · own track</div></div><span class="pill ok">on</span></div>
+              <div class="game"><span class="gicon" style="background:#94a3b8">S</span><div style="flex:1"><b>Everything else</b><div class="note" style="margin:0">Music, browser · own track</div></div><span class="pill ok">on</span></div>
+              <div class="game"><span class="gicon" style="background:var(--gold)">M</span><div style="flex:1"><b>Full mix</b><div class="note" style="margin:0">All sources together</div></div><span class="pill ok">on</span></div>
+            </div>
+            <div class="row between" style="margin-top:6px"><button class="btn">Back</button><button class="btn go">Next: your games</button></div>
+          </div>
+        </div>
+        <div class="grid2">
+          <div class="card">
+            <div class="label">Step 3 preview · your games</div>
+            <div style="display:flex;flex-direction:column;gap:6px">
+              <div class="game"><span class="gicon" style="background:#c89b3c">LoL</span><div style="flex:1"><b>League of Legends</b><div class="note" style="margin:0">Game data markers</div></div><span class="pill ok">installed</span></div>
+              <div class="game"><span class="gicon" style="background:#ff4655;color:#fff">VAL</span><div style="flex:1"><b>Valorant</b><div class="note" style="margin:0">Icon matching markers</div></div><span class="pill ok">installed</span></div>
+              <div class="game"><span class="gicon" style="background:#de9b35">CS2</span><div style="flex:1"><b>Counter-Strike 2</b><div class="note" style="margin:0">Game data markers</div></div><span class="pill">not found</span></div>
+            </div>
+          </div>
+          <div class="card">
+            <div class="label">Step 4 preview · join your group</div>
+            <div class="field" style="margin-bottom:8px"><label class="label">Setup file from your group owner</label><input value="sam-device.gl-cert"></div>
+            <div class="field"><label class="label">Invite code</label><input value="CREW-7K2X-9P" style="font-family:Consolas,monospace;letter-spacing:.15em;color:var(--cyan)"></div>
+            <div class="note">Skip this if you're not in a group yet. Recording works without one.</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- LIBRARY -->
+      <section class="screen" id="library">
+        <div class="row between">
+          <div><h2>Library</h2><div class="sub">The window the splash opens into.</div></div>
+          <div class="row"><span class="pill ok">● Idle · watching for games</span><span class="pill live">Crew · 3 of 5 online</span></div>
+        </div>
+        <div class="grid3">
+          <div class="card" style="padding:10px">
+            <div class="thumb"><span class="t">League · 42:10</span><span class="mk" style="left:12%;width:4px;background:var(--cyan)"></span><span class="mk" style="left:38%;width:4px;background:var(--cyan)"></span><span class="mk" style="left:71%;width:4px;background:var(--green)"></span></div>
+            <div class="row between" style="margin-top:8px"><b>Tonight, 21:14</b><span class="pill live">multi-cam</span></div>
+            <div class="row between" style="margin-top:4px"><span class="note" style="margin:0">14 markers · 3 highlights</span><div class="avatars"><span class="av" style="background:var(--cyan)">S</span><span class="av" style="background:var(--pink)">A</span><span class="av" style="background:var(--gold)">J</span></div></div>
+          </div>
+          <div class="card" style="padding:10px">
+            <div class="thumb"><span class="t">Valorant · 1:08:33</span><span class="mk" style="left:22%;width:4px;background:var(--gold)"></span><span class="mk" style="left:58%;width:4px;background:var(--gold)"></span></div>
+            <div class="row between" style="margin-top:8px"><b>Yesterday, 19:02</b><span class="pill warn">recovered</span></div>
+            <div class="row between" style="margin-top:4px"><span class="note" style="margin:0">9 markers · last 2 s lost in a crash</span><div class="avatars"><span class="av" style="background:var(--cyan)">S</span></div></div>
+          </div>
+          <div class="card" style="padding:10px">
+            <div class="thumb"><span class="t">CS2 · 51:20</span></div>
+            <div class="row between" style="margin-top:8px"><b>Fri 18 Dec</b><span class="pill">archived · AV1</span></div>
+            <div class="row between" style="margin-top:4px"><span class="note" style="margin:0">6 markers · 3.1 GB → 0.9 GB</span><div class="avatars"><span class="av" style="background:var(--cyan)">S</span><span class="av" style="background:var(--violet)">K</span><span class="av" style="background:var(--green)">J</span><span class="av" style="background:#94a3b8">R</span><span class="av" style="background:var(--pink)">A</span></div></div>
+          </div>
+        </div>
+        <div class="grid2">
+          <div class="card">
+            <div class="label">This PC</div>
+            <div class="row between"><span>Recordings</span><span>61.4 GB of 100 GB cap</span></div>
+            <div class="bar"><i style="width:61%"></i></div>
+            <div class="note">Originals older than 14 days are compressed tonight between 01:00 and 07:00, if the PC is idle.</div>
+          </div>
+          <div class="card">
+            <div class="label">Crew · this week's upload</div>
+            <div class="row between"><span>Your multi-cam copies</span><span>5.2 GB of 9 GB weekly cap</span></div>
+            <div class="bar"><i style="width:58%"></i></div>
+            <div class="note">About 2.5 more hours of play fit this week (about 1.5 GB an hour with all five tracks). Uploads run only while you're idle or in queue.</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TRAY -->
+      <section class="screen" id="tray">
+        <div><h2>Tray menu &amp; notifications</h2><div class="sub">Windows toasts carry the app tile. They never show while a game is in focus; they queue until you alt-tab or the game ends.</div></div>
+        <div class="grid2">
+          <div class="taskbar">
+            <div class="menu">
+              <div class="hd"><svg width="30" height="30"><use href="#tile"/></svg><div><b>Lobby Tapes</b><div class="note" style="margin:0;color:var(--red)">● Recording · League · 00:42:10</div></div></div>
+              <div class="it">Add marker<span>Ctrl+Alt+M</span></div>
+              <div class="it">Stop recording<span>Ctrl+Alt+R</span></div>
+              <div class="it">Open Library<span>Ctrl+Alt+L</span></div>
+              <hr>
+              <div class="it">Crew · 3 of 5 online<span>›</span></div>
+              <div class="it">Pause uploads for 1 hour<span></span></div>
+              <hr>
+              <div class="it">Settings<span></span></div>
+              <div class="it">Quit<span></span></div>
+            </div>
+            <div class="tb"><span>ENG</span><span>🔊</span><span class="appicon"><svg width="16" height="16"><use href="#tile16"/></svg><span class="badge" style="width:7px;height:7px;background:var(--red);border-width:1px"></span></span><span>21:56</span></div>
+          </div>
+          <div class="toasts">
+            <div class="toast"><svg width="34" height="34"><use href="#tile"/></svg><div><div class="app">Lobby Tapes · now</div><b>Recording League of Legends</b><span class="note" style="margin:0">5 audio tracks · 1440p 60 fps · NVENC</span></div></div>
+            <div class="toast"><svg width="34" height="34"><use href="#tile"/></svg><div><div class="app">Lobby Tapes · Crew</div><b>Multi-cam available</b><span class="note" style="margin:0">Alex, Jamie and Kai were in the same match.</span><div class="acts"><button class="btn go">Open multi-cam</button><button class="btn">Later</button></div></div></div>
+            <div class="toast"><svg width="34" height="34"><use href="#tile"/></svg><div><div class="app">Lobby Tapes · 2 min ago</div><b>3 highlights saved</b><span class="note" style="margin:0">Pentakill at 31:02 · Baron steal at 36:40</span></div></div>
+            <div class="toast"><svg width="34" height="34"><use href="#tile"/></svg><div><div class="app">Lobby Tapes · Crew</div><b>Riv asked for full quality</b><span class="note" style="margin:0">Tonight 31:00–33:00 · about 150 MB · uploads when you're idle</span><div class="acts"><button class="btn go">Allow</button><button class="btn">Decline</button></div></div></div>
+            <div class="toast" style="border-color:rgba(245,158,11,.35)"><svg width="34" height="34"><use href="#tile"/></svg><div><div class="app">Lobby Tapes · Crew</div><b style="color:var(--gold)">Weekly upload cap almost reached</b><span class="note" style="margin:0">8.1 of 9 GB used. Free space, or the oldest uploads are removed on Monday.</span></div></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- OVERLAY -->
+      <section class="screen" id="overlay">
+        <div><h2>In-game badge</h2><div class="sub">Optional and off by default. A tiny corner badge drawn as a separate topmost window, never injected into the game. It fades after 3 s.</div></div>
+        <div class="overlay">
+          <div class="ov" style="top:14px;right:14px"><svg width="18" height="18"><use href="#mark"/></svg><span class="dot" style="width:7px;height:7px"></span>REC 00:42:10</div>
+          <div class="ov" style="top:52px;right:14px;border-color:rgba(52,211,153,.4)"><svg width="18" height="18"><use href="#mark"/></svg><span style="color:var(--green)">Marker added · 42:11</span></div>
+          <div class="ov" style="bottom:14px;left:14px;border-color:rgba(34,211,238,.4)"><svg width="18" height="18"><use href="#mark"/></svg><span style="color:var(--cyan)">Multi-cam: Alex, Jamie, Kai in this match</span></div>
+        </div>
+        <div class="grid3">
+          <div class="card"><b>Recording</b><div class="note">Shown for 3 s when recording starts, then hidden. A red dot can stay if you turn on "always show".</div></div>
+          <div class="card"><b>Marker</b><div class="note">Confirms the hotkey worked. Green, matching the manual marker colour.</div></div>
+          <div class="card"><b>Friends</b><div class="note">Once per match, when group members join the same game. Works in borderless and windowed mode; exclusive fullscreen hides it. Window capture never records the badge.</div></div>
+        </div>
+      </section>
+
+      <!-- ABOUT -->
+      <section class="screen" id="about">
+        <div><h2>About</h2><div class="sub">Settings → About.</div></div>
+        <div class="card" style="max-width:520px;align-self:center;text-align:center;padding:28px">
+          <svg class="mark build glow" id="aboutmark" width="90" height="90" style="margin:0 auto"><use href="#mark"/></svg>
+          <div class="wordmark" style="margin-top:10px">Game <b>Layers</b></div>
+          <div class="note">Version 0.1.0 · build 2026.12.20 · Windows 11 x64</div>
+          <table style="margin-top:14px;text-align:left">
+            <tr><td style="color:var(--muted)">Encoder</td><td>NVIDIA NVENC (H.264, HEVC, AV1)</td></tr>
+            <tr><td style="color:var(--muted)">Game packs</td><td>League 1.2 · Valorant 1.4 · CS2 1.1</td></tr>
+            <tr><td style="color:var(--muted)">Group</td><td>Crew · 5 members · connected</td></tr>
+            <tr><td style="color:var(--muted)">Logs</td><td>%LOCALAPPDATA%\LobbyTapes\logs</td></tr>
+          </table>
+          <div class="row" style="justify-content:center;margin-top:14px"><button class="btn">Check for updates</button><button class="btn">Open logs folder</button><button class="btn">Licences</button></div>
+        </div>
+      </section>
+
+    </main>
+  </div>
+</div>
+</div>
+
+<script>
+  document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
+    document.querySelectorAll('nav button').forEach(x => x.classList.toggle('on', x === b));
+    document.querySelectorAll('.screen').forEach(s => s.classList.toggle('on', s.id === b.dataset.s));
+    if (b.dataset.s === 'splash') runSplash();
+    if (b.dataset.s === 'logo') replay('bigmark');
+    if (b.dataset.s === 'about') replay('aboutmark');
+    if (b.dataset.s === 'anim') runAnim();
+  });
+  function replay(id) { const el = document.getElementById(id); el.classList.remove('build'); void el.getBoundingClientRect(); el.classList.add('build'); }
+
+  let aVariant = 'full';
+  document.querySelectorAll('#achips .chip').forEach(c => c.onclick = () => {
+    document.querySelectorAll('#achips .chip').forEach(x => x.classList.toggle('on', x === c));
+    aVariant = c.dataset.v; runAnim();
+  });
+  function runAnim() {
+    const st = document.getElementById('astage');
+    st.style.setProperty('--as', document.getElementById('aslow').checked ? 4 : 1);
+    st.className = 'anim-stage';
+    void st.offsetWidth;
+    const tags = { full:'Records itself. Keeps the best bits.', short:'', rec:'● Recording · League of Legends', hl:'+1 highlight · Pentakill 31:02' };
+    document.getElementById('atag').textContent = tags[aVariant];
+    st.classList.add('run', aVariant === 'full' ? 'idle' : aVariant);
+    const tag = document.getElementById('atag');
+    tag.style.color = aVariant === 'rec' ? '#f43f5e' : aVariant === 'hl' ? '#f59e0b' : '';
+    if (aVariant !== 'full' && aVariant !== 'short') tag.style.animation = 'aFade .4s ease-out ' + (1.2 * parseFloat(st.style.getPropertyValue('--as'))) + 's forwards'; else tag.style.animation = '';
+  }
+  let timers = [];
+  function runSplash() {
+    const slow = document.getElementById('slow').checked ? 4 : 1;
+    document.documentElement.style.setProperty('--speed', slow);
+    timers.forEach(clearTimeout); timers = [];
+    const sp = document.getElementById('sp'), st = document.getElementById('spstatus'), bar = document.getElementById('spbar');
+    sp.style.transition = 'none'; sp.style.opacity = 1;
+    sp.classList.remove('play'); replay('spmark'); void sp.offsetWidth; sp.classList.add('play');
+    bar.style.width = '0';
+    const steps = [[0,'Starting…',5],[360,'Loading settings and game list',30],[600,'Checking game packs',60],[850,'Checking storage · 38.6 GB free',85],[1000,'Opening Library',100]];
+    steps.forEach(([t, msg, w]) => timers.push(setTimeout(() => { st.textContent = msg; bar.style.width = w + '%'; }, t * slow)));
+    timers.push(setTimeout(() => { sp.style.transition = 'opacity ' + (.3 * slow) + 's'; sp.style.opacity = .0; }, 1150 * slow));
+    timers.push(setTimeout(() => { sp.style.transition = 'opacity .3s'; sp.style.opacity = 1; st.textContent = 'Press Replay to watch again'; }, 2200 * slow));
+  }
+</script>
+</body>
+</html>

@@ -1,0 +1,30 @@
+{
+  "feed": [
+    {
+      "t": 0,
+      "line": "log",
+      "text": "{ \"transactionId\": \"x\", \"authenticateResponse\": { \"clientId\": \"U1\", \"sessionId\": \"s\", \"screenName\": \"Bob\" } }",
+      "old": true
+    },
+    {"t": 5000, "line": "log", "text": "[UnityCrossThreadLogger]12/24/2026 12:00:05 PM: Match to U1: MatchGameRoomStateChangedEvent"},
+    {
+      "t": 5000,
+      "line": "log",
+      "text": "{\"transactionId\": \"x\", \"requestId\": 3, \"timestamp\": \"1\", \"matchGameRoomStateChangedEvent\": {\"gameRoomInfo\": {\"gameRoomConfig\": {\"matchId\": \"aa-1\", \"reservedPlayers\": [{\"userId\": \"U9\", \"playerName\": \"Ann\", \"systemSeatId\": 1, \"teamId\": 1}, {\"userId\": \"U1\", \"playerName\": \"Bob\", \"systemSeatId\": 2, \"teamId\": 2}]}, \"stateType\": \"MatchGameRoomStateType_Playing\"}}}"
+    },
+    {
+      "t": 6000,
+      "line": "log",
+      "text": "{\"transactionId\": \"x\", \"requestId\": 3, \"timestamp\": \"1\", \"matchGameRoomStateChangedEvent\": {\"gameRoomInfo\": {\"gameRoomConfig\": {\"matchId\": \"aa-1\", \"reservedPlayers\": [{\"userId\": \"U9\", \"playerName\": \"Ann\", \"systemSeatId\": 1, \"teamId\": 1}, {\"userId\": \"U1\", \"playerName\": \"Bob\", \"systemSeatId\": 2, \"teamId\": 2}]}, \"stateType\": \"MatchGameRoomStateType_Playing\"}}}"
+    },
+    {
+      "t": 600000,
+      "line": "log",
+      "text": "{\"transactionId\": \"x\", \"requestId\": 3, \"timestamp\": \"1\", \"matchGameRoomStateChangedEvent\": {\"gameRoomInfo\": {\"gameRoomConfig\": {\"matchId\": \"aa-1\", \"reservedPlayers\": [{\"userId\": \"U9\", \"playerName\": \"Ann\", \"systemSeatId\": 1, \"teamId\": 1}, {\"userId\": \"U1\", \"playerName\": \"Bob\", \"systemSeatId\": 2, \"teamId\": 2}]}, \"stateType\": \"MatchGameRoomStateType_MatchCompleted\", \"finalMatchResult\": {\"matchId\": \"aa-1\", \"matchCompletedReason\": \"MatchCompletedReasonType_Success\", \"resultList\": [{\"scope\": \"MatchScope_Game\", \"result\": \"ResultType_WinLoss\", \"winningTeamId\": 1}, {\"scope\": \"MatchScope_Match\", \"result\": \"ResultType_WinLoss\", \"winningTeamId\": 2}]}}}}"
+    }
+  ],
+  "marks": ["0:05.0 Against Ann", "10:00.0 Won the match !"],
+  "stats": {"games": 1, "wins": 1},
+  "shared": 2,
+  "match": "aa-1"
+}

@@ -1,0 +1,11 @@
+{
+  "feed": [
+    {"t": 0, "line": "log", "text": "12.500 Sys [Info]: Logged in Bob (abc)", "old": true},
+    {"t": 1000, "line": "log", "text": "100.000 Script [Info]: ThemedSquadOverlay.lua: Mission name: Hydron (Sedna)"},
+    {"t": 31000, "line": "log", "text": "129.000 Game [Info]: Bob was killed by 2,551 / 2,590 damage from a level 150 ArchonAvatar"},
+    {"t": 61000, "line": "log", "text": "160.000 Script [Info]: EndOfMatch.lua: Mission Succeeded"}
+  ],
+  "marks": ["0:01.0 Hydron (Sedna)", "0:30.0 Went down !", "1:01.0 Mission complete !"],
+  "stats": {"missions": 1, "downs": 1},
+  "shared": 2
+}

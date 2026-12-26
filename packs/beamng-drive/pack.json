@@ -1,0 +1,36 @@
+{
+  "schema": 2,
+  "id": "beamng-drive",
+  "name": "BeamNG.drive",
+  "version": 1,
+  "min_build": 0,
+  "tells": "Your crashes, and how fast you were going",
+  "runs": ["BeamNG.drive.x64.exe"],
+  "guide": {
+    "steps": [
+      {
+        "text": "In the game open Options, then Other, and scroll to Protocols.",
+        "draw": {"title": "Options", "rows": [["Display", ""], ["Gameplay", ""], ["Other", "Open this", 1]]}
+      },
+      {
+        "text": "Tick OutGauge support and fill in these two lines.",
+        "draw": {"title": "Other", "rows": [["OutGauge support", "On", 1], ["IP", "127.0.0.1", 1], ["Port", "4444", 1]]}
+      },
+      {"text": "Get in a car. That was all."}
+    ]
+  },
+  "from": {"udp": {"kind": "udp", "port": 4444}},
+  "vars": {"top": 0, "crashes": 0},
+  "reads": [{"as": "c", "of": "udp", "least": 64, "take": {"speed": ["f32", 12]}}],
+  "rules": [
+    {
+      "on": "c",
+      "when": "high(c.speed, 400) - c.speed > 8",
+      "gap_ms": 4000,
+      "set": {"crashes": "crashes + 1"},
+      "mark": {"label": "Crash at {round(high(c.speed, 400) * 3.6)} km/h", "high": "high(c.speed, 400) > 20", "kind": "crash", "back_ms": 300}
+    },
+    {"on": "c", "when": "c.speed * 3.6 > top", "set": {"top": "round(c.speed * 3.6)"}}
+  ],
+  "stats": {"crashes": "crashes", "top_speed_kmh": "top"}
+}

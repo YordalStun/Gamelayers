@@ -1,0 +1,36 @@
+{
+  "schema": 2,
+  "id": "warframe",
+  "name": "Warframe",
+  "version": 1,
+  "min_build": 0,
+  "tells": "Missions, how they ended, and when you went down",
+  "runs": ["Warframe.x64.exe"],
+  "from": {"log": {"kind": "log", "files": ["{local}/Warframe/EE.log"], "time": "^(\\d+\\.\\d+) ", "running": true}},
+  "vars": {"me": null, "mission": null, "missions": 0, "downs": 0},
+  "rules": [
+    {"on": "log", "has": "Logged in ", "line": "Logged in (\\S+)", "old": true, "set": {"me": "$1"}},
+    {
+      "on": "log",
+      "has": "Mission name: ",
+      "line": "Mission name: (.+?)\\s*$",
+      "old": true,
+      "set": {"mission": "$1", "missions": "missions + 1"},
+      "gap_ms": 5000,
+      "mark": {"label": "{$1}", "high": false, "kind": "start"},
+      "sync": "{$1}"
+    },
+    {
+      "on": "log",
+      "has": " was killed by ",
+      "line": ": (\\S+) was killed by .*?(?: from a (level \\d+ .+?))?\\s*(?:using .*)?$",
+      "when": "starts($1, me)",
+      "set": {"downs": "downs + 1"},
+      "mark": {"label": "Went down", "high": true, "kind": "death"},
+      "sync": "{lower($1)} killed"
+    },
+    {"on": "log", "has": "EndOfMatch.lua: Mission Succeeded", "gap_ms": 5000, "mark": {"label": "Mission complete", "high": true, "kind": "win"}},
+    {"on": "log", "has": "EndOfMatch.lua: Mission Failed", "gap_ms": 5000, "mark": {"label": "Mission failed", "high": false, "kind": "loss"}}
+  ],
+  "stats": {"missions": "missions", "downs": "downs"}
+}

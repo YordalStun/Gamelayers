@@ -1,0 +1,29 @@
+#include <windows.h>
+#include "gl/build_info.h"
+
+1 ICON "lobbytapes.ico"
+CREATEPROCESS_MANIFEST_RESOURCE_ID RT_MANIFEST "app.manifest"
+
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION GL_VER_MAJOR,GL_VER_MINOR,GL_VER_PATCH,GL_BUILD
+PRODUCTVERSION GL_VER_MAJOR,GL_VER_MINOR,GL_VER_PATCH,GL_BUILD
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "CompanyName", "Lobby Tapes"
+      VALUE "FileDescription", "Lobby Tapes recorder"
+      VALUE "FileVersion", GL_VERSION_FULL
+      VALUE "ProductName", "Lobby Tapes"
+      VALUE "ProductVersion", GL_VERSION_FULL
+      VALUE "OriginalFilename", "LobbyTapes.exe"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 1200
+  END
+END

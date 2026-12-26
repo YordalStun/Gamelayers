@@ -1,0 +1,18 @@
+{
+  "feed": [
+    {"t": 1000, "line": "log", "text": "[ 2026.12.24 12:00:01 ] (None) Undocking from Jita IV - Moon 4 to Jita solar system."},
+    {"t": 9000, "line": "log", "text": "[ 2026.12.24 12:00:09 ] (None) Jumping from Jita to Perimeter"},
+    {
+      "t": 20000,
+      "line": "log",
+      "text": "[ 2026.12.24 12:00:20 ] (combat) <color=0xff00ffff><b>120</b> <color=0x77ffffff><font size=10>to</font> <b><color=0xffffffff>Ann</b> - Hits"
+    },
+    {"t": 22000, "line": "log", "text": "[ 2026.12.24 12:00:22 ] (combat) <color=0xffcc0000><b>95</b> <font size=10>from</font> <b>Ann</b> - Hits"},
+    {
+      "t": 24000,
+      "line": "log",
+      "text": "[ 2026.12.24 12:00:24 ] (combat) <color=0xffffffff><b>Warp scramble attempt</b> <color=0x77ffffff><font size=10>from</font> <color=0xffffffff><b>Ann</b> <color=0x77ffffff><font size=10>to <b><color=0xffffffff></font>you!"
+    }
+  ],
+  "marks": ["0:01.0 Undocked", "0:09.0 Jumped to Perimeter", "0:20.0 Fight !", "0:24.0 Held in place !"]
+}

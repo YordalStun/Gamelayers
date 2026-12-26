@@ -1,0 +1,78 @@
+{
+  "schema": 2,
+  "id": "dirt-3",
+  "name": "DiRT 3 Complete Edition",
+  "version": 1,
+  "min_build": 0,
+  "tells": "Races, laps, places won, crashes and your top speed",
+  "runs": ["dirt3_game.exe"],
+  "setup": [
+    {
+      "kind": "xml",
+      "tag": ["udp", "motion"],
+      "set": {"enabled": "true", "extradata": "3", "ip": "127.0.0.1", "port": "20777", "delay": "1"},
+      "file": "{documents}/My Games/DiRT3/hardwaresettings/hardware_settings_config.xml"
+    },
+    {
+      "kind": "xml",
+      "tag": ["udp", "motion"],
+      "set": {"enabled": "true", "extradata": "3", "ip": "127.0.0.1", "port": "20777", "delay": "1"},
+      "file": "{documents}/My Games/DiRT 3/hardwaresettings/hardware_settings_config.xml",
+      "if_there": true
+    }
+  ],
+  "from": {"udp": {"kind": "udp", "port": 20777}},
+  "vars": {"going": 0, "top": 0, "stages": 0},
+  "reads": [
+    {
+      "as": "car",
+      "of": "udp",
+      "least": 252,
+      "take": {
+        "time": ["f32", 0],
+        "dist": ["f32", 8],
+        "speed": ["f32", 28],
+        "pos": ["f32", 156],
+        "done": ["f32", 236],
+        "laps": ["f32", 240],
+        "length": ["f32", 244],
+        "last": ["f32", 248]
+      }
+    }
+  ],
+  "rules": [
+    {
+      "on": "car",
+      "when": "became(car.time > 0) or fell(car.time) and car.time < 5",
+      "set": {"going": "1", "top": 0},
+      "mark": {"label": "Race started", "high": false, "kind": "start"},
+      "sync": "start {round(car.length)}"
+    },
+    {
+      "on": "car",
+      "when": "car.time > 3 and high(car.speed, 400) - car.speed > 15",
+      "gap_ms": 8000,
+      "mark": {"label": "Crash at {round(high(car.speed, 400) * 3.6)} km/h", "high": true, "kind": "crash", "back_ms": 300}
+    },
+    {"on": "car", "when": "car.speed * 3.6 > top", "set": {"top": "round(car.speed * 3.6)"}},
+    {
+      "on": "car",
+      "when": "car.time > 5 and going and car.pos > 0 and fell(car.pos)",
+      "gap_ms": 3000,
+      "mark": {"label": "Up to P{car.pos}", "high": "car.pos == 1", "kind": "place"}
+    },
+    {
+      "on": "car",
+      "when": "rose(car.done) and car.last > 0 and car.done < car.laps",
+      "mark": {"label": "Lap {car.done} in {lap(car.last)}", "high": false, "kind": "lap"}
+    },
+    {
+      "on": "car",
+      "when": "going and rose(car.done) and car.done >= car.laps",
+      "set": {"going": "0", "stages": "stages + 1"},
+      "mark": {"label": "{if(car.pos == 1, 'Won the race', 'Finished P' + car.pos)}", "high": "car.pos <= 3", "kind": "end"}
+    }
+  ],
+  "match": {"playing": "known(car.time)"},
+  "stats": {"races": "stages", "top_speed_kmh": "top"}
+}

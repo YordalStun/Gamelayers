@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Game Layers Admin: mockup</title>
+<title>Lobby Tapes Admin: mockup</title>
 <style>
   :root { --bg:#0b0a17; --win:#120f24; --card:rgba(255,255,255,.035); --line:rgba(255,255,255,.08);
           --text:#e9e7f5; --muted:#8f8aa8; --cyan:#22d3ee; --violet:#a855f7; --pink:#f472b6; --gold:#f59e0b; --green:#34d399; --red:#f43f5e; }
@@ -86,7 +86,7 @@
 <div class="stage">
 <div class="win">
   <div class="top">
-    <span class="brand">Game Layers Admin</span>
+    <span class="brand">Lobby Tapes Admin</span>
     <span class="badge live">● Connected · server certificate valid · 2026-12-20</span>
   </div>
   <div class="body">
@@ -145,7 +145,7 @@
           <div class="label">Create user</div>
           <div class="grid4">
             <div class="field"><label>Username</label><input value="sam_c"></div>
-            <div class="field"><label>Group</label><select><option>Crew</option><option>Raid night</option></select></div>
+            <div class="field"><label>Group</label><select><option>Crew</option><option>New group…</option></select></div>
             <div class="field"><label>Weekly upload cap</label><select><option>10 GB</option><option>20 GB</option><option>Unlimited</option></select></div>
             <div class="field"><label>Role</label><select><option>Member</option><option>Group owner</option></select></div>
           </div>
@@ -155,10 +155,11 @@
         <div class="card" style="padding:0;overflow:hidden">
           <table>
             <tr><th>User</th><th>Group</th><th>Role</th><th>Upload cap</th><th>Device cert</th><th>Status</th><th></th></tr>
-            <tr><td>alex</td><td>Crew</td><td>Group owner</td><td>20 GB / week</td><td class="cert">a3f1…9c02</td><td><span class="pill ok">active</span></td><td><button class="btn">Reset password</button></td></tr>
-            <tr><td>sam</td><td>Crew</td><td>Member</td><td>10 GB / week</td><td class="cert">7bd0…e41a</td><td><span class="pill ok">active</span></td><td><button class="btn">Reset password</button></td></tr>
-            <tr><td>jamie</td><td>Crew</td><td>Member</td><td>10 GB / week</td><td class="cert">5e22…0b7f</td><td><span class="pill warn">92% of cap</span></td><td><button class="btn">Reset password</button></td></tr>
-            <tr><td>mo</td><td>Raid night</td><td>Group owner</td><td>20 GB / week</td><td class="cert">c914…aa33</td><td><span class="pill bad">cert revoked</span></td><td><button class="btn">Reissue cert</button></td></tr>
+            <tr><td>alex</td><td>Crew</td><td>Group owner</td><td>9 GB / week</td><td class="cert">a3f1…9c02</td><td><span class="pill ok">active</span></td><td><button class="btn">Reset password</button></td></tr>
+            <tr><td>sam</td><td>Crew</td><td>Member</td><td>9 GB / week</td><td class="cert">7bd0…e41a</td><td><span class="pill ok">active</span></td><td><button class="btn">Reset password</button></td></tr>
+            <tr><td>jamie</td><td>Crew</td><td>Member</td><td>9 GB / week</td><td class="cert">5e22…0b7f</td><td><span class="pill warn">92% of cap</span></td><td><button class="btn">Reset password</button></td></tr>
+            <tr><td>kai</td><td>Crew</td><td>Member</td><td>9 GB / week</td><td class="cert">2c7e…51d9</td><td><span class="pill ok">active</span></td><td><button class="btn">Reset password</button></td></tr>
+            <tr><td>riv</td><td>Crew</td><td>Member</td><td>9 GB / week</td><td class="cert">c914…aa33</td><td><span class="pill bad">cert revoked</span></td><td><button class="btn">Reissue cert</button></td></tr>
           </table>
         </div>
       </section>
@@ -169,8 +170,8 @@
         <div class="card">
           <div class="label">Usage by group</div>
           <div class="field" style="gap:10px">
-            <div><div class="row" style="justify-content:space-between"><span>Crew (4 friends)</span><span>24.1 GB</span></div><div class="bar"><i style="width:44%;background:linear-gradient(90deg,var(--cyan),var(--violet))"></i></div></div>
-            <div><div class="row" style="justify-content:space-between"><span>Raid night (3 friends)</span><span>14.3 GB</span></div><div class="bar"><i style="width:26%;background:var(--pink)"></i></div></div>
+            <div><div class="row" style="justify-content:space-between"><span>Crew (5 friends) · 5 × 9 GB weekly caps</span><span>31.2 GB of 45 GB</span></div><div class="bar"><i style="width:57%;background:linear-gradient(90deg,var(--cyan),var(--violet))"></i></div></div>
+            <div><div class="row" style="justify-content:space-between"><span>Full-quality requests (reserve)</span><span>7.2 GB of 10 GB</span></div><div class="bar"><i style="width:13%;background:var(--pink)"></i></div></div>
             <div><div class="row" style="justify-content:space-between"><span>Free space left in cap</span><span>16.6 GB</span></div><div class="bar"><i style="width:30%;background:var(--green)"></i></div></div>
           </div>
         </div>
@@ -248,7 +249,7 @@
             <tr><th>Job</th><th>Size</th><th>Progress</th><th>Window</th></tr>
             <tr><td>Crew, 12 Dec, multi-cam</td><td>1.8 GB → 0.9 GB</td><td>64%</td><td>01:00 to 07:00</td></tr>
             <tr><td>Crew, 10 Dec, multi-cam (H.265, 3 Mbps)</td><td>1.6 GB → 0.6 GB</td><td><span class="pill ok">done · audio 5/5 ok</span></td><td>01:00 to 07:00</td></tr>
-            <tr><td>Raid night, 11 Dec, multi-cam</td><td>1.2 GB</td><td>queued</td><td>01:00 to 07:00</td></tr>
+            <tr><td>Crew, 11 Dec, multi-cam</td><td>1.2 GB</td><td>queued</td><td>01:00 to 07:00</td></tr>
           </table>
         </div>
       </section>

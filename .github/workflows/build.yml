@@ -1,0 +1,552 @@
+name: Build
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["build-*"]   # a tag named build-<number> on a commit makes it a release, see the last job
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: "Release it: everyone's Lobby Tapes updates to this build"
+        type: boolean
+        default: false
+
+# Every binary is stamped "0.1.0 build N (commit)". N is the commit count, so the
+# client and server from the same run always share it. Artifacts carry it in their names.
+
+jobs:
+  windows:
+    name: Windows client + server (cross-compiled)
+    runs-on: ubuntu-24.04
+    outputs:
+      label: ${{ steps.pkg.outputs.label }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # full history: the build number is the commit count
+
+      - name: The list of themes fits the files
+        run: python3 tools/make-theme-index.py --check
+      - name: Install MinGW-w64
+        run: |
+          # The download server hung for 20 minutes once: give up sooner and try again.
+          for i in 1 2 3; do
+            sudo timeout -k 10 120 apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=20 update -q &&
+              sudo timeout -k 10 240 apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=20 install -y -q --no-install-recommends g++-mingw-w64-x86-64-posix mingw-w64-tools ninja-build nasm cmake zip nsis && exit 0
+            echo "try $i didn't work"; sleep 10; sudo dpkg --configure -a || true
+          done
+          exit 1
+
+      - name: Cache FFmpeg and OpenSSL for Windows
+        uses: actions/cache@v4
+        with:
+          path: |
+            third_party/ffmpeg-win64
+            third_party/openssl-win64
+          key: win64-deps-${{ hashFiles('tools/build-ffmpeg-win64.sh', 'tools/build-openssl-win64.sh') }}
+
+      - name: Build FFmpeg (trimmed, LGPL) and OpenSSL
+        run: |
+          tools/build-openssl-win64.sh
+          tools/build-ffmpeg-win64.sh
+
+      - name: Build
+        run: |
+          cmake -S . -B build/win -G Ninja -DCMAKE_TOOLCHAIN_FILE=cmake/mingw-w64-x86_64.cmake
+          cmake --build build/win
+
+      - name: Package
+        id: pkg
+        run: |
+          tools/package.sh build/win out win64
+          cat out/label.env >> "$GITHUB_OUTPUT"
+          cat out/BUILD.txt
+
+      - name: Upload Windows app
+        uses: actions/upload-artifact@v4
+        with:
+          name: LobbyTapes-${{ steps.pkg.outputs.label }}-win64
+          path: out/LobbyTapes-${{ steps.pkg.outputs.label }}-win64/
+          if-no-files-found: warn
+
+      - name: Upload Windows installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: LobbyTapes-Setup-${{ steps.pkg.outputs.label }}
+          path: out/LobbyTapes-Setup-${{ steps.pkg.outputs.label }}.exe
+          if-no-files-found: error
+
+      - name: Upload small setup
+        uses: actions/upload-artifact@v4
+        with:
+          name: small-setup-${{ steps.pkg.outputs.label }}
+          path: |
+            out/Lobby-Tapes-Setup.exe
+            out/BUILD.txt
+          if-no-files-found: error
+
+      - name: Upload Windows server
+        uses: actions/upload-artifact@v4
+        with:
+          name: LobbyTapesServer-${{ steps.pkg.outputs.label }}-win64
+          path: out/LobbyTapesServer-${{ steps.pkg.outputs.label }}-win64/
+
+      - name: Upload client symbols (to read crash.log offsets)
+        uses: actions/upload-artifact@v4
+        with:
+          name: symbols-${{ steps.pkg.outputs.label }}-win64
+          path: build/win/client/LobbyTapes.dbg
+          retention-days: 30
+
+      - name: Upload tests
+        uses: actions/upload-artifact@v4
+        with:
+          name: tests-${{ steps.pkg.outputs.label }}-win64
+          path: out/tests/
+          retention-days: 7
+
+  windows-test:
+    name: Run tests on real Windows
+    needs: windows
+    runs-on: windows-latest
+    permissions:
+      contents: read
+      actions: read   # to fetch the last Game Layers installer from its own run
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: tests-${{ needs.windows.outputs.label }}-win64
+          path: tests
+      - uses: actions/download-artifact@v4
+        with:
+          name: LobbyTapesServer-${{ needs.windows.outputs.label }}-win64
+          path: server
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: LobbyTapes-${{ needs.windows.outputs.label }}-win64
+          path: client
+      - uses: actions/download-artifact@v4
+        with:
+          name: LobbyTapes-Setup-${{ needs.windows.outputs.label }}
+          path: setup
+      - name: Unit and server tests
+        shell: pwsh
+        run: |
+          ./tests/gl_tests.exe
+          if ($LASTEXITCODE -ne 0) { throw ("tests failed with exit code {0} (0x{0:X8})" -f $LASTEXITCODE) }
+      - name: Server starts and reports its build
+        if: success() || failure()
+        shell: pwsh
+        run: |
+          ./server/gl_server.exe --version
+          ./server/gl_server.exe --data "$env:RUNNER_TEMP\gls" --init --host localhost --port 8443
+          ./server/gl_server.exe --data "$env:RUNNER_TEMP\gls" --create-group Crew
+          ./server/gl_server.exe --data "$env:RUNNER_TEMP\gls" --add-user sam --group Crew --role owner
+          ./server/gl_server.exe --data "$env:RUNNER_TEMP\gls" --status
+      - name: Media Foundation (Windows Server has it off; every Windows 10/11 PC has it)
+        if: success() || failure()
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $f = Install-WindowsFeature Server-Media-Foundation
+          $f | Out-Host
+          if ($f.RestartNeeded -eq "Yes") { Write-Host "A restart is needed for Media Foundation; playback checks will be warnings" }
+
+      - name: Client self-test (no GPU on CI)
+        if: success() || failure()
+        shell: pwsh
+        run: |
+          if (Test-Path ./client/LobbyTapes.exe) {
+            # Like a fresh PC: no MinGW/Git runtimes on PATH (they hid a missing DLL before).
+            $env:PATH = "$env:SystemRoot\system32;$env:SystemRoot;$env:SystemRoot\System32\Wbem"
+            $p = Start-Process ./client/LobbyTapes.exe -ArgumentList "--selftest" -Wait -PassThru -NoNewWindow
+            Get-Content "$env:LOCALAPPDATA\LobbyTapes\logs\selftest.log" -ErrorAction SilentlyContinue
+            if ($p.ExitCode -ne 0) { throw "self-test failed with exit code $($p.ExitCode)" }
+          } else { Write-Host "Client not built yet" }
+
+      - name: PC test (--benchmark) records, picks a quality and cleans up
+        if: success() || failure()
+        shell: pwsh
+        run: |
+          if (-not (Test-Path ./client/LobbyTapes.exe)) { Write-Host "Client not built yet"; exit 0 }
+          $env:PATH = "$env:SystemRoot\system32;$env:SystemRoot;$env:SystemRoot\System32\Wbem"
+          $p = Start-Process ./client/LobbyTapes.exe -ArgumentList "--benchmark" -PassThru -NoNewWindow
+          if (-not $p.WaitForExit(120000)) { Stop-Process -Id $p.Id -Force; throw "the PC test didn't finish in 2 minutes" }
+          Get-Content "$env:LOCALAPPDATA\LobbyTapes\logs\benchmark.log" -ErrorAction SilentlyContinue
+          if ($p.ExitCode -ne 0) { throw "PC test failed with exit code $($p.ExitCode)" }
+
+      - name: First setup, clicked through from start to end (both routes)
+        if: success() || failure()
+        shell: pwsh
+        run: |
+          if (-not (Test-Path ./client/LobbyTapes.exe)) { Write-Host "Client not built yet"; exit 0 }
+          $env:PATH = "$env:SystemRoot\system32;$env:SystemRoot;$env:SystemRoot\System32\Wbem"
+          # No film here: the videos aren't part of the repository.
+          $p = Start-Process ./client/LobbyTapes.exe -ArgumentList "--setup-clicks","$env:RUNNER_TEMP\no-film" -PassThru -NoNewWindow
+          $done = $p.WaitForExit(180000)
+          if (-not $done) { Stop-Process -Id $p.Id -Force }
+          Get-Content "$env:LOCALAPPDATA\LobbyTapes\logs\setup-clicks.log" -ErrorAction SilentlyContinue
+          if (-not $done) { throw "the first setup didn't end in 3 minutes" }
+          if ($p.ExitCode -ne 0) { throw "first setup failed ($($p.ExitCode))" }
+
+      - name: Client starts normally and keeps running
+        if: success() || failure()
+        shell: pwsh
+        run: |
+          if (-not (Test-Path ./client/LobbyTapes.exe)) { Write-Host "Client not built yet"; exit 0 }
+          $env:PATH = "$env:SystemRoot\system32;$env:SystemRoot;$env:SystemRoot\System32\Wbem"
+          Remove-Item "$env:LOCALAPPDATA\LobbyTapes\logs\crash.log" -ErrorAction SilentlyContinue
+          $p = Start-Process ./client/LobbyTapes.exe -PassThru
+          Start-Sleep -Seconds 12
+          $alive = -not $p.HasExited
+          Write-Host "--- lobbytapes.log"
+          Get-Content "$env:LOCALAPPDATA\LobbyTapes\logs\lobbytapes.log" -ErrorAction SilentlyContinue
+          Write-Host "--- crash.log"
+          Get-Content "$env:LOCALAPPDATA\LobbyTapes\logs\crash.log" -ErrorAction SilentlyContinue
+          if (-not $alive) { throw "LobbyTapes.exe exited after start (exit code $($p.ExitCode), 0x{0:X8})" -f $p.ExitCode }
+          # Quit the way the installer does: --quit asks the running copy to close itself.
+          $q = Start-Process ./client/LobbyTapes.exe -ArgumentList "--quit" -Wait -PassThru -NoNewWindow
+          if (-not $p.WaitForExit(20000)) { Stop-Process -Id $p.Id -Force; throw "--quit didn't close the running copy" }
+          Write-Host "--quit closed the running copy (exit $($q.ExitCode))"
+
+      - name: Opens every time on the first day (20 times in a row)
+        if: success() || failure()
+        shell: pwsh
+        run: |
+          if (-not (Test-Path ./client/LobbyTapes.exe)) { Write-Host "Client not built yet"; exit 0 }
+          $env:PATH = "$env:SystemRoot\system32;$env:SystemRoot;$env:SystemRoot\System32\Wbem"
+          $crash = "$env:LOCALAPPDATA\LobbyTapes\logs\crash.log"; $bad = 0
+          for ($i = 1; $i -le 20; $i++) {
+            Remove-Item $crash,"$env:LOCALAPPDATA\LobbyTapes\config.json" -ErrorAction SilentlyContinue
+            $p = Start-Process ./client/LobbyTapes.exe -PassThru
+            Start-Sleep -Milliseconds 3500
+            if (-not $p.HasExited) {
+              Start-Process ./client/LobbyTapes.exe -ArgumentList "--quit" -Wait -NoNewWindow
+              if (-not $p.WaitForExit(20000)) { Stop-Process -Id $p.Id -Force; $bad++; Write-Host "$i didn't close"; continue }
+            }
+            if ($p.ExitCode -ne 0) { $bad++; Write-Host "$i ended with $($p.ExitCode)"; Get-Content $crash -ErrorAction SilentlyContinue }
+          }
+          if ($bad) { throw "$bad of 20 starts went wrong" }
+          Write-Host "20 starts, 20 good ends"
+
+      - name: Installer installs, starts, updates and uninstalls (per user, no admin)
+        if: success() || failure()
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem setup/*.exe | Select-Object -First 1
+          $dir = "$env:LOCALAPPDATA\Programs\Lobby Tapes"
+          $key = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\LobbyTapes"
+          $p = Start-Process $setup.FullName -ArgumentList "/S" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "setup exited with $($p.ExitCode)" }
+          if (-not (Test-Path "$dir\LobbyTapes.exe")) { throw "LobbyTapes.exe not installed" }
+          if (-not (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Lobby Tapes.lnk")) { throw "no Start menu shortcut" }
+          $reg = Get-ItemProperty $key
+          Write-Host "Installed: $($reg.DisplayName) $($reg.DisplayVersion), $($reg.EstimatedSize) KB"
+          & "$dir\LobbyTapes.exe" --version | Out-Host
+          # The installed copy starts and keeps running; installing again (an update) closes it first.
+          $app = Start-Process "$dir\LobbyTapes.exe" -PassThru
+          Start-Sleep -Seconds 8
+          if ($app.HasExited) {
+            Get-Content "$env:LOCALAPPDATA\LobbyTapes\logs\crash.log" -ErrorAction SilentlyContinue
+            throw "installed copy exited after start ($($app.ExitCode))"
+          }
+          $p = Start-Process $setup.FullName -ArgumentList "/S" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "update install exited with $($p.ExitCode)" }
+          if (-not $app.HasExited) { Stop-Process -Id $app.Id -Force; throw "the update didn't close the running copy" }
+          Write-Host "Update install closed the running copy and replaced it"
+          # A copy that's stuck can't be asked to close: setup ends it after two minutes.
+          Add-Type -Namespace Win -Name Freeze -MemberDefinition '[DllImport("ntdll.dll")] public static extern int NtSuspendProcess(IntPtr p);'
+          $app = Start-Process "$dir\LobbyTapes.exe" -ArgumentList "--tray" -PassThru
+          Start-Sleep -Seconds 5
+          $null = [Win.Freeze]::NtSuspendProcess($app.Handle)
+          $t = Get-Date
+          $p = Start-Process $setup.FullName -ArgumentList "/S" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "setup over a stuck copy exited with $($p.ExitCode)" }
+          if (-not $app.HasExited) { Stop-Process -Id $app.Id -Force; throw "setup left the stuck copy running" }
+          $app = Start-Process "$dir\LobbyTapes.exe" -ArgumentList "--tray" -PassThru
+          Start-Sleep -Seconds 5
+          if ($app.HasExited) { throw "Lobby Tapes doesn't open after a stuck copy was ended" }
+          Write-Host "Setup got past a stuck copy in $([int]((Get-Date) - $t).TotalSeconds - 5) s"
+          $u = Start-Process "$dir\Uninstall Lobby Tapes.exe" -ArgumentList "/S" -Wait -PassThru
+          Start-Sleep -Seconds 3   # the uninstaller copies itself to TEMP and finishes from there
+          if (Test-Path "$dir\LobbyTapes.exe") { throw "uninstall left LobbyTapes.exe behind" }
+          if (Test-Path $key) { throw "uninstall left the Apps & features entry" }
+          Write-Host "Uninstalled cleanly"
+
+      # Up to build 104 the app was called Game Layers. The real last one, for as long as GitHub keeps it (March 2027).
+      - uses: actions/download-artifact@v4
+        if: success() || failure()
+        continue-on-error: true
+        with:
+          name: GameLayers-Setup-0.1.0-build104
+          path: setup-old
+          run-id: 51160847538
+          github-token: ${{ github.token }}
+      - name: Update from Game Layers keeps settings, recordings and start with Windows
+        if: success() || failure()
+        shell: pwsh
+        run: |
+          $old = Get-ChildItem setup-old/*.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $old) { Write-Host "Build 104 is no longer there: skipped"; exit 0 }
+          $setup = Get-ChildItem setup/*.exe | Select-Object -First 1
+          $local = $env:LOCALAPPDATA; $videos = [Environment]::GetFolderPath("MyVideos")
+          $run = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"
+          if (-not (Test-Path $run)) { New-Item $run | Out-Null }  # some test machines come without it
+          $menu = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs"
+          Remove-Item "$local\LobbyTapes","$local\GameLayers","$videos\LobbyTapes","$videos\GameLayers" -Recurse -Force -ErrorAction SilentlyContinue
+
+          $p = Start-Process $old.FullName -ArgumentList "/S" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "build 104 setup exited with $($p.ExitCode)" }
+          New-Item "$local\GameLayers","$videos\GameLayers\recordings\2026-12-01_2010_lol" -ItemType Directory -Force | Out-Null
+          Set-Content "$local\GameLayers\config.json" '{"storage":{"cap_gb":77}}'
+          Set-Content "$videos\GameLayers\recordings\2026-12-01_2010_lol\recording.mp4" "a match"
+          Set-ItemProperty $run "Game Layers" "`"$local\Programs\Game Layers\GameLayers.exe`" --tray"
+          $app = Start-Process "$local\Programs\Game Layers\GameLayers.exe" -ArgumentList "--tray" -PassThru
+          Start-Sleep -Seconds 8
+          if ($app.HasExited) { throw "build 104 didn't keep running" }
+
+          $p = Start-Process $setup.FullName -ArgumentList "/S" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "setup exited with $($p.ExitCode)" }
+          if (-not $app.HasExited) { Stop-Process -Id $app.Id -Force; throw "the old copy is still running" }
+          if (Test-Path "$local\Programs\Game Layers") { throw "the old program folder is still there" }
+          if (Test-Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\GameLayers") { throw "the old Apps & features entry is still there" }
+          if (Test-Path "$menu\Game Layers.lnk") { throw "the old Start menu shortcut is still there" }
+          if (-not (Test-Path "$menu\Lobby Tapes.lnk")) { throw "no Start menu shortcut" }
+          $r = Get-ItemProperty $run
+          if ($r."Game Layers") { throw "the old start with Windows entry is still there" }
+          if ($r."Lobby Tapes" -notlike "*Lobby Tapes\LobbyTapes.exe*--tray") { throw "start with Windows was lost: $($r.'Lobby Tapes')" }
+
+          $exe = "$local\Programs\Lobby Tapes\LobbyTapes.exe"
+          $app = Start-Process $exe -ArgumentList "--tray" -PassThru
+          Start-Sleep -Seconds 8
+          if ($app.HasExited) { throw "Lobby Tapes exited after start ($($app.ExitCode))" }
+          Start-Process $exe -ArgumentList "--quit" -Wait
+          if (Test-Path "$videos\GameLayers\recordings\2026-12-01_2010_lol") {
+            # Something on this machine held it for longer than the app waits. Nothing is lost then, and the next start has to do it.
+            if (-not (Test-Path "$videos\GameLayers\recordings\2026-12-01_2010_lol\recording.mp4")) { throw "the recording is gone from its old place, and isn't in the new one" }
+            Write-Host "The old recordings folder was in use: starting once more"
+            $app = Start-Process $exe -ArgumentList "--tray" -PassThru
+            Start-Sleep -Seconds 12
+            Start-Process $exe -ArgumentList "--quit" -Wait
+          }
+          if ((Get-Content "$local\LobbyTapes\config.json" -Raw | ConvertFrom-Json).storage.cap_gb -ne 77) { throw "the settings didn't come along" }
+          if ((Get-Content "$videos\LobbyTapes\recordings\2026-12-01_2010_lol\recording.mp4") -ne "a match") { throw "the recordings didn't come along" }
+          if (Test-Path "$local\GameLayers") { throw "the old settings folder is still there" }
+          if (Test-Path "$videos\GameLayers") { throw "the old recordings folder is still there" }
+
+          # Build 104 sometimes got stuck while closing (seen here once): setup still replaces it.
+          Add-Type -Namespace Win -Name Freeze -MemberDefinition '[DllImport("ntdll.dll")] public static extern int NtSuspendProcess(IntPtr p);'
+          Start-Process $old.FullName -ArgumentList "/S" -Wait
+          $app = Start-Process "$local\Programs\Game Layers\GameLayers.exe" -ArgumentList "--tray" -PassThru
+          Start-Sleep -Seconds 5
+          $null = [Win.Freeze]::NtSuspendProcess($app.Handle)
+          $p = Start-Process $setup.FullName -ArgumentList "/S" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "setup over a stuck build 104 exited with $($p.ExitCode)" }
+          if (-not $app.HasExited) { Stop-Process -Id $app.Id -Force; throw "setup left the stuck build 104 running" }
+          if (Test-Path "$local\Programs\Game Layers") { throw "the stuck build 104 left its program folder" }
+          Write-Host "Setup replaced a stuck build 104"
+
+          # The same without the installer: the old copy (unzipped by hand) still runs when Lobby Tapes starts.
+          Start-Process $old.FullName -ArgumentList "/S" -Wait
+          $app = Start-Process "$local\Programs\Game Layers\GameLayers.exe" -ArgumentList "--tray" -PassThru
+          Start-Sleep -Seconds 6
+          Set-ItemProperty $run "Game Layers" "`"$local\Programs\Game Layers\GameLayers.exe`" --tray"
+          $new = Start-Process $exe -ArgumentList "--tray" -PassThru
+          for ($i = 0; $i -lt 60 -and -not $app.HasExited; $i++) { Start-Sleep -Seconds 1 }  # it asks the old copy to quit and waits up to a minute
+          Start-Sleep -Seconds 5
+          if (-not $app.HasExited) { throw "Lobby Tapes left the old copy running next to it" }
+          if ($new.HasExited) { throw "Lobby Tapes didn't keep running" }
+          if ((Get-ItemProperty $run)."Game Layers") { throw "the old start with Windows entry is still there" }
+          Start-Process $exe -ArgumentList "--quit" -Wait
+          Start-Process "$local\Programs\Game Layers\Uninstall Game Layers.exe" -ArgumentList "/S" -Wait
+          Start-Process "$local\Programs\Lobby Tapes\Uninstall Lobby Tapes.exe" -ArgumentList "/S" -Wait
+          Write-Host "Everything came along from Game Layers build 104"
+
+      # A stand-in for GitHub on the same PC: nothing is released for this.
+      - uses: actions/checkout@v4
+        if: success() || failure()
+        with:
+          path: src
+      - uses: actions/download-artifact@v4
+        if: success() || failure()
+        with:
+          name: small-setup-${{ needs.windows.outputs.label }}
+          path: package
+      - name: First setup with its film (small copies of the clips), both routes and pictures
+        if: success() || failure()
+        shell: pwsh
+        run: |
+          if (-not (Test-Path ./client/LobbyTapes.exe)) { Write-Host "Client not built yet"; exit 0 }
+          $env:PATH = "$env:SystemRoot\system32;$env:SystemRoot;$env:SystemRoot\System32\Wbem"
+          $env:LOBBYTAPES_FILM = "1"   # it moves here too, without a real graphics card
+          $film = (Resolve-Path src/tests/film).Path; $logs = "$env:LOCALAPPDATA\LobbyTapes\logs"; $bad = @()
+          foreach ($t in @("setup-clicks", @("--setup-clicks", $film)), @("setup-shots", @("--setup-shots", "$env:RUNNER_TEMP\shots\film", $film))) {
+            Remove-Item "$logs\crash.log" -ErrorAction SilentlyContinue
+            $p = Start-Process ./client/LobbyTapes.exe -ArgumentList $t[1] -PassThru -NoNewWindow
+            if (-not $p.WaitForExit(240000)) { Stop-Process -Id $p.Id -Force; $bad += "$($t[0]) didn't end" }
+            elseif ($p.ExitCode -ne 0) { $bad += "$($t[0]) ended with $($p.ExitCode)" }
+            Get-Content "$logs\$($t[0]).log","$logs\crash.log" -ErrorAction SilentlyContinue
+          }
+          if ($bad) { throw ($bad -join ", ") }
+
+      - name: First-time setup and updates
+        if: success() || failure()
+        shell: pwsh
+        run: |
+          Copy-Item setup/*.exe package/
+          # When a step above stopped halfway it's still installed: that shouldn't fail this one too.
+          $left = "$env:LOCALAPPDATA\Programs\Lobby Tapes\Uninstall Lobby Tapes.exe"
+          if (Test-Path $left) { Stop-Process -Name LobbyTapes -Force -ErrorAction SilentlyContinue; Start-Process $left -ArgumentList "/S" -Wait; Start-Sleep -Seconds 5 }
+          python -X utf8 src/tests/windows_update.py package "$env:RUNNER_TEMP\shots"
+          if ($LASTEXITCODE -ne 0) { throw "updating doesn't work" }
+
+      - name: Screenshots of the Library and Settings (sample matches)
+        if: success() || failure()
+        shell: pwsh
+        run: |
+          if (-not (Test-Path ./client/LobbyTapes.exe)) { Write-Host "Client not built yet"; exit 0 }
+          $env:PATH = "$env:SystemRoot\system32;$env:SystemRoot;$env:SystemRoot\System32\Wbem"
+          $p = Start-Process ./client/LobbyTapes.exe -ArgumentList "--screenshots","$env:RUNNER_TEMP\shots" -Wait -PassThru -NoNewWindow
+          Get-Content "$env:LOCALAPPDATA\LobbyTapes\logs\screenshots.log" -ErrorAction SilentlyContinue
+          Get-ChildItem "$env:RUNNER_TEMP\shots" -ErrorAction SilentlyContinue | Out-Host
+          if ($p.ExitCode -ne 0) { throw "screenshots failed ($($p.ExitCode))" }
+
+      - name: The same pages in the Forest theme, and the theme picker
+        if: success() || failure()
+        shell: pwsh
+        run: |
+          if (-not (Test-Path ./client/LobbyTapes.exe)) { Write-Host "Client not built yet"; exit 0 }
+          $env:PATH = "$env:SystemRoot\system32;$env:SystemRoot;$env:SystemRoot\System32\Wbem"
+          $env:LOBBYTAPES_LOOK = (Resolve-Path src/themes/forest).Path
+          $p = Start-Process ./client/LobbyTapes.exe -ArgumentList "--screenshots","$env:RUNNER_TEMP\shots\forest" -Wait -PassThru -NoNewWindow
+          Select-String -Path "$env:LOCALAPPDATA\LobbyTapes\logs\screenshots.log" -Pattern "ERROR|FAILED|theme|t\d-" -ErrorAction SilentlyContinue
+          if ($p.ExitCode -ne 0) { throw "screenshots failed ($($p.ExitCode))" }
+
+      - name: Upload screenshots
+        if: success() || failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots
+          path: ${{ runner.temp }}/shots
+          if-no-files-found: ignore
+
+      - name: The crew server updates itself, and goes back when a version doesn't run
+        if: success() || failure()
+        shell: pwsh
+        run: |
+          python -X utf8 src/tests/server_update.py server
+          if ($LASTEXITCODE -ne 0) { throw "the server doesn't update itself" }
+
+      - name: Client signs in and uploads to a real server (WinHTTP + device certificate)
+        if: success() || failure()
+        shell: pwsh
+        run: |
+          if (-not (Test-Path ./client/LobbyTapes.exe)) { Write-Host "Client not built yet"; exit 0 }
+          # The lines and passwords made here only open this throwaway server on localhost.
+          $d = "$env:RUNNER_TEMP\gls2"
+          ./server/gl_server.exe --data $d --init --host localhost --port 8443 | Out-Host
+          $line = (./server/gl_server.exe --data $d --setup-code | Select-Object -Last 1).Trim()
+          $srv = Start-Process ./server/gl_server.exe -ArgumentList "--data",$d,"--port","8443" -PassThru -NoNewWindow
+          Start-Sleep -Seconds 3
+          $env:PATH = "$env:SystemRoot\system32;$env:SystemRoot;$env:SystemRoot\System32\Wbem"
+          # The owner and a friend, with one-line invites.
+          $p = Start-Process ./client/LobbyTapes.exe -ArgumentList "--server-test",$line -Wait -PassThru -NoNewWindow
+          Get-Content "$env:LOCALAPPDATA\LobbyTapes\logs\server-test.log" -ErrorAction SilentlyContinue
+          # Someone let in with a setup file.
+          $add = ./server/gl_server.exe --data $d --add-user cy --group "Test crew"
+          $pw = ($add | Select-String 'Temporary password: (\S+)').Matches[0].Groups[1].Value
+          $f = Start-Process ./client/LobbyTapes.exe -ArgumentList "--server-test-file","$d\setup\cy.gl-cert",$pw -Wait -PassThru -NoNewWindow
+          Get-Content "$env:LOCALAPPDATA\LobbyTapes\logs\server-test.log" -ErrorAction SilentlyContinue
+          Get-ChildItem "$d\logs" -Filter *.log | Get-Content -Tail 40 -ErrorAction SilentlyContinue
+          Stop-Process -Id $srv.Id -ErrorAction SilentlyContinue
+          if ($p.ExitCode -ne 0) { throw "server test failed with exit code $($p.ExitCode)" }
+          if ($f.ExitCode -ne 0) { throw "setup file test failed with exit code $($f.ExitCode)" }
+
+  linux-server:
+    name: Linux server
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Install
+        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends libssl-dev ninja-build
+      - name: Build and test
+        run: |
+          cmake -S . -B build/linux -G Ninja -DGL_CLIENT=OFF
+          cmake --build build/linux
+          ./build/linux/tests/gl_tests
+      - name: Package
+        id: pkg
+        run: |
+          tools/package.sh build/linux out linux-x64
+          cat out/label.env >> "$GITHUB_OUTPUT"
+      - name: It updates itself, and goes back when a version doesn't run
+        run: python3 tests/server_update.py out/LobbyTapesServer-${{ steps.pkg.outputs.label }}-linux-x64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LobbyTapesServer-${{ steps.pkg.outputs.label }}-linux-x64
+          path: out/LobbyTapesServer-${{ steps.pkg.outputs.label }}-linux-x64/
+
+  # Only when someone asks for it: "Run workflow" with the release box ticked, or a tag build-<number>.
+  # The app looks at the newest release, so from then on every copy updates to it.
+  release:
+    name: Release
+    if: startsWith(github.ref, 'refs/tags/build-') || (github.event_name == 'workflow_dispatch' && inputs.release)
+    needs: [windows, windows-test, linux-server]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      LABEL: ${{ needs.windows.outputs.label }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: small-setup-${{ needs.windows.outputs.label }}
+          path: package
+      - uses: actions/download-artifact@v4
+        with:
+          name: LobbyTapes-Setup-${{ needs.windows.outputs.label }}
+          path: package
+      - uses: actions/download-artifact@v4
+        with:
+          name: LobbyTapesServer-${{ needs.windows.outputs.label }}-win64
+          path: LobbyTapesServer-${{ needs.windows.outputs.label }}-win64
+      - uses: actions/download-artifact@v4
+        with:
+          name: LobbyTapesServer-${{ needs.windows.outputs.label }}-linux-x64
+          path: LobbyTapesServer-${{ needs.windows.outputs.label }}-linux-x64
+      - name: Put it together
+        run: |
+          N="${LABEL##*build}"
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "build-$N" ]; then
+            echo "The tag says $GITHUB_REF_NAME, but this is build $N"; exit 1
+          fi
+          # An app only updates to a higher number, so an older one would reach nobody.
+          LAST="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2>/dev/null | sed -n 's/^build-//p' || true)"
+          if [ -n "$LAST" ] && [ "$N" -lt "$LAST" ]; then echo "Build $LAST is already out, this is build $N"; exit 1; fi
+          chmod +x LobbyTapesServer-*-linux-x64/gl_server
+          zip -qr "LobbyTapesServer-$LABEL-win64.zip" "LobbyTapesServer-$LABEL-win64"
+          tar czf "LobbyTapesServer-$LABEL-linux-x64.tar.gz" "LobbyTapesServer-$LABEL-linux-x64"
+          python3 tools/make-update.py package release --extra LobbyTapesServer-*.zip LobbyTapesServer-*.tar.gz
+          ls -la release; cat release/update.json release-notes.md
+      # Made here: a draft until everything is up. Made on GitHub's own page: it's there already, so fill it,
+      # with the list (update.json) last. Either way nobody gets half a release.
+      - name: Release
+        env:
+          GH_REPO: ${{ github.repository }}
+        run: |
+          TAG="build-${LABEL##*build}"
+          TITLE="Lobby Tapes $(cat VERSION_NAME)"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            for f in release/*; do [ "$f" = release/update.json ] || gh release upload "$TAG" "$f" --clobber; done
+            gh release upload "$TAG" release/update.json --clobber
+            gh release edit "$TAG" --title "$TITLE" --notes-file release-notes.md
+          else
+            gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "$TITLE" --notes-file release-notes.md release/*
+          fi
+          gh release edit "$TAG" --draft=false --latest

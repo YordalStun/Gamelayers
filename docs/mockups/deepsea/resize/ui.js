@@ -1,0 +1,3 @@
+const {chromium}=require('playwright'),fs=require('fs');(async()=>{const L=fs.readFileSync(process.argv[2],'utf8').trim().split('\n').map(l=>l.split(' '));const b=await chromium.launch(),p=await b.newPage();p.on('pageerror',e=>console.log('ERR',e.message));await p.goto('file://'+__dirname+'/p.html');
+for(const[k,w,h]of L){const f=`${__dirname}/ui/${k}_${w}_${h}.png`;if(fs.existsSync(f))continue;await p.setViewportSize({width:+w,height:+h});await p.evaluate(async([k,w,h])=>{show(k,w,h);await document.fonts.ready},[k,+w,+h]);await p.screenshot({path:f,omitBackground:true})}
+await b.close();console.log('pages',L.length)})()

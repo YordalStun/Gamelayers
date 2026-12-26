@@ -1,0 +1,28 @@
+{
+  "schema": 2,
+  "id": "guild-wars-2",
+  "name": "Guild Wars 2",
+  "version": 1,
+  "min_build": 0,
+  "tells": "When your fights start and how long they took",
+  "runs": ["Gw2-64.exe"],
+  "from": {"link": {"kind": "memory", "name": "MumbleLink", "size": 5460, "make": true, "every_ms": 100}},
+  "vars": {"since": null, "fights": 0},
+  "reads": [{"as": "g", "of": "link", "least": 1160, "take": {"name": ["wstr256", 44], "tick": ["u32", 4], "map": ["u32", 1136], "state": ["u32", 1156]}}],
+  "rules": [
+    {
+      "on": "g",
+      "when": "g.name == 'Guild Wars 2' and became(bit(g.state, 6))",
+      "set": {"since": "now"},
+      "mark": {"label": "Fight", "high": false, "kind": "fight"}
+    },
+    {
+      "on": "g",
+      "when": "g.name == 'Guild Wars 2' and became(not bit(g.state, 6)) and now - since > 45000",
+      "mark": {"label": "Fight won or lost after {lap((now - since) / 1000)}", "high": true, "kind": "fight_end"}
+    },
+    {"on": "g", "when": "became(not bit(g.state, 6))", "set": {"fights": "fights + 1"}}
+  ],
+  "match": {"playing": "g.name == 'Guild Wars 2' and g.map > 0"},
+  "stats": {"fights": "fights"}
+}

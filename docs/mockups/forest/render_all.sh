@@ -1,0 +1,13 @@
+#!/bin/bash
+# Draft-quality render, start to finish. For full quality raise the width (900) and samples (40, 32, 14).
+set -e
+P=./bvenv/bin/python
+$P dl.py; $P build.py; $P path.py
+mkdir -p pan leafs
+$P render.py shadow 1536
+$P render.py plate 1 900 40 plate1.exr
+$P render.py plate 0 900 32 plate0.exr
+$P leaf.py 288 20 leafs 1
+$P render.py range us.npy 81 197 1 900 14 pan
+$P compose.py 0/1 f_take
+$P final.py

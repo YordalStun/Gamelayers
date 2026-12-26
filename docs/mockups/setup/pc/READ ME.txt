@@ -1,0 +1,20 @@
+LOBBY TAPES - RENDER THE WALK
+
+BEFORE
+1. Unpack the zip (right-click, Extract All) and move the folder "walk" to the start of a drive
+   with about 40 GB free, so you get something like C:\walk or D:\walk.
+2. Open RENDER. Windows may ask if you trust it: More info, Run anyway.
+   The first time it gets Blender and the textures (about 1.5 GB). Nothing is installed.
+3. It renders three test pictures and a tiny video. Look at TEST PICTURE, and at the times it shows.
+4. Type 1, 2 or 3 for how fine you want it, press Enter, and leave it.
+   Close it whenever you like, open it again to carry on.
+
+AFTER
+5. WATCH THE WALK is the video to look at. No screens, buttons or sound yet: those go on top here.
+6. Send me what's in the folder SEND THIS BACK:
+   - Open github.com/YordalStun/Lobby-Tapes in your browser and click Releases, then "Draft a new release".
+   - Drop the files from SEND THIS BACK on "Attach binaries", and wait until they're all up.
+   - Click "Save draft". Not "Publish": a draft is only visible to you and me.
+   - Tell me it's there.
+
+Keep this folder until you have the finished video. To remove everything, delete the folder.

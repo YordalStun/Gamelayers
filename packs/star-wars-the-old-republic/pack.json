@@ -1,0 +1,64 @@
+{
+  "schema": 2,
+  "id": "star-wars-the-old-republic",
+  "name": "Star Wars: The Old Republic",
+  "version": 1,
+  "min_build": 0,
+  "tells": "Fights, bosses, players you beat, and your deaths",
+  "runs": ["swtor.exe"],
+  "guide": {
+    "steps": [
+      {
+        "text": "In the game press Ctrl + O to open Preferences and go to Combat Logging.",
+        "draw": {"title": "Preferences", "rows": [["Controls", ""], ["User Interface", ""], ["Combat Logging", "Open this", 1]]}
+      },
+      {
+        "text": "Tick Enable Combat Logging To File and click Apply.",
+        "draw": {"title": "Combat Logging", "rows": [["Enable Combat Logging To File", "✓", 1], ["Apply", "Click this", 1]]}
+      }
+    ]
+  },
+  "from": {
+    "log": {
+      "kind": "log",
+      "files": ["{documents}/Star Wars - The Old Republic/CombatLogs/combat_*.txt"],
+      "time": "^\\[(\\d\\d):(\\d\\d):(\\d\\d)\\.(\\d{3})\\]"
+    }
+  },
+  "vars": {"me": null, "area": null, "since": null, "kills": 0, "deaths": 0},
+  "rules": [
+    {
+      "on": "log",
+      "has": "[AreaEntered ",
+      "line": "\\] \\[@([^#|\\]]+)#.*\\[AreaEntered \\{\\d+\\}: ([^{]+?) \\{",
+      "old": true,
+      "set": {"me": "$1", "area": "$2"}
+    },
+    {"on": "log", "has": "[AreaEntered ", "line": "\\[AreaEntered \\{\\d+\\}: ([^{]+?) \\{", "mark": {"label": "{$1}", "high": false, "kind": "area"}},
+    {"on": "log", "has": ": EnterCombat {", "gap_ms": 3000, "set": {"since": "now"}, "mark": {"label": "Fight", "high": false, "kind": "fight"}},
+    {
+      "on": "log",
+      "has": ": Death {",
+      "line": "\\] \\[@%me%#[^\\]]*\\] \\[=\\] .*: Death \\{|\\] \\[[^\\]]*\\] \\[@%me%#[^\\]]*\\] .*: Death \\{",
+      "set": {"deaths": "deaths + 1"},
+      "mark": {"label": "Died", "high": true, "kind": "death"}
+    },
+    {
+      "on": "log",
+      "has": ": Death {",
+      "line": "\\] \\[@%me%#[^\\]]*\\] \\[@([^#|\\]]+)#[^\\]]*\\] .*: Death \\{",
+      "set": {"kills": "kills + 1"},
+      "mark": {"label": "Beat {$1}", "high": true, "kind": "kill"}
+    },
+    {
+      "on": "log",
+      "has": ": Death {",
+      "line": "\\] \\[[^\\]]*\\] \\[([^@={\\]][^{\\]]*?) \\{[^\\]]*\\((?:\\d+)/(\\d+)\\)\\] .*: Death \\{",
+      "when": "number($2) > 3000000",
+      "mark": {"label": "{$1} beaten", "high": true, "kind": "boss"},
+      "sync": "boss {$1}"
+    },
+    {"on": "log", "has": ": Death {", "line": "\\] \\[@([^#|\\]]+)#[^\\]]*\\] .*: Death \\{", "sync": "death {$1}"}
+  ],
+  "stats": {"kills": "kills", "deaths": "deaths"}
+}

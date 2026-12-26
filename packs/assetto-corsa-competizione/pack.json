@@ -1,0 +1,66 @@
+{
+  "schema": 2,
+  "id": "assetto-corsa-competizione",
+  "name": "Assetto Corsa Competizione",
+  "version": 1,
+  "min_build": 0,
+  "tells": "Best laps, places won, crashes, pit stops and the finish",
+  "runs": ["AC2-Win64-Shipping.exe"],
+  "from": {
+    "graphics": {"kind": "memory", "name": "Local\\acpmf_graphics", "size": 1024, "every_ms": 100},
+    "physics": {"kind": "memory", "name": "Local\\acpmf_physics", "size": 512, "every_ms": 40}
+  },
+  "vars": {"pos": null, "laps": 0, "best": null},
+  "reads": [
+    {
+      "as": "g",
+      "of": "graphics",
+      "least": 164,
+      "take": {
+        "status": ["i32", 4],
+        "session": ["i32", 8],
+        "laps": ["i32", 132],
+        "pos": ["i32", 136],
+        "cur": ["i32", 140],
+        "last": ["i32", 144],
+        "best": ["i32", 148],
+        "left": ["f32", 152],
+        "pit": ["i32", 160]
+      }
+    },
+    {"as": "car", "of": "physics", "least": 32, "take": {"speed": ["f32", 28]}}
+  ],
+  "rules": [
+    {
+      "on": "g",
+      "when": "changed(g.best) and g.best > 0 and g.best < 3600000 and g.status == 2",
+      "mark": {"label": "Best lap {lap(g.best / 1000)}", "high": true, "kind": "lap"}
+    },
+    {
+      "on": "g",
+      "when": "g.status == 2 and g.session == 2 and fell(g.pos) and g.pos > 0 and g.laps + g.cur / 1000 > 0",
+      "gap_ms": 3000,
+      "mark": {"label": "Up to P{g.pos}", "high": "g.pos == 1", "kind": "place"}
+    },
+    {"on": "g", "when": "became(g.pit) and g.status == 2", "mark": {"label": "In the pits", "high": false, "kind": "pit"}},
+    {
+      "on": "g",
+      "when": "g.status == 2 and g.session == 2 and became(g.left <= 0)",
+      "mark": {"label": "Time is up, P{g.pos}", "high": "g.pos <= 3", "kind": "end"}
+    },
+    {
+      "on": "car",
+      "when": "g.status == 2 and high(car.speed, 400) - car.speed > 50",
+      "gap_ms": 8000,
+      "mark": {"label": "Crash at {round(high(car.speed, 400))} km/h", "high": true, "kind": "crash", "back_ms": 300}
+    },
+    {
+      "on": "g",
+      "when": "g.status == 2 and g.pos > 0",
+      "set": {"pos": "g.pos", "laps": "g.laps", "best": "if(g.best > 0 and g.best < 3600000, lap(g.best / 1000), nothing)"}
+    }
+  ],
+  "match": {"playing": "g.status == 2 or g.status == 3"},
+  "clock": {"on": "g", "when": "g.status == 2 and g.left > 1000", "ms": "0 - g.left", "key": "session {g.session}"},
+  "stats": {"position": "pos", "laps": "laps", "best_lap": "best"}
+}

@@ -1,0 +1,12 @@
+# Cross toolchain: build Windows x64 binaries on Linux with MinGW-w64 (posix threads).
+set(CMAKE_SYSTEM_NAME Windows)
+set(CMAKE_SYSTEM_PROCESSOR x86_64)
+set(_p x86_64-w64-mingw32)
+find_program(CMAKE_C_COMPILER NAMES ${_p}-gcc-posix ${_p}-gcc REQUIRED)
+find_program(CMAKE_CXX_COMPILER NAMES ${_p}-g++-posix ${_p}-g++ REQUIRED)
+find_program(CMAKE_RC_COMPILER NAMES ${_p}-windres REQUIRED)
+set(CMAKE_FIND_ROOT_PATH /usr/${_p})
+set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
+set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
+set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
+set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE ONLY)

@@ -1,0 +1,63 @@
+{
+  "schema": 2,
+  "id": "iracing",
+  "name": "iRacing",
+  "version": 1,
+  "min_build": 0,
+  "tells": "Best laps, places won, incidents, crashes and the chequered flag",
+  "runs": ["iRacingSim64DX11.exe", "iRacingSim64DX12.exe"],
+  "from": {"sim": {"kind": "irsdk", "every_ms": 50}},
+  "vars": {"pos": null, "inc": 0, "laps": 0, "best": null},
+  "reads": [
+    {
+      "as": "s",
+      "of": "sim",
+      "take": {
+        "time": "/SessionTime",
+        "uid": "/SessionUniqueID",
+        "num": "/SessionNum",
+        "state": "/SessionState",
+        "on": "/IsOnTrack",
+        "pos": "/PlayerCarPosition",
+        "laps": "/LapCompleted",
+        "last": "/LapLastLapTime",
+        "best": "/LapBestLapTime",
+        "inc": "/PlayerCarMyIncidentCount",
+        "pit": "/OnPitRoad",
+        "speed": "/Speed"
+      }
+    }
+  ],
+  "rules": [
+    {"on": "s", "when": "became(s.state == 4) and s.on", "mark": {"label": "Green flag", "high": false, "kind": "start"}},
+    {"on": "s", "when": "became(s.state == 5)", "mark": {"label": "Chequered flag", "high": true, "kind": "end"}},
+    {"on": "s", "when": "changed(s.best) and s.best > 0", "mark": {"label": "Best lap {lap(s.best)}", "high": true, "kind": "lap"}},
+    {
+      "on": "s",
+      "when": "rose(s.inc)",
+      "mark": {"label": "Incident +{s.inc - was(s.inc)}x", "high": "s.inc - was(s.inc) >= 4", "kind": "incident", "back_ms": 500}
+    },
+    {
+      "on": "s",
+      "when": "s.on and s.time > 3 and high(s.speed, 400) - s.speed > 15",
+      "gap_ms": 8000,
+      "mark": {"label": "Crash at {round(high(s.speed, 400) * 3.6)} km/h", "high": true, "kind": "crash", "back_ms": 300}
+    },
+    {
+      "on": "s",
+      "when": "s.state == 4 and s.on and fell(s.pos) and s.pos > 0",
+      "gap_ms": 3000,
+      "mark": {"label": "Up to P{s.pos}", "high": "s.pos == 1", "kind": "place"}
+    },
+    {"on": "s", "when": "became(s.pit) and s.on", "mark": {"label": "In the pits", "high": false, "kind": "pit"}},
+    {"on": "s", "when": "changed(s.num)", "set": {"inc": 0}},
+    {
+      "on": "s",
+      "when": "known(s.pos) and s.pos > 0",
+      "set": {"pos": "s.pos", "inc": "s.inc", "laps": "s.laps", "best": "if(s.best > 0, lap(s.best), nothing)"}
+    }
+  ],
+  "match": {"playing": "known(s.time)", "id": "{s.uid}"},
+  "clock": {"on": "s", "when": "s.time > 0 and s.uid > 0", "ms": "s.time * 1000", "key": "{s.uid} {s.num}", "unique": true},
+  "stats": {"position": "pos", "incidents": "inc", "laps": "laps", "best_lap": "best"}
+}

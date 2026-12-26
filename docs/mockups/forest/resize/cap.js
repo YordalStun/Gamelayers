@@ -1,0 +1,6 @@
+const {chromium}=require('playwright'),fs=require('fs');const [,,mode,a,b]=process.argv;(async()=>{const br=await chromium.launch();const p=await br.newPage({viewport:{width:1920,height:1080}});p.on('pageerror',e=>console.log('ERR',e.message));await p.goto('file://'+__dirname+'/r.html');await p.evaluate(()=>document.fonts.ready);
+if(mode=='look'){for(const t of a.split(',')){await p.evaluate(t=>at(t),+t);await p.screenshot({path:`${__dirname}/look_${t}.png`})}}
+else{fs.mkdirSync(__dirname+'/fr',{recursive:true});const imgs=fs.readdirSync(__dirname+'/bg').length;
+ await p.evaluate(async n=>{window.B=[];for(let i=0;i<n;i++){const m=new Image();m.src=`bg/${String(i).padStart(3,'0')}.jpg`;await m.decode();B.push(m)}const g=document.getElementById('bg'),c=document.createElement('canvas');c.id='bg';c.width=1600;c.height=900;g.replaceWith(c);const x=c.getContext('2d');window.bgAt=t=>{const f=Math.min(t*5,n-1.001),i=Math.floor(f);x.globalAlpha=1;x.drawImage(B[i],0,0);x.globalAlpha=f-i;x.drawImage(B[Math.min(i+1,n-1)],0,0)}},imgs);
+ for(let i=+a;i<+b;i++){await p.evaluate(t=>{at(t);bgAt(t)},i/30);await p.screenshot({path:`${__dirname}/fr/${String(i).padStart(4,'0')}.jpg`,type:'jpeg',quality:94})}}
+await br.close()})()

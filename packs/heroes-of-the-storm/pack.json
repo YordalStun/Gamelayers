@@ -1,0 +1,61 @@
+{
+  "schema": 2,
+  "id": "heroes-of-the-storm",
+  "name": "Heroes of the Storm",
+  "version": 1,
+  "min_build": 198,
+  "tells": "Your takedowns and deaths, win or loss, from the replay the game saves",
+  "note": "The moments show up a few seconds after each match, when the game saves its replay.",
+  "runs": ["HeroesOfTheStorm_x64.exe", "HeroesOfTheStorm.exe"],
+  "from": {"replay": {"kind": "replay", "format": "storm", "files": ["{documents}/Heroes of the Storm/Accounts/*/*/Replays/Multiplayer/*.StormReplay"]}},
+  "vars": {"kills": 0, "deaths": 0, "games": 0, "wins": 0},
+  "reads": [
+    {
+      "as": "r",
+      "of": "replay",
+      "take": {
+        "event": "/event",
+        "id": "/id",
+        "map": "/map",
+        "loop": "/loop",
+        "hero": "/hero",
+        "victim": "/victim",
+        "victim_hero": "/victim_hero",
+        "mine": "/mine",
+        "by_me": "/by_me",
+        "won": "/won"
+      }
+    }
+  ],
+  "rules": [
+    {"on": "r", "when": "r.event == 'start'", "mark": {"label": "{r.map}{if(known(r.hero), ' as ' + r.hero, '')}", "high": false, "kind": "start"}},
+    {
+      "on": "r",
+      "when": "r.event == 'death' and r.by_me",
+      "set": {"kills": "kills + 1"},
+      "mark": {
+        "label": "Takedown: {r.victim_hero}",
+        "high": true,
+        "kind": "kill",
+        "back_ms": 300,
+        "detail": {"who": "r.victim"},
+        "streak": {"ms": 12000, "2": "Double takedown", "3": "Triple takedown", "4": "Quadra takedown", "5": "Penta takedown"}
+      }
+    },
+    {
+      "on": "r",
+      "when": "r.event == 'death' and r.mine",
+      "set": {"deaths": "deaths + 1"},
+      "mark": {"label": "Died", "high": false, "kind": "death", "back_ms": 300}
+    },
+    {
+      "on": "r",
+      "when": "r.event == 'end'",
+      "set": {"games": "games + 1", "wins": "wins + if(known(r.won), r.won, 0)"},
+      "mark": {"label": "{if(known(r.won), if(r.won, 'Won the match', 'Lost the match'), 'Match over')}", "high": "known(r.won) and r.won", "kind": "end"}
+    },
+    {"on": "r", "sync": "{r.id} {r.loop}", "unique": true}
+  ],
+  "match": {"playing": "known(r.id)", "id": "{r.id}"},
+  "stats": {"takedowns": "kills", "deaths": "deaths", "games": "games", "wins": "wins"}
+}

@@ -1,0 +1,9 @@
+{
+  "feed": [
+    {"t": 10000, "json": "replay", "data": {"event": "start", "map": "Prokhorovka", "me": "Bob", "vehicle": "ussr-T-34"}},
+    {"t": 400000, "json": "replay", "data": {"event": "end", "map": "Prokhorovka", "me": "Bob", "vehicle": "ussr-T-34"}}
+  ],
+  "marks": ["0:10.0 Battle: Prokhorovka", "6:40.0 Battle over"],
+  "stats": {"battles": 1},
+  "shared": 1
+}

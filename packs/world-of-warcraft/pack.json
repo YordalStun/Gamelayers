@@ -1,0 +1,71 @@
+{
+  "schema": 2,
+  "id": "world-of-warcraft",
+  "name": "World of Warcraft",
+  "version": 1,
+  "min_build": 0,
+  "tells": "Bosses beaten or lost, your deaths, Mythic+ runs and arena",
+  "runs": ["Wow.exe"],
+  "guide": {
+    "steps": [
+      {
+        "text": "In the game type this in the chat and press Enter. Do it every time you start playing.",
+        "copy": "/combatlog",
+        "draw": {"title": "Chat", "rows": [["Say:", "/combatlog", 1], ["", "Combat being logged to Logs\\WoWCombatLog.txt"]]}
+      },
+      {
+        "text": "For everything in it: Options, System, Network, tick Advanced Combat Logging.",
+        "draw": {"title": "Network", "rows": [["Optimize Network for Speed", ""], ["Advanced Combat Logging", "✓", 1]]}
+      }
+    ]
+  },
+  "from": {"log": {"kind": "log", "files": ["{game}/Logs/WoWCombatLog*.txt"], "time": "^\\d+/\\d+(?:/\\d+)?\\s+(\\d\\d):(\\d\\d):(\\d\\d)\\.(\\d+)"}},
+  "vars": {"bosses": 0, "deaths": 0, "kills": 0},
+  "rules": [
+    {
+      "on": "log",
+      "has": "ENCOUNTER_START,",
+      "line": "ENCOUNTER_START,(\\d+),\"([^\"]*)\"",
+      "mark": {"label": "{$2}: pull", "high": false, "kind": "start"},
+      "sync": "pull {$1}"
+    },
+    {
+      "on": "log",
+      "has": "ENCOUNTER_END,",
+      "line": "ENCOUNTER_END,(\\d+),\"([^\"]*)\",\\d+,\\d+,([01])",
+      "set": {"bosses": "bosses + number($3)"},
+      "mark": {"label": "{$2}{if($3 == '1', ' beaten', ': wiped')}", "high": "$3 == '1'", "kind": "boss"},
+      "sync": "end {$1}"
+    },
+    {
+      "on": "log",
+      "has": "UNIT_DIED,",
+      "line": "UNIT_DIED,(?:[^,]*,){4}(Player-[^,]*),\"[^\"]*\",0x5[0-9a-f]*1,",
+      "set": {"deaths": "deaths + 1"},
+      "mark": {"label": "Died", "high": true, "kind": "death"},
+      "sync": "died {$1}"
+    },
+    {"on": "log", "has": "UNIT_DIED,", "line": "UNIT_DIED,(?:[^,]*,){4}(Player-[^,]*),\"[^\"]*\",0x5[0-9a-f]*[24],", "sync": "died {$1}"},
+    {
+      "on": "log",
+      "has": "PARTY_KILL,",
+      "line": "PARTY_KILL,[^,]*,\"[^\"]*\",0x5[0-9a-f]*1,[^,]*,Player-[^,]*,\"([^\"-]*)",
+      "set": {"kills": "kills + 1"},
+      "mark": {"label": "Beat {$1}", "high": true, "kind": "kill"}
+    },
+    {
+      "on": "log",
+      "has": "CHALLENGE_MODE_START,",
+      "line": "CHALLENGE_MODE_START,\"([^\"]*)\",\\d+,\\d+,(\\d+)",
+      "mark": {"label": "{$1} +{$2}", "high": false, "kind": "start"},
+      "sync": "key {$1} {$2}"
+    },
+    {
+      "on": "log",
+      "has": "CHALLENGE_MODE_END,",
+      "line": "CHALLENGE_MODE_END,\\d+,1,(\\d+)",
+      "mark": {"label": "Finished a +{$1}", "high": true, "kind": "end"}
+    }
+  ],
+  "stats": {"bosses": "bosses", "deaths": "deaths", "kills": "kills"}
+}

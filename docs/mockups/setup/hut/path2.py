@@ -1,0 +1,14 @@
+# the way on: along the forest path, up to the hut, through the door, to the fire -> walk2.npy (x,y,z,yaw,pitch,u) every 5 cm
+import numpy as np,math; from scipy.interpolate import CubicSpline as CS; from scipy.ndimage import gaussian_filter1d as gf
+O=np.load('../setup/walk.npy'); OX,OY,HD,FZ=np.load('hut.npy'); w=lambda x,y:np.array([OX+x*math.cos(HD)+y*math.sin(HD),OY-x*math.sin(HD)+y*math.cos(HD)]); S=lambda x:np.clip(x,0,1)**2*(3-2*np.clip(x,0,1))
+def hgt(x,y): px=.9*np.sin(y*.16+.4)+.05*y-.1; dd=np.abs(x-px); h=.22*np.sin(x*.31+1)*np.cos(y*.27)+.10*np.sin(x*.9+y*.6)+.05*np.sin(x*2.1-y*1.7); b=np.clip((dd-.7)/3.2,0,1); b=b*b*(3-2*b); return h*(.25+.75*b)+.42*b+.05*np.clip(np.abs(x)-7,0,30)
+A=O[O[:,5]<=18.6][::12,:2]; K=np.array([w(*p) for p in((-3.35,-6.3),(-1.95,-4.7),(-.78,-3.3),(-.12,-2.0),(0,-.95),(.02,-.1),(.32,.42))]); p=np.r_[A,K]; s=np.r_[0,np.cumsum(np.hypot(*np.diff(p,axis=0).T))]; c=CS(s,p); f=c(np.linspace(0,s[-1],6000)); s=np.r_[0,np.cumsum(np.hypot(*np.diff(f,axis=0).T))]; n=int(s[-1]/.05)+1; u=np.linspace(0,s[-1],n); Q=np.c_[np.interp(u,s,f[:,0]),np.interp(u,s,f[:,1])]
+L=np.c_[(Q[:,0]-OX)*math.cos(HD)-(Q[:,1]-OY)*math.sin(HD),(Q[:,0]-OX)*math.sin(HD)+(Q[:,1]-OY)*math.cos(HD)]; y=L[:,1]
+g=np.array([hgt(*q) for q in Q]); z=gf(g,20)+1.42; up=S((y+2.9)/2.2); z=z*(1-up)+(FZ+1.60)*up; z[:200]=np.interp(u[:200],O[:,5],O[:,2]); z=gf(z,6,mode='nearest')
+oy=np.interp(u,O[:,5],O[:,3]); op=np.interp(u,O[:,5],O[:,4]); k=S((y+5.2)/4.6)[:,None]; t0=np.r_[w(.0,.0),FZ+1.95]; t1=np.r_[w(.32-.0524*5,5.42),FZ+.98]; tm=np.r_[w(-.1,2.6),FZ+1.40]; T=(1-k)**2*t0+2*k*(1-k)*tm+k*k*t1; d=T-np.c_[Q,z]; ya=np.degrees(np.arctan2(d[:,0],d[:,1])); pi=np.degrees(np.arctan2(d[:,2],np.hypot(d[:,0],d[:,1]))); a=S((u-14.6)/4.0); yaw=oy*(1-a)+ya*a; pit=op*(1-a)+pi*a; yaw=gf(yaw,8,mode='nearest'); pit=gf(pit,8,mode='nearest')
+E1=len(u)-1; R=np.c_[Q,z,yaw,pit,u]
+# the last bit: to the fire, and down into a seat
+m=36; v=np.linspace(0,1,m+1)[1:]; a0=R[-1]; e=np.r_[w(-.32,2.05),FZ+1.24,math.degrees(HD)-4.5,-4.]; bow=np.r_[w(.22,1.35),0][:2]; q=np.zeros((m,6)); q[:,:2]=((1-v)**2)[:,None]*a0[:2]+(2*v*(1-v))[:,None]*bow+(v**2)[:,None]*e[:2]; q[:,2]=a0[2]+(e[2]-a0[2])*S(v*1.0); 
+for i in(3,4): q[:,i]=a0[i]+(e[i]-a0[i])*S(v)
+q[:,5]=a0[5]+v*np.hypot(*(e[:2]-a0[:2]))*1.12; R=np.r_[R,q]; n0=len(R); st=[int(np.argmin(np.abs(R[:E1,5]-x))) for x in(13.2,16.1,19.0)]+[E1,len(R)-1]; print('stops',st,[[round(float(x),2) for x in R[i]] for i in st]); dr=np.argmin(np.abs(y)); print('door at',dr,R[dr].round(2),'len',R[-1,5].round(2),'turn/m',np.abs(np.diff(R[:E1,3])/np.diff(R[:E1,5])).max().round(1)); np.save('stops.npy',st)
+k=np.linspace(0,1,9); a=R[st[2]].copy(); q=np.tile(a,(9,1)); q[:,3]=a[3]+(8.-a[3])*k; q[:,4]=a[4]+(35.-a[4])*k; q[:,5]=40+k*2; np.save('walk2.npy',np.r_[R,q]); print('all',n0,'look up from',n0)      # last nine: looking up into the light

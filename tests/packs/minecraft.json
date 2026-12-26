@@ -1,0 +1,15 @@
+{
+  "feed": [
+    {"t": 0, "line": "log", "text": "[11:58:01] [Render thread/INFO]: Setting user: Bob_7", "old": true},
+    {"t": 2000, "line": "log", "text": "[12:00:02] [Render thread/INFO]: [System] [CHAT] Ann joined the game"},
+    {"t": 9000, "line": "log", "text": "[12:00:09] [Render thread/INFO]: [System] [CHAT] Bob_7 was slain by Zombie"},
+    {"t": 15000, "line": "log", "text": "[12:00:15] [Render thread/INFO]: [CHAT] Ann was slain by Bob_7 using [Sword]"},
+    {"t": 20000, "line": "log", "text": "[12:00:20] [Render thread/INFO]: [CHAT] Bob_7 has made the advancement [Acquire Hardware]"},
+    {"t": 25000, "line": "log", "text": "[12:00:25] [Render thread/INFO]: [CHAT] <Ann> Bob_7 was slain by me"},
+    {"t": 26000, "line": "log", "text": "[12:00:26] [Render thread/INFO]: [CHAT] Bob_77 drowned"},
+    {"t": 30000, "line": "log", "text": "[12:00:30] [Render thread/INFO]: [CHAT] Bob_7 fell from a high place"}
+  ],
+  "marks": ["0:09.0 You were slain by Zombie !", "0:15.0 Beat Ann !", "0:20.0 Acquire Hardware !", "0:30.0 You fell from a high place !"],
+  "stats": {"deaths": 2, "kills": 1},
+  "shared": 6
+}

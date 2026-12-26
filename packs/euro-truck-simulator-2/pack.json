@@ -1,0 +1,89 @@
+{
+  "schema": 2,
+  "id": "euro-truck-simulator-2",
+  "name": "Euro Truck Simulator 2",
+  "version": 1,
+  "min_build": 198,
+  "tells": "Jobs, deliveries, fines, crashes and your top speed",
+  "note": "The first time, the game says that it uses SDK features. That is this pack: press OK.",
+  "runs": ["eurotrucks2.exe"],
+  "setup": [{"kind": "add_on", "name": "truck"}],
+  "from": {"truck": {"kind": "udp", "port": 29173, "json": true}},
+  "vars": {"cargo": null, "city": null, "to": "", "jobs": 0, "earned": 0, "fines": 0, "top": 0},
+  "reads": [
+    {"as": "t", "of": "truck", "when": "event == 'tick'", "take": {"event": "/event", "speed": "/speed", "damage": "/damage"}},
+    {
+      "as": "e",
+      "of": "truck",
+      "when": "event != 'tick'",
+      "take": {
+        "event": "/event",
+        "cargo": "/cargo",
+        "from": "/source.city",
+        "to": "/destination.city",
+        "income": "/income",
+        "revenue": "/revenue",
+        "km": "/distance.km",
+        "offence": "/fine.offence",
+        "fine": "/fine.amount",
+        "target": "/target.name",
+        "penalty": "/cancel.penalty"
+      }
+    }
+  ],
+  "names": {
+    "crash": "a crash",
+    "avoid_sleeping": "not sleeping",
+    "wrong_way": "driving on the wrong side",
+    "speeding_camera": "speeding (camera)",
+    "no_lights": "no lights",
+    "red_signal": "a red light",
+    "avoid_weighing": "skipping the weigh station",
+    "speeding": "speeding",
+    "illegal_trailer": "an illegal trailer",
+    "avoid_inspection": "skipping an inspection",
+    "illegal_border_crossing": "crossing the border illegally",
+    "hard_shoulder_violation": "using the hard shoulder",
+    "damaged_vehicle_usage": "a damaged truck",
+    "generic": "something"
+  },
+  "rules": [
+    {
+      "on": "e",
+      "when": "e.event == 'job' and known(e.cargo) and known(e.to) and e.cargo != '' and e.to + ' ' + e.cargo != to",
+      "set": {"cargo": "e.cargo", "city": "e.to", "to": "e.to + ' ' + e.cargo"},
+      "mark": {"label": "Job: {e.cargo} to {e.to}", "high": false, "kind": "start"}
+    },
+    {
+      "on": "e",
+      "when": "e.event == 'job.delivered'",
+      "set": {"jobs": "jobs + 1", "earned": "earned + e.revenue", "to": "''"},
+      "mark": {
+        "label": "Delivered{if(known(cargo), ' the ' + cargo + ' to ' + city, '')}",
+        "high": true,
+        "kind": "end",
+        "detail": {"revenue": "e.revenue", "km": "round(e.km)"}
+      }
+    },
+    {"on": "e", "when": "e.event == 'job.cancelled'", "set": {"to": "''"}, "mark": {"label": "Job cancelled", "high": false, "kind": "loss"}},
+    {
+      "on": "e",
+      "when": "e.event == 'player.fined'",
+      "set": {"fines": "fines + 1"},
+      "mark": {"label": "Fined for {name(e.offence)}", "high": false, "kind": "penalty", "detail": {"fine": "e.fine"}}
+    },
+    {
+      "on": "e",
+      "when": "e.event == 'player.use.ferry' or e.event == 'player.use.train'",
+      "mark": {"label": "Took the {if(e.event == 'player.use.ferry', 'ferry', 'train')} to {e.target}", "high": false, "kind": "area"}
+    },
+    {
+      "on": "t",
+      "when": "t.damage - low(t.damage, 1500) >= 0.01",
+      "gap_ms": 8000,
+      "mark": {"label": "Crash at {round(high(t.speed, 1500) * 3.6)} km/h", "high": "high(t.speed, 1500) > 8", "kind": "crash", "back_ms": 600}
+    },
+    {"on": "t", "when": "t.speed * 3.6 > top", "set": {"top": "round(t.speed * 3.6)"}}
+  ],
+  "stats": {"deliveries": "jobs", "earned": "earned", "fines": "fines", "top_speed_kmh": "top"}
+}

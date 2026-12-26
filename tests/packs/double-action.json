@@ -1,0 +1,24 @@
+{
+  "answers": {"me": "Bob"},
+  "feed": [
+    {"t": 1000, "line": "log", "text": "Map: pl_upward"},
+    {"t": 9000, "line": "log", "text": "Bob killed Ann with scattergun."},
+    {"t": 10000, "line": "log", "text": "Bob killed Eve Two with tf_projectile_rocket. (crit)"},
+    {"t": 12000, "line": "log", "text": "Bob killed Cy with scattergun."},
+    {"t": 20000, "line": "log", "text": "Ann killed Bob with sniperrifle."},
+    {"t": 25000, "line": "log", "text": "Bobby killed Ann with bat."},
+    {"t": 30000, "line": "log", "text": "Bob suicided."},
+    {"t": 31000, "line": "log", "text": "Eve : Bob killed me with bat."}
+  ],
+  "marks": [
+    "0:01.0 Playing pl_upward",
+    "0:09.0 Killed Ann !",
+    "0:10.0 Crit on Eve Two !",
+    "0:12.0 Killed Cy !",
+    "0:12.0 Triple kill !",
+    "0:20.0 Killed by Ann",
+    "0:30.0 Died"
+  ],
+  "stats": {"kills": 3, "deaths": 2},
+  "shared": 6
+}

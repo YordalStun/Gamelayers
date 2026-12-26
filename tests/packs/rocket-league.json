@@ -1,0 +1,115 @@
+{
+  "feed": [
+    {"t": 0, "json": "api", "data": {"Event": "MatchCreated", "Data": "{\"MatchGuid\": \"A1B2C3D4E5F6\"}"}},
+    {
+      "t": 1000,
+      "json": "api",
+      "data": {
+        "Event": "UpdateState",
+        "Data": "{\"MatchGuid\": \"A1B2C3D4E5F6\", \"Players\": [{\"Name\": \"Ann\", \"TeamNum\": 1, \"Goals\": 0, \"Assists\": 0, \"Saves\": 3, \"Shots\": 2, \"Demos\": 0, \"Score\": 90}, {\"Name\": \"Bob\", \"TeamNum\": 0, \"Goals\": 0, \"Assists\": 0, \"Saves\": 0, \"Shots\": 0, \"Demos\": 0, \"Score\": 0}], \"Game\": {\"Teams\": [{\"Name\": \"Blue\", \"TeamNum\": 0, \"Score\": 0}, {\"Name\": \"Orange\", \"TeamNum\": 1, \"Score\": 0}], \"TimeSeconds\": 180, \"bReplay\": false, \"bHasWinner\": false, \"Winner\": \"\", \"Arena\": \"Stadium_P\", \"Target\": {\"Name\": \"Bob\"}}}"
+      }
+    },
+    {
+      "t": 4000,
+      "json": "api",
+      "data": {"Event": "ClockUpdatedSeconds", "Data": "{\"MatchGuid\": \"A1B2C3D4E5F6\", \"TimeSeconds\": 300, \"bOvertime\": false}"}
+    },
+    {"t": 5000, "json": "api", "data": {"Event": "RoundStarted", "Data": "{\"MatchGuid\": \"A1B2C3D4E5F6\"}"}},
+    {
+      "t": 5000,
+      "json": "api",
+      "data": {"Event": "ClockUpdatedSeconds", "Data": "{\"MatchGuid\": \"A1B2C3D4E5F6\", \"TimeSeconds\": 299, \"bOvertime\": false}"}
+    },
+    {
+      "t": 20000,
+      "json": "api",
+      "data": {
+        "Event": "GoalScored",
+        "Data": "{\"MatchGuid\": \"A1B2C3D4E5F6\", \"GoalSpeed\": 1287.4, \"GoalTime\": 15, \"Scorer\": {\"Name\": \"Bob\", \"Shortcut\": 1, \"TeamNum\": 0}, \"Assister\": {\"Name\": \"Cy\", \"Shortcut\": 1, \"TeamNum\": 0}}"
+      }
+    },
+    {
+      "t": 20100,
+      "json": "api",
+      "data": {
+        "Event": "UpdateState",
+        "Data": "{\"MatchGuid\": \"A1B2C3D4E5F6\", \"Players\": [{\"Name\": \"Ann\", \"TeamNum\": 1, \"Goals\": 0, \"Assists\": 0, \"Saves\": 3, \"Shots\": 2, \"Demos\": 0, \"Score\": 90}, {\"Name\": \"Bob\", \"TeamNum\": 0, \"Goals\": 1, \"Assists\": 0, \"Saves\": 0, \"Shots\": 1, \"Demos\": 0, \"Score\": 100}], \"Game\": {\"Teams\": [{\"Name\": \"Blue\", \"TeamNum\": 0, \"Score\": 1}, {\"Name\": \"Orange\", \"TeamNum\": 1, \"Score\": 0}], \"TimeSeconds\": 180, \"bReplay\": false, \"bHasWinner\": false, \"Winner\": \"\", \"Arena\": \"Stadium_P\", \"Target\": {\"Name\": \"Bob\"}}}"
+      }
+    },
+    {
+      "t": 21000,
+      "json": "api",
+      "data": {
+        "Event": "UpdateState",
+        "Data": "{\"MatchGuid\": \"A1B2C3D4E5F6\", \"Players\": [{\"Name\": \"Ann\", \"TeamNum\": 1, \"Goals\": 0, \"Assists\": 0, \"Saves\": 3, \"Shots\": 2, \"Demos\": 0, \"Score\": 90}, {\"Name\": \"Bob\", \"TeamNum\": 0, \"Goals\": 1, \"Assists\": 0, \"Saves\": 0, \"Shots\": 1, \"Demos\": 0, \"Score\": 100}], \"Game\": {\"Teams\": [{\"Name\": \"Blue\", \"TeamNum\": 0, \"Score\": 1}, {\"Name\": \"Orange\", \"TeamNum\": 1, \"Score\": 0}], \"TimeSeconds\": 180, \"bReplay\": true, \"bHasWinner\": false, \"Winner\": \"\", \"Arena\": \"Stadium_P\", \"Target\": {\"Name\": \"Ann\"}}}"
+      }
+    },
+    {
+      "t": 30000,
+      "json": "api",
+      "data": {
+        "Event": "StatfeedEvent",
+        "Data": "{\"MatchGuid\": \"A1B2C3D4E5F6\", \"EventName\": \"EpicSave\", \"Type\": \"Epic Save\", \"MainTarget\": {\"Name\": \"Bob\", \"Shortcut\": 1, \"TeamNum\": 0}}"
+      }
+    },
+    {
+      "t": 30100,
+      "json": "api",
+      "data": {
+        "Event": "UpdateState",
+        "Data": "{\"MatchGuid\": \"A1B2C3D4E5F6\", \"Players\": [{\"Name\": \"Ann\", \"TeamNum\": 1, \"Goals\": 0, \"Assists\": 0, \"Saves\": 3, \"Shots\": 2, \"Demos\": 0, \"Score\": 90}, {\"Name\": \"Bob\", \"TeamNum\": 0, \"Goals\": 1, \"Assists\": 0, \"Saves\": 1, \"Shots\": 1, \"Demos\": 0, \"Score\": 100}], \"Game\": {\"Teams\": [{\"Name\": \"Blue\", \"TeamNum\": 0, \"Score\": 1}, {\"Name\": \"Orange\", \"TeamNum\": 1, \"Score\": 0}], \"TimeSeconds\": 180, \"bReplay\": false, \"bHasWinner\": false, \"Winner\": \"\", \"Arena\": \"Stadium_P\", \"Target\": {\"Name\": \"Bob\"}}}"
+      }
+    },
+    {
+      "t": 31000,
+      "json": "api",
+      "data": {
+        "Event": "StatfeedEvent",
+        "Data": "{\"MatchGuid\": \"A1B2C3D4E5F6\", \"EventName\": \"Save\", \"Type\": \"Save\", \"MainTarget\": {\"Name\": \"Ann\", \"Shortcut\": 1, \"TeamNum\": 1}}"
+      }
+    },
+    {
+      "t": 40000,
+      "json": "api",
+      "data": {
+        "Event": "StatfeedEvent",
+        "Data": "{\"MatchGuid\": \"A1B2C3D4E5F6\", \"EventName\": \"Demolish\", \"Type\": \"Demolition\", \"MainTarget\": {\"Name\": \"Ann\", \"Shortcut\": 1, \"TeamNum\": 1}, \"SecondaryTarget\": {\"Name\": \"Bob\", \"Shortcut\": 1, \"TeamNum\": 0}}"
+      }
+    },
+    {
+      "t": 50000,
+      "json": "api",
+      "data": {
+        "Event": "GoalScored",
+        "Data": "{\"MatchGuid\": \"A1B2C3D4E5F6\", \"GoalSpeed\": 900, \"GoalTime\": 15, \"Scorer\": {\"Name\": \"Ann\", \"Shortcut\": 1, \"TeamNum\": 1}}"
+      }
+    },
+    {
+      "t": 50100,
+      "json": "api",
+      "data": {
+        "Event": "UpdateState",
+        "Data": "{\"MatchGuid\": \"A1B2C3D4E5F6\", \"Players\": [{\"Name\": \"Ann\", \"TeamNum\": 1, \"Goals\": 0, \"Assists\": 0, \"Saves\": 3, \"Shots\": 2, \"Demos\": 0, \"Score\": 90}, {\"Name\": \"Bob\", \"TeamNum\": 0, \"Goals\": 1, \"Assists\": 0, \"Saves\": 1, \"Shots\": 1, \"Demos\": 0, \"Score\": 100}], \"Game\": {\"Teams\": [{\"Name\": \"Blue\", \"TeamNum\": 0, \"Score\": 1}, {\"Name\": \"Orange\", \"TeamNum\": 1, \"Score\": 1}], \"TimeSeconds\": 180, \"bReplay\": false, \"bHasWinner\": false, \"Winner\": \"\", \"Arena\": \"Stadium_P\", \"Target\": {\"Name\": \"Bob\"}}}"
+      }
+    },
+    {
+      "t": 60000,
+      "json": "api",
+      "data": {"Event": "ClockUpdatedSeconds", "Data": "{\"MatchGuid\": \"A1B2C3D4E5F6\", \"TimeSeconds\": 0, \"bOvertime\": false}"}
+    },
+    {"t": 60100, "json": "api", "data": {"Event": "MatchEnded", "Data": "{\"MatchGuid\": \"A1B2C3D4E5F6\", \"WinnerTeamNum\": 0}"}},
+    {
+      "t": 60200,
+      "json": "api",
+      "data": {
+        "Event": "UpdateState",
+        "Data": "{\"MatchGuid\": \"A1B2C3D4E5F6\", \"Players\": [{\"Name\": \"Ann\", \"TeamNum\": 1, \"Goals\": 0, \"Assists\": 0, \"Saves\": 3, \"Shots\": 2, \"Demos\": 0, \"Score\": 90}, {\"Name\": \"Bob\", \"TeamNum\": 0, \"Goals\": 1, \"Assists\": 0, \"Saves\": 1, \"Shots\": 1, \"Demos\": 0, \"Score\": 100}], \"Game\": {\"Teams\": [{\"Name\": \"Blue\", \"TeamNum\": 0, \"Score\": 1}, {\"Name\": \"Orange\", \"TeamNum\": 1, \"Score\": 1}], \"TimeSeconds\": 180, \"bReplay\": false, \"bHasWinner\": true, \"Winner\": \"\", \"Arena\": \"Stadium_P\", \"Target\": {\"Name\": \"Bob\"}}}"
+      }
+    },
+    {"t": 70000, "json": "api", "data": {"Event": "MatchDestroyed", "Data": "{\"MatchGuid\": \"A1B2C3D4E5F6\"}"}}
+  ],
+  "marks": ["0:19.9 Goal! !", "0:30.0 Epic Save !", "0:40.0 Demolished by Ann", "0:49.9 Goal by Ann", "1:00.1 Won the match !"],
+  "stats": {"goals": 1, "assists": 0, "saves": 1, "shots": 1, "demos": 0, "score": 100, "won": 1},
+  "shared": 5,
+  "match": "A1B2C3D4E5F6"
+}
