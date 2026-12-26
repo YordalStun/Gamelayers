@@ -169,6 +169,17 @@ The user picks the archive codec and quality in settings:
 - Group admin sets a **weekly upload cap per friend**. The client warns before the cap is reached. If the friend ignores the warning, the oldest uploaded footage is deleted.
 - Leaving a group keeps that friend's footage until the 7-day retention ends.
 
+### 4.x One person, more than one PC (asked 26 Dec 2026, not started)
+
+An account can already have several PCs (**Crew › You › Add another PC**), but the server keeps one status per person, so two PCs that are both on overwrite each other every 30 seconds. Do the first two first.
+
+- [ ] **A status for each PC, shown as one person.** `presence` gets a row per device instead of per user. The most active PC wins: in game, then in queue, then idle. Offline only when every PC is off.
+- [ ] **"Are you new, or is this another PC of yours?"** when joining with the crew invite. Another PC: sign in with the existing user name and password, then approve it on a PC that is already in. No second user is made. Decide what happens when the first PC is gone (today: `gl_server --new-device NAME`).
+- [ ] **Clip requests go to the PC that has the recording.** If that PC is off, the crew sees "waiting for their other PC". Check first what happens today when a request reaches a PC without the recording.
+- [ ] **A list of your PCs** with names you choose ("Gaming PC", "Laptop"), last seen, and Remove.
+- [ ] **Merge two users who are the same person** (owner only), keeping matches, clips and requests.
+- **Acceptance:** two PCs on one account, one in a game and one idle: the crew sees one person, in game, without flicker. Closing either app never shows them offline while the other is on.
+
 ---
 
 ## 5. Server and admin panel
@@ -237,6 +248,14 @@ The user picks the archive codec and quality in settings:
 - Low-resource mode: lower frame rate or resolution when the PC is busy.
 - Minimal dark UI theme. Light theme later.
 - Logo: **A4, a play button built from layers**. Mockup in `docs/mockups/brand.html`.
+
+### 6.x Lobby Tapes look (in progress, `docs/brand/lobby-tapes/`)
+
+- [ ] Pick the logo: Mixtape, Layers, Press Play or Player Two. It replaces the play button (A4).
+- [ ] New opening of the first setup: a real-size tape is dropped on the forest floor, handheld camera, slow move in, pan up, straight on into the walk.
+  - [ ] Approve one high-resolution still first. No movement is rendered before that.
+  - [ ] Then a quick draft of the whole shot, then the full-quality render.
+- [ ] Pick a sound style for the animations and the render screen: real tape deck, soft glow or warm keys.
 
 ---
 
