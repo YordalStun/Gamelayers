@@ -5,6 +5,16 @@ Plain words, one line each, the biggest first.
 
 ## Next
 
+- Lobby Tapes looks like its name now: a worn cassette is the logo everywhere, and the app opens with it dropping onto the forest floor.
+- No internet stops nobody any more: the setup opens the version you already have, and the app says in one line that you're offline. Recording works as always.
+
+## Build 235
+
+- Claude and other ordinary programs aren't recorded as games any more, also when they fill a whole screen.
+- Every new version is now signed by us, and Lobby Tapes and the crew server only take versions with that signature.
+
+## Build 232
+
 - The crew server updates itself when nobody needs it, or when its owner presses Update now in Admin, Overview. If a new version doesn't run, it goes back by itself. Servers that run now need the new version put in by hand one last time.
 - Deadlock has a game pack: your kills, deaths, score and who won come after the match, and your crew's videos of it line up. It asks deadlock-api.com with your Steam number, so it's only on when you get the pack.
 

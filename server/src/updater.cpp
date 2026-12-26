@@ -10,6 +10,7 @@
 #include <fstream>
 #include "crypto.h"
 #include "gl/log.h"
+#include "gl/release_key.h"
 #include "gl/version.h"
 #include "proc.h"
 
@@ -65,6 +66,13 @@ int get(const std::string& path, uint64_t from, const std::function<void()>& fre
     if (status != 404) break;
   }
   return status;
+}
+
+// Whose signature counts. A test brings its own key; without one it stands for a release from before signing.
+std::vector<std::string> keys() {
+  if (!source().test) return kReleaseKeys;
+  const char* k = std::getenv("LOBBYTAPES_TEST_KEY");
+  return k ? std::vector<std::string>{k} : std::vector<std::string>{};
 }
 
 std::string words(int status) {
@@ -195,6 +203,16 @@ bool Updater::find() {
     return text.size() < (1u << 20);
   });
   if (status != 200) return trouble(words(status));
+  if (const auto k = keys(); !k.empty()) {
+    std::string sig;
+    const int st = get("/latest/download/update.json" + std::string(kSignatureEnd), 0, [] {}, [&](const char* d, size_t n) {
+      sig.append(d, n);
+      return sig.size() < 1000;
+    });
+    if (st == 404) return trouble("The newest version isn't signed yet, so it's left alone. It looks again later.");
+    if (st != 200) return trouble(words(st));
+    if (!signed_by_us(text, sig, k, crypto::verify_p256)) return trouble("The newest version isn't signed by Lobby Tapes, so nothing was downloaded.");
+  }
   std::string why;
   auto u = parse_update(text, &why);
   if (!u) { log_warn("update: {}", why); return trouble("The list of versions couldn't be read. It tries again later."); }

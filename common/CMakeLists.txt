@@ -28,6 +28,7 @@ add_library(gl_common STATIC
   src/benchmark.cpp
   src/first_setup.cpp
   src/update.cpp
+  src/release_key.cpp
 )
 add_dependencies(gl_common gl_version)
 if(WIN32)

@@ -104,6 +104,8 @@ std::optional<OtherGame> foreground_game(const Config& cfg, const KnownFn& known
   static std::pair<std::wstring, std::string> steam;  // this runs every second while a game is in front
   if (steam.first != path) steam = {path, games::steam_name(path)};
   const bool has_pack = known && known(exe, narrow(title), steam.second);
+  if (!has_pack && steam.second.empty() && games::is_app_window(narrow(c), IsZoomed(fg), (GetWindowLongPtrW(fg, GWL_STYLE) & WS_CAPTION) == WS_CAPTION))
+    return std::nullopt;
   if (!has_pack && (!full || !uses_3d(pid))) return std::nullopt;
 
   OtherGame o;

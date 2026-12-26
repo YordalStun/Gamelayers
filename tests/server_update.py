@@ -8,9 +8,11 @@
 3. Switched off, it does nothing, until the owner presses the button in the app.
 4. A version that doesn't come up is taken out again, and isn't tried a second time.
 5. A file that isn't what it should be, or doesn't run here at all, never gets that far.
-6. Ending the program ends the server, also after an update.
+6. A release that isn't signed, or not by us, is left alone.
+7. Ending the program ends the server, also after an update.
 """
 import base64, hashlib, http.client, http.server, json, os, pathlib, re, shutil, signal, socket, ssl, subprocess, sys, tarfile, tempfile, threading, time, zipfile
+import release_key
 
 WIN = os.name == "nt"
 package = pathlib.Path(sys.argv[1]).resolve()
@@ -43,10 +45,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
 github = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
 threading.Thread(target=github.serve_forever, daemon=True).start()
-env = {**os.environ, "LOBBYTAPES_UPDATE_URL": f"http://127.0.0.1:{github.server_port}/r"}
+ours, LIST = release_key.Key(), "/r/latest/download/update.json"
+env = {**os.environ, "LOBBYTAPES_TEST_KEY": ours.public, "LOBBYTAPES_UPDATE_URL": f"http://127.0.0.1:{github.server_port}/r"}
 
 
-def release(build, change=None, wrong=False):
+def release(build, change=None, wrong=False, key=ours):
     """Puts a release up: this same server under another number, or whatever `change` makes of it."""
     top = f"LobbyTapesServer-0-build{build}"
     src = work / top
@@ -68,9 +71,12 @@ def release(build, change=None, wrong=False):
     files[f"/r/download/build-{build}/{name}"] = data
     sha = hashlib.sha256(data).hexdigest()
     app = [{"kind": k, "name": n, "tag": "t", "size": 1, "sha256": "0" * 64} for k, n in (("setup", "a.exe"), ("app", "b.exe"))]
-    files["/r/latest/download/update.json"] = json.dumps({
+    files.pop(LIST + ".sig", None)
+    files[LIST] = json.dumps({
         "build": build, "version": "0", "notes": "New.", "files": app,
         "servers": [{"system": "win64" if WIN else "linux-x64", "name": name, "tag": f"build-{build}", "size": len(data), "sha256": "f" * 64 if wrong else sha}]}).encode()
+    if key:
+        files[LIST + ".sig"] = key.sign(files[LIST])
     return f"/r/download/build-{build}/{name}"
 
 
@@ -185,6 +191,23 @@ def broken():
     s.stop()
 
 
+def signed():
+    print("Only what we signed")
+    s = Server("four")
+    release(400001, key=None)
+    s.start()
+    s.until(lambda: "isn't signed yet" in s.log(), "a release nobody signed is left alone")
+    release(400002, key=release_key.Key())
+    s.until(lambda: "isn't signed by Lobby Tapes" in s.log(), "so is one signed by somebody else")
+    release(400003)
+    files[LIST] = files[LIST].replace(b"400003", b"400004")
+    time.sleep(5)
+    check(not s.state().get("build") and not any("/download/build-4" in a for a in asked), "and one that was changed after signing. Nothing was downloaded")
+    release(400005)
+    s.until(lambda: s.updated(400005), "a signed one goes in")
+    s.stop()
+
+
 def pushed():
     print("When the owner says so")
     openssl = shutil.which("openssl")
@@ -232,7 +255,7 @@ def pushed():
 
 part = sys.argv[2] if len(sys.argv) > 2 else ""
 try:
-    for f in (by_itself, broken, pushed):
+    for f in (by_itself, broken, signed, pushed):
         if part in ("", f.__name__):
             f()
 finally:

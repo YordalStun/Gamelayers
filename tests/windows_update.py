@@ -6,7 +6,7 @@
 1. The small setup gets everything (the line drops half-way once), installs it and opens the app.
 2. An older app in the tray gets the update by itself and installs it while nobody uses the PC.
 3. An older app that was closed before installing does it the next time it's opened.
-4. A file that isn't what it should be is thrown away, and nothing is installed.
+4. A file that isn't what it should be is thrown away, and so is a release that isn't signed by us.
 5. No internet: a PC without the app is told so, one that has it just opens it.
 6. An update that won't install is tried twice, then left alone; the app keeps working.
 7. A huge update (4.5 GB of videos): the line drops, the app is closed half-way, and a newer version
@@ -16,6 +16,7 @@
 10. Uninstalling takes the downloads away too.
 """
 import ctypes, hashlib, http.server, json, os, pathlib, re, shutil, subprocess, sys, tempfile, threading, time
+import release_key
 
 package, pictures = pathlib.Path(sys.argv[1]).resolve(), pathlib.Path(sys.argv[2]).resolve()
 root = pathlib.Path(__file__).resolve().parent.parent
@@ -87,10 +88,14 @@ threading.Thread(target=server.serve_forever, daemon=True).start()
 URL = f"http://127.0.0.1:{server.server_address[1]}/r"
 
 
+ours, LIST = release_key.Key(), "/r/latest/download/update.json"
+
+
 def publish(release):
     """A folder made by tools/make-update.py, served the way GitHub does."""
     u = json.loads((release / "update.json").read_text())
-    server.files = {"/r/latest/download/update.json": (release / "update.json").read_bytes()}
+    server.files = {LIST: (release / "update.json").read_bytes()}
+    server.files[LIST + ".sig"] = ours.sign(server.files[LIST])
     for f in u["files"]:
         server.files[f"/r/download/{f['tag']}/{f['name']}"] = big.get(f["name"]) or (release / f["name"]).read_bytes()
     server.sent = {}
@@ -99,7 +104,7 @@ def publish(release):
 
 def env(**more):
     e = {k: v for k, v in os.environ.items() if not k.startswith("LOBBYTAPES_")}
-    return e | {"LOBBYTAPES_UPDATE_URL": URL, "PATH": rf"{os.environ['SystemRoot']}\system32;{os.environ['SystemRoot']}"} | more
+    return e | {"LOBBYTAPES_UPDATE_URL": URL, "LOBBYTAPES_TEST_KEY": ours.public, "PATH": rf"{os.environ['SystemRoot']}\system32;{os.environ['SystemRoot']}"} | more
 
 
 def wait(what, check, seconds=90):
@@ -266,6 +271,18 @@ assert exe.stat().st_mtime_ns == stamp and not (downloads / str(N) / app_file["n
 p.wait(30)
 server.files[app_path] = good
 quit_app()
+signature = server.files.pop(LIST + ".sig")
+for sig, says in ((None, "isn't signed yet"), (release_key.Key().sign(server.files[LIST]), "isn't signed by Lobby Tapes")):
+    if sig:
+        server.files[LIST + ".sig"] = sig
+    server.sent = {}
+    p = subprocess.Popen([small], env=env())
+    wait(f"it says the release {says}", lambda: setup_said(says), 60)
+    wait("the app that was here opens", running, 30)
+    p.wait(30)
+    assert app_path not in server.sent and exe.stat().st_mtime_ns == stamp, "it took something from it"
+    quit_app()
+server.files[LIST + ".sig"] = signature
 print("ok: refused, and the version that was here opened")
 
 step("5. No internet")

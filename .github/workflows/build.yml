@@ -439,6 +439,13 @@ jobs:
           python -X utf8 src/tests/server_update.py server
           if ($LASTEXITCODE -ne 0) { throw "the server doesn't update itself" }
 
+      - name: Signing a release
+        if: success() || failure()
+        shell: pwsh
+        run: |
+          python -X utf8 src/tests/sign_release.py
+          if ($LASTEXITCODE -ne 0) { throw "signing doesn't work" }
+
       - name: Client signs in and uploads to a real server (WinHTTP + device certificate)
         if: success() || failure()
         shell: pwsh
@@ -550,3 +557,6 @@ jobs:
             gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "$TITLE" --notes-file release-notes.md release/*
           fi
           gh release edit "$TAG" --draft=false --latest
+          if sed -n '/kReleaseKeys = {/,/};/p' common/include/gl/release_key.h | grep -q '"'; then
+            echo "::notice::Now sign it on your own PC with tools/sign-release.ps1. Until then nobody gets this version."
+          fi

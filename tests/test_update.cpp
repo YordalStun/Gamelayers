@@ -1,4 +1,5 @@
 #include "testing.h"
+#include "gl/release_key.h"
 #include "gl/update.h"
 
 using namespace gl;
@@ -89,4 +90,13 @@ TEST("update list: the crew server's packages, and an odd one doesn't stop the a
   auto text = format_update(sample());
   text.replace(text.find("\"servers\": []"), 13, "\"servers\": [5,{\"system\":7}]");
   CHECK(parse_update(text).has_value());
+}
+
+TEST("release key: exactly 64 bytes, nothing else") {
+  const std::string good = std::string(86, 'A') + "==";
+  CHECK_EQ(read_64(good)->size(), size_t{64});
+  CHECK_EQ(read_64(" " + good + "\r\n")->size(), size_t{64});
+  for (auto& bad : {std::string(), std::string("=="), good.substr(1), "A" + good, std::string(88, 'A'), std::string(85, 'A') + "===", std::string(43, 'A') + "-" + std::string(42, 'A') + "==", good + good})
+    CHECK(!read_64(bad));
+  for (auto& k : kReleaseKeys) CHECK(read_64(k).has_value());
 }

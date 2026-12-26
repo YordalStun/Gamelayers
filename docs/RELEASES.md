@@ -16,6 +16,10 @@ happens when a release is made on purpose.
    - Put the tag `build-<number>` on the commit. The number is the commit count, as in every build's name.
 4. The build runs all its tests, then puts the release up. Every copy of Lobby Tapes updates to it within a few hours.
 
+5. **Sign it**, on your own PC: run `tools/sign-release.ps1`. It shows the build and what's new, asks for the key's password, and
+   opens the release page and a folder. Drag `update.json.sig` from the folder onto the page and press **Update release**.
+   Until then no app, setup or server that knows about signing takes it, and someone who downloads the small setup is told to try again later.
+
 A release needs a higher build number than the last one. If a release turns out bad, delete it on GitHub: from
 then on nobody new gets it. Copies that already have it get the next higher one.
 
@@ -26,6 +30,7 @@ then on nobody new gets it. Copies that already have it get the next higher one.
 | `Lobby-Tapes-Setup.exe` | What people download: the splash, then everything else |
 | `LobbyTapes-<version>-full.exe` | The installer itself. Also works without internet |
 | `update.json` | The list the app and the small setup read: build, news, and each file's size and fingerprint (SHA-256) |
+| `update.json.sig` | Our signature on that list. The list has every file's fingerprint, so it covers them all |
 | `LobbyTapesServer-…` | The crew server. Servers get it from here by themselves (`servers` in `update.json`) |
 
 Videos go in a release of their own (tag `media-1`, `media-2`…), marked as a pre-release so it never counts as
@@ -58,8 +63,23 @@ don't have yet and put it in `%LOCALAPPDATA%\LobbyTapes\media`, so an update doe
   a newer version waits, the packages having one folder at the top, and the fields in `update/state.json`.
 - What a crew sees is in `docs/SERVER.md`. `tests/server_update.py` goes the whole way in every build, on Windows and Linux.
 
+## The signing key
+
+Without it, whoever gets into our GitHub decides what every PC and server runs. With it they also need a file and a password that aren't there.
+
+- **Switched on:** our key is in `common/include/gl/release_key.h`. The first release with it in is the first one to sign, and every one after that.
+- **Making it, once:** `tools/sign-release.ps1 new-key` on your own PC. The key goes in `Documents\Lobby Tapes signing key`, locked with your
+  password. It shows one line, the public half, and only that goes in the code.
+- **Keep a copy of the file on a USB stick, and the password in a password manager.** Lost both copies or the password: nobody can be updated
+  any more, and everyone has to install a new version by hand.
+- Never on GitHub, not as a secret either. Then GitHub alone would be enough again.
+- **Another key:** put it beside the old one in `release_key.h`, release that (signed with the old one), and use the new one from then on.
+- Versions from before signing (build 232 and older) take any release, as they always did.
+- **What it doesn't stop:** someone who changes our code or our builds on GitHub, when you then sign that release without noticing. So
+  sign only what you just released yourself, and keep two-step sign-in on for GitHub.
+- How: ECDSA P-256 with SHA-256 over the exact bytes of `update.json`, r and s as 64 bytes in base64. `tests/server_update.py`,
+  `tests/windows_update.py` and `tests/sign_release.py` check it in every build.
+
 ## Not yet
 
-- **Signing.** Windows warns about the setup because nobody vouches for it. That takes a code-signing certificate.
-- Our own signature on `update.json`. Whoever can make a release on our GitHub decides what every PC and server runs. A
-  signature with a key that isn't on GitHub would stop that.
+- **A certificate for Windows.** Windows warns about the setup because nobody vouches for it. That takes a code-signing certificate.

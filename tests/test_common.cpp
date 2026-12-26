@@ -398,6 +398,12 @@ TEST("games: names for games without a game pack") {
   CHECK(games::is_never_a_game("LeagueClientUx.exe"));
   CHECK(!games::is_never_a_game("League of Legends.exe"));
   CHECK(!games::is_never_a_game("FSD-Win64-Shipping.exe"));
+  CHECK(games::is_never_a_game("Claude.exe"));
+  CHECK(games::is_app_window("Chrome_WidgetWin_1", false, false));  // Claude, also with F11
+  CHECK(games::is_app_window("Notepad", true, true));
+  CHECK(!games::is_app_window("UnityWndClass", false, false));  // borderless
+  CHECK(!games::is_app_window("UnrealWindow", true, false));
+  CHECK(!games::is_app_window("Valve001", false, true));
 }
 
 TEST("games: every game has ten lines that read well after a number") {

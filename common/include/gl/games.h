@@ -12,6 +12,10 @@ namespace gl::games {
 bool is_never_a_game(std::string_view exe);
 // The same by name, for tools whose exe could be anything ("Crosshair X").
 bool is_tool(std::string_view name);
+// An ordinary program, from its window alone: one built on Chrome (Claude, Notion, a hundred others; they
+// all draw in 3D), or a window with a title bar that's only maximised. On a screen without a taskbar
+// that covers everything, just like a game. Steam games and games with a pack don't get asked.
+bool is_app_window(std::string_view window_class, bool maximised, bool title_bar);
 
 // A tidy display name for a game without a game pack, from the exe's
 // version info (FileDescription, ProductName), its window title and file

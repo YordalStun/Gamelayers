@@ -17,6 +17,9 @@ std::string hex(const std::string& bin);
 std::string base64(const std::string& bin);
 std::optional<std::string> unbase64(const std::string& text);
 
+// ECDSA P-256 with SHA-256. key: X and Y, signature: r and s, 64 bytes each.
+bool verify_p256(const std::string& key, const std::string& text, const std::string& signature);
+
 // Password storage: "pbkdf2-sha256$<iterations>$<salt hex>$<hash hex>"
 std::string hash_password(const std::string& password, int iterations = 210000);
 bool verify_password(const std::string& password, const std::string& stored);
