@@ -13,6 +13,7 @@ namespace gl {
 // The public halves, as that script shows them (base64 of X and Y). More than one: any of them will do,
 // so a new key can go out before the old one stops. EMPTY = SIGNATURES AREN'T ASKED FOR.
 inline const std::vector<std::string> kReleaseKeys = {
+    "BmJSLo1sGsEaC8C/Ps08iIJKbrb8vkblcfpvobEPivbkrnxyD88febR79mVB1EgU2L3Fi9NMU+PxG/hMDgN5dA==",  // made 26 December 2026
 };
 
 inline constexpr const char* kSignatureEnd = ".sig";

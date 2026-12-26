@@ -67,7 +67,7 @@ don't have yet and put it in `%LOCALAPPDATA%\LobbyTapes\media`, so an update doe
 
 Without it, whoever gets into our GitHub decides what every PC and server runs. With it they also need a file and a password that aren't there.
 
-- **Status: built, but switched off** until our own key is in `common/include/gl/release_key.h`. While that list is empty, nothing asks for a signature.
+- **Switched on:** our key is in `common/include/gl/release_key.h`. The first release with it in is the first one to sign, and every one after that.
 - **Making it, once:** `tools/sign-release.ps1 new-key` on your own PC. The key goes in `Documents\Lobby Tapes signing key`, locked with your
   password. It shows one line, the public half, and only that goes in the code.
 - **Keep a copy of the file on a USB stick, and the password in a password manager.** Lost both copies or the password: nobody can be updated
