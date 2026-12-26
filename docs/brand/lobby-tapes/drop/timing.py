@@ -9,7 +9,7 @@ FAR, NEAR = .33, .205      # how far the camera is from the tape, in metres: at 
 
 
 def focus(k):     # metres the focus is off by: caught out by the tape, a little too far, too near, then sharp, and one small doubt later on
-    R = REACT; P = ((0, 0.), (HIT, 0.), (R, .016), (R + 9, .044), (R + 22, -.016), (R + 31, .006), (R + 39, 0.), (R + 56, 0.), (R + 64, .026), (R + 74, -.007), (R + 82, 0.), (400, 0.))
+    R = REACT; P = ((0, 0.), (HIT, 0.), (R, .016), (R + 9, .044), (R + 22, -.016), (R + 31, .006), (R + 39, 0.), (R + 58, 0.), (R + 67, .014), (R + 77, -.004), (R + 85, 0.), (400, 0.))
     for (a, x), (b, y) in zip(P, P[1:]):
         if a <= k <= b: t = (k - a) / (b - a); return x + (y - x) * t * t * (3 - 2 * t)
     return 0.
