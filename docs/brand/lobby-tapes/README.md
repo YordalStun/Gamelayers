@@ -64,3 +64,6 @@ Board: https://claude.ai/artifact/EQGVtUtHbA5e5RBEx2kEv2
 | In-game badge | `overlay.cpp` | medium tape |
 | Tray, title bar, taskbar, installer, server | `make_tray_icon`, `make_app_icon`, `lobbytapes.ico` | small tape |
 | Splash of the app and the small setup | `splash.cpp` | the tape drops in and winds from reel to reel; tangled when it can't get online |
+
+The splash cut from the film is `app/splash-film.mp4` (880x560, made by `drop/splash.py`). It needs video, so only the app itself can use it: the small setup program gets the drawn one.
+The finished opening is put together by `drop/filmhd.py`. `drop/pc/` is the folder that renders it in 4K on a gaming PC.
