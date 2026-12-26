@@ -257,6 +257,7 @@ An account can already have several PCs (**Crew › You › Add another PC**), b
   - [ ] Then a quick draft of the whole shot, then the full-quality render.
   - [ ] In the app: take the small "LOBBY TAPES" line off the Welcome screen (`client/src/ui/setup.cpp`). The tape above it says it already.
   - [ ] In the app: `intro` ends on the tape, `logo` becomes the 4 second loop with drifting light and leaves, `leg1` starts with the pan up.
+- [ ] Approve the new logo in the app and the new splash (board: https://claude.ai/artifact/EQGVtUtHbA5e5RBEx2kEv2, list of places: `docs/brand/lobby-tapes/README.md`), then change the code.
 - [ ] Pick a sound style for the animations and the render screen: real tape deck, soft glow or warm keys.
 
 ---

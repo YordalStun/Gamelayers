@@ -48,3 +48,19 @@ python3 tape_into.py forest.blend mixtape --forest --play --window --exposure 1 
 - **keys:** soft electric piano.
 
 Lettering: Permanent Marker (Apache 2.0), Unbounded, Shrikhand and Rubik Mono One (SIL OFL).
+
+## In the app (draft, not approved)
+
+Board: https://claude.ai/artifact/EQGVtUtHbA5e5RBEx2kEv2
+
+`app/mark.py` draws the tape in three sizes (`app/svg/`), `app/lobbytapes.ico` is the program icon. All plain shapes, so `draw_mark()` in `client/src/ui/gfx.cpp` can draw them.
+
+| Place | Code | New |
+|---|---|---|
+| Top of the window | `library.cpp` `paint_header` | medium tape, name in marker lettering, reels turn while recording |
+| Empty library | `library.cpp` `paint_home` | large tape |
+| Play on a video, play under it | `library.cpp` | `play.svg`: a plain triangle, not a tape |
+| Settings, Connect with your crew | `settings.cpp`, `crew_join.cpp` | medium tape |
+| In-game badge | `overlay.cpp` | medium tape |
+| Tray, title bar, taskbar, installer, server | `make_tray_icon`, `make_app_icon`, `lobbytapes.ico` | small tape |
+| Splash of the app and the small setup | `splash.cpp` | the tape drops in and winds from reel to reel; tangled when it can't get online |
