@@ -273,7 +273,8 @@ For a LAN party: the owner switches it on for a day under Crew > Admin > LAN Mod
 - [ ] The small setup gets the forest splash together with the themes.
 - [ ] The videos in a release of their own, listed in `installer/media.json`, once they're rendered.
 - [ ] Code signing, so Windows doesn't warn.
-- [ ] The crew server updating itself.
+- [x] The crew server updates itself, and the owner can push it from Admin, Overview (`docs/SERVER.md`, Updating).
+- [ ] Our own signature on releases, with a key that isn't on GitHub.
 
 ### 6.3 Themes (to build)
 **The Forest theme pack design is approved** (22 Dec 2026): page transitions, splash, in-game badge, Quadra kill, Pentakill, Ace, and the sounds. The first part is in the app: the picker, moving backgrounds, colours, and changing theme through the light. How it works: `docs/THEMES.md`.

@@ -26,7 +26,7 @@ then on nobody new gets it. Copies that already have it get the next higher one.
 | `Lobby-Tapes-Setup.exe` | What people download: the splash, then everything else |
 | `LobbyTapes-<version>-full.exe` | The installer itself. Also works without internet |
 | `update.json` | The list the app and the small setup read: build, news, and each file's size and fingerprint (SHA-256) |
-| `LobbyTapesServer-…` | The crew server. It doesn't update itself yet |
+| `LobbyTapesServer-…` | The crew server. Servers get it from here by themselves (`servers` in `update.json`) |
 
 Videos go in a release of their own (tag `media-1`, `media-2`…), marked as a pre-release so it never counts as
 the newest. `installer/media.json` lists them (name, tag, size, sha256). The setup and the app get what they
@@ -50,7 +50,16 @@ don't have yet and put it in `%LOCALAPPDATA%\LobbyTapes\media`, so an update doe
 - An update that doesn't get in is tried twice, then only when asked.
 - `tests/windows_update.py` goes the whole way on a real Windows PC in every build, with a stand-in for GitHub.
 
+## How the crew server does it
+
+- `server/src/updater.cpp` looks, downloads, checks and unpacks. `server/src/versions.cpp` puts a version in place and takes
+  it out again if it doesn't run. The program that was started stays, and starts the newer one beside itself (`main.cpp`).
+- **An old program may be starting a new server**, so these have to keep working: `--worker <build>`, ending with code 75 when
+  a newer version waits, the packages having one folder at the top, and the fields in `update/state.json`.
+- What a crew sees is in `docs/SERVER.md`. `tests/server_update.py` goes the whole way in every build, on Windows and Linux.
+
 ## Not yet
 
 - **Signing.** Windows warns about the setup because nobody vouches for it. That takes a code-signing certificate.
-- The crew server updating itself.
+- Our own signature on `update.json`. Whoever can make a release on our GitHub decides what every PC and server runs. A
+  signature with a key that isn't on GitHub would stop that.

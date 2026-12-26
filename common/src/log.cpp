@@ -40,6 +40,8 @@ void Log::init(const fs::path& dir, const std::string& base, uint64_t max_bytes,
   std::error_code ec;
   fs::create_directories(dir, ec);
   s.dir = dir; s.base = base; s.max_bytes = max_bytes; s.keep = keep < 1 ? 1 : keep;
+  if (s.out.is_open()) s.out.close();  // opening an open one would break it
+  s.out.clear();
   s.out.open(file_n(s, 0), std::ios::app | std::ios::binary);
   s.written = fs::exists(file_n(s, 0), ec) ? fs::file_size(file_n(s, 0), ec) : 0;
 }

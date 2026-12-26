@@ -5,6 +5,7 @@ Plain words, one line each, the biggest first.
 
 ## Next
 
+- The crew server updates itself when nobody needs it, or when its owner presses Update now in Admin, Overview. If a new version doesn't run, it goes back by itself. Servers that run now need the new version put in by hand one last time.
 - Deadlock has a game pack: your kills, deaths, score and who won come after the match, and your crew's videos of it line up. It asks deadlock-api.com with your Steam number, so it's only on when you get the pack.
 
 ## Build 230

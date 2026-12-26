@@ -1,9 +1,12 @@
 // Lobby Tapes friend server. Runs on Windows and Linux.
+#include <algorithm>
 #include <atomic>
+#include <cerrno>
 #include <chrono>
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
+#include <functional>
 #include <string>
 #include <thread>
 #include <vector>
@@ -12,11 +15,18 @@
 #include <io.h>
 #include <shellapi.h>
 #else
+#include <sys/wait.h>
 #include <unistd.h>
+#ifdef __linux__
+#include <sys/prctl.h>
+#endif
 #endif
 #include "gl/log.h"
 #include "gl/version.h"
+#include "proc.h"
 #include "server.h"
+#include "updater.h"
+#include "versions.h"
 
 using namespace gl;
 using namespace gl::server;
@@ -90,12 +100,14 @@ static fs::path default_data_dir() {
 #endif
 }
 
+static std::string option(const std::vector<std::string>& a, const char* f, const std::string& def = "") {
+  for (size_t i = 0; i + 1 < a.size(); ++i) if (a[i] == f) return a[i + 1];
+  return def;
+}
+
 static int run(const std::vector<std::string>& a) {
   auto has = [&](const char* f) { for (auto& x : a) if (x == f) return true; return false; };
-  auto val = [&](const char* f, const std::string& def = "") {
-    for (size_t i = 0; i + 1 < a.size(); ++i) if (a[i] == f) return a[i + 1];
-    return def;
-  };
+  auto val = [&](const char* f, const std::string& def = "") { return option(a, f, def); };
   auto vals = [&](const char* f) { std::vector<std::string> v; for (size_t i = 0; i + 1 < a.size(); ++i) if (a[i] == f) v.push_back(a[i + 1]); return v; };
 
   if (has("--version")) { std::printf("%s\n", version_full().c_str()); return 0; }
@@ -105,6 +117,8 @@ static int run(const std::vector<std::string>& a) {
   o.data_dir = val("--data", default_data_dir().string());
   o.port = std::stoi(val("--port", "8443"));
   o.bind = val("--bind", "::");  // IPv6 and IPv4 (falls back to IPv4 only)
+  o.build = std::stoi(val("--worker", "0"));
+  if (o.build || this_build().build > 0) o.program_home = Versions::home_for(o.data_dir);
   std::string err;
   auto failed = [&] { std::fprintf(stderr, "%s\n", err.c_str()); return 1; };
 
@@ -223,9 +237,121 @@ static int run(const std::vector<std::string>& a) {
     }
   }
   std::fflush(stdout);
-  while (!g_stop) std::this_thread::sleep_for(std::chrono::milliseconds(200));
+  while (!g_stop && !srv.next_version()) std::this_thread::sleep_for(std::chrono::milliseconds(200));
   srv.stop();
-  return 0;
+  return g_stop ? 0 : kNextVersion;
+}
+
+// ---------------------------------------------------------------- newer versions
+//
+// This program stays the one that Windows, systemd or a terminal started. When an update came in, it
+// starts the newer version beside itself and waits for it, so whatever keeps the server running needs to
+// know nothing about updates. The newer version gets "--worker <build>" and never does this itself.
+
+// Runs it with this program's own screen and arguments. `still_ok` may end it early by returning false.
+static int run_other(const fs::path& exe, std::vector<std::string> args, const std::function<bool()>& still_ok) {
+  args.insert(args.begin(), exe.string());
+#ifdef _WIN32
+  std::wstring line;
+  for (auto& a : args) append_arg(line, widen(a));
+  STARTUPINFOW si{};
+  si.cb = sizeof si;
+  PROCESS_INFORMATION pi{};
+  if (!CreateProcessW(exe.c_str(), line.data(), nullptr, nullptr, TRUE, CREATE_SUSPENDED, nullptr, nullptr, &si, &pi)) {
+    log_error("update: {} didn't start ({})", exe.string(), GetLastError());
+    return 127;
+  }
+  // If this program is ended, Windows ends the server too.
+  HANDLE job = CreateJobObjectW(nullptr, nullptr);
+  JOBOBJECT_EXTENDED_LIMIT_INFORMATION li{};
+  li.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+  SetInformationJobObject(job, JobObjectExtendedLimitInformation, &li, sizeof li);
+  AssignProcessToJobObject(job, pi.hProcess);
+  ResumeThread(pi.hThread);
+  CloseHandle(pi.hThread);
+  while (WaitForSingleObject(pi.hProcess, 200) != WAIT_OBJECT_0)  // Ctrl+C reaches it by itself
+    if (!still_ok()) TerminateProcess(pi.hProcess, 1);
+  DWORD code = 1;
+  GetExitCodeProcess(pi.hProcess, &code);
+  CloseHandle(pi.hProcess);
+  CloseHandle(job);
+  return static_cast<int>(code);
+#else
+  std::vector<char*> argv;
+  for (auto& a : args) argv.push_back(a.data());
+  argv.push_back(nullptr);
+  const pid_t me = getpid(), pid = fork();
+  if (pid < 0) return 127;
+  if (pid == 0) {
+#ifdef __linux__
+    prctl(PR_SET_PDEATHSIG, SIGTERM);  // if this program is ended, the server ends too
+#endif
+    if (getppid() != me) _exit(1);
+    execv(argv[0], argv.data());
+    _exit(127);
+  }
+  bool told = false;
+  for (;;) {
+    int st = 0;
+    const pid_t r = waitpid(pid, &st, WNOHANG);
+    if (r == pid) return WIFEXITED(st) ? WEXITSTATUS(st) : 128 + WTERMSIG(st);
+    if (r < 0 && errno != EINTR) return 1;
+    if (g_stop && !told) { told = true; kill(pid, SIGTERM); }
+    if (!still_ok()) kill(pid, SIGKILL);
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+  }
+#endif
+}
+
+// Everything but these starts the server.
+static bool is_command(const std::vector<std::string>& a) {
+  static const std::vector<std::string> kServing = {"--data", "--port", "--bind", "--host"};
+  for (size_t i = 0; i < a.size(); ++i) {
+    if (std::find(kServing.begin(), kServing.end(), a[i]) != kServing.end()) ++i;
+    else return true;
+  }
+  return false;
+}
+
+static int run_newest(const std::vector<std::string>& args) {
+  const fs::path data = option(args, "--data", default_data_dir().string());
+  Versions v(Versions::home_for(data), data);
+  auto with_build = [&] {
+    auto a = args;
+    a.insert(a.begin(), {"--worker", std::to_string(v.load().build)});
+    return a;
+  };
+  if (is_command(args)) {
+    // The newest version answers: it knows how the database looks now.
+    if (std::error_code ec; v.elsewhere() && v.load().build > this_build().build && fs::exists(v.exe(), ec)) return run_other(v.exe(), with_build(), [] { return true; });
+    return run(args);
+  }
+  std::signal(SIGINT, on_signal);
+  std::signal(SIGTERM, on_signal);
+  if (FriendServer::is_set_up(data)) Log::init(data / "logs", "server");
+  v.begin(this_build().build);
+  for (;;) {
+    v.settle();
+    v.starting();
+    int code;
+    if (v.elsewhere()) {
+      const int64_t since = steady_ms();
+      Log::shutdown();  // the other one writes in the same file
+      code = run_other(v.exe(), with_build(), [&] { return steady_ms() - since < 180'000 || g_stop || !v.load().trial; });
+      if (FriendServer::is_set_up(data)) Log::init(data / "logs", "server");
+    } else {
+      code = run(args);
+    }
+    if (code != kNextVersion && v.load().trial) std::this_thread::sleep_for(std::chrono::milliseconds(300));  // both may have been told to stop
+    if (g_stop) return code == kNextVersion ? 0 : code;
+    if (code == kNextVersion) continue;
+    if (v.load().trial) {
+      log_error("update: build {} ended with code {}", v.load().build, code);
+      v.take_back();
+      continue;
+    }
+    return code;
+  }
 }
 
 int main(int argc, char** argv) {
@@ -241,7 +367,9 @@ int main(int argc, char** argv) {
   }
 #endif
   try {
-    return leave(run(args));
+    const bool worker = !args.empty() && args[0] == "--worker";
+    if (worker) return run(args);  // the program that started it does the rest
+    return leave(run_newest(args));
   } catch (const std::exception& e) {
     std::fprintf(stderr, "%s\n", e.what());
     return leave(1);

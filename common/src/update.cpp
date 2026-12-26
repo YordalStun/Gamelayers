@@ -33,6 +33,11 @@ const UpdateFile* UpdateInfo::find(UpdateFile::Kind k) const {
   return nullptr;
 }
 
+const ServerPackage* UpdateInfo::server(const std::string& system) const {
+  for (auto& s : servers) if (s.system == system) return &s;
+  return nullptr;
+}
+
 uint64_t UpdateInfo::total_bytes() const {
   uint64_t n = 0;
   for (auto& f : files) n += f.size;
@@ -76,6 +81,15 @@ std::optional<UpdateInfo> parse_update(const std::string& text, std::string* why
   } catch (const json::exception&) {
     return no("the update list isn't complete");
   }
+  // An odd server package is left out: it mustn't keep the app from updating.
+  if (auto it = j.find("servers"); it != j.end() && it->is_array()) {
+    for (auto& s : *it) {
+      try {
+        ServerPackage p{s.at("system").get<std::string>(), s.at("name").get<std::string>(), s.at("tag").get<std::string>(), s.at("size").get<uint64_t>(), s.at("sha256").get<std::string>()};
+        if (plain_name(p.name) && plain_name(p.tag) && p.size && p.size <= kMaxFile && fingerprint(p.sha256) && !u.server(p.system)) u.servers.push_back(std::move(p));
+      } catch (const json::exception&) {}
+    }
+  }
   if (u.build <= 0 || u.version.empty() || u.version.size() > 40) return no("the update list has no build number");
   if (!u.find(UpdateFile::Setup) || !u.find(UpdateFile::App)) return no("the update list has no program in it");
   return u;
@@ -85,7 +99,9 @@ std::string format_update(const UpdateInfo& u) {
   json files = json::array();
   for (auto& f : u.files)
     files.push_back({{"kind", kKinds[f.kind]}, {"name", f.name}, {"tag", f.tag}, {"size", f.size}, {"sha256", f.sha256}});
-  return json{{"build", u.build}, {"version", u.version}, {"notes", u.notes}, {"files", files}}.dump(2, ' ', false, json::error_handler_t::replace);
+  json servers = json::array();
+  for (auto& s : u.servers) servers.push_back({{"system", s.system}, {"name", s.name}, {"tag", s.tag}, {"size", s.size}, {"sha256", s.sha256}});
+  return json{{"build", u.build}, {"version", u.version}, {"notes", u.notes}, {"files", files}, {"servers", servers}}.dump(2, ' ', false, json::error_handler_t::replace);
 }
 
 std::string download_text(uint64_t done, uint64_t total) {

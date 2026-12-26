@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <filesystem>
 #include <optional>
 #include <string>
 #include <vector>
@@ -11,6 +12,7 @@ std::string random_bytes(size_t n);
 std::string random_token(size_t bytes = 32);         // hex
 std::string random_code(size_t len, const char* alphabet);
 std::string sha256_hex(const std::string& data);
+std::string sha256_file(const std::filesystem::path& file);  // empty if it can't be read
 std::string hex(const std::string& bin);
 std::string base64(const std::string& bin);
 std::optional<std::string> unbase64(const std::string& text);

@@ -626,6 +626,27 @@ void FriendServer::start_encoder() {
   impl_->encoder = std::make_unique<Encoder>(std::move(h), opt_.data_dir / "encoding");
 }
 
+void FriendServer::start_updater() {
+  if (opt_.program_home.empty()) return;
+  UpdateHost h;
+  h.by_itself = [this] { return settings().auto_update; };
+  h.hold = [this]() -> std::string {
+    if (settings().lan_mode) return "LAN Mode is on";
+    if (impl_->transfers.any(Transfers::In) || impl_->transfers.any(Transfers::Out)) return "a video is on its way";
+    auto& d = *impl_->db;
+    std::lock_guard lk(d.mutex());
+    Stmt s(d.raw(), "SELECT 1 FROM presence WHERE state='in_game' AND updated_ms>? LIMIT 1");
+    s.bind(1, now_ms() - opt_.presence_fresh_ms);
+    if (s.step()) return "someone in the crew is in a game";
+    if (!impl_->encoder->status().value("current", "").empty()) return "a video is being made smaller";
+    return {};
+  };
+  h.log = [this](const std::string& who, const std::string& what) { audit(who, what); };
+  h.restart = [this] { next_version_ = true; };
+  impl_->updater = std::make_unique<Updater>(std::move(h), opt_.program_home, opt_.data_dir, opt_.build ? opt_.build : this_build().build);
+  impl_->updater->start();
+}
+
 json FriendServer::encoder_test() {
   start_encoder();
   if (!impl_->encoder->tools().ready()) return {{"error", "ffmpeg and ffprobe weren't found next to gl_server or on PATH"}};
@@ -704,12 +725,14 @@ bool FriendServer::start(std::string* err) {
   impl_->encoder->start();
   impl_->http->wait_until_ready();
   apply_lan_mode();
+  start_updater();
   log_info("Lobby Tapes server {} listening on {}:{}", version_full(), opt_.bind, port_);
   return true;
 }
 
 void FriendServer::stop() {
   if (!running_.exchange(false)) return;
+  if (impl_->updater) impl_->updater->stop();
   { std::lock_guard lk(impl_->lan_mu); impl_->lan.stop(); }
   if (impl_->encoder) impl_->encoder->stop();
   if (impl_->http) impl_->http->stop();

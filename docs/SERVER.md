@@ -124,9 +124,24 @@ line. Ask for it with `sudo -u gamelayers /opt/gamelayers/gl_server --data /var/
 
 ## Updating
 
-Stop the server, replace the program, start it again. The data stays where it is, and an older server's
-data is brought up to date by itself. App and server from the same build work best together. The app
-says so when they differ.
+The server updates itself. It looks at our releases on GitHub a minute after it starts and every 4 hours, and
+changes over when nobody in the crew is in a game and no video is on its way. Never in LAN Mode. It's away for a
+few seconds, and videos on their way carry on afterwards.
+
+In the app, **Crew › Admin › Overview › Server version** shows what it runs and what's new. **Update now** does it straight
+away. Turn **Update by itself** off if you'd rather always press the button.
+
+- The app can only say "update". What to get and from where is fixed in the server: the newest release of our own
+  project, checked against its fingerprint.
+- A new version has to run for a little while before the old one is thrown away. If it doesn't, the server goes back
+  by itself, database included, and Overview and Log say so. That version isn't tried again unless you press the button.
+- On Windows the files change where they are, so the firewall keeps letting the server through. The server needs to be
+  allowed to write in its own folder: don't put it in `Program Files`. On Linux new versions live in `program` in the
+  data folder, and the program you installed starts them. The service file above needs no change.
+
+**Servers from build 231 and before can't do this yet.** Replace those by hand one last time: stop the server, replace the
+program, start it again. The data stays where it is and is brought up to date by itself. By hand always works,
+also later: the newest one wins.
 
 ## Backups and moving
 

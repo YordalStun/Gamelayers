@@ -2,6 +2,7 @@
 #include <cstring>
 #include <ctime>
 #include <format>
+#include <fstream>
 #include <memory>
 #include <openssl/bio.h>
 #include <openssl/evp.h>
@@ -102,6 +103,21 @@ std::string random_code(size_t len, const char* alphabet) {
     if (c < 256 - (256 % n)) out += alphabet[c % n];  // no modulo bias
   }
   return out;
+}
+std::string sha256_file(const std::filesystem::path& file) {
+  std::ifstream f(file, std::ios::binary);
+  std::unique_ptr<EVP_MD_CTX, Del<EVP_MD_CTX, EVP_MD_CTX_free>> c(EVP_MD_CTX_new());
+  if (!f || !c || EVP_DigestInit_ex(c.get(), EVP_sha256(), nullptr) != 1) return {};
+  std::string buf(1 << 20, '\0');
+  while (f) {
+    f.read(buf.data(), static_cast<std::streamsize>(buf.size()));
+    if (f.gcount() > 0 && EVP_DigestUpdate(c.get(), buf.data(), static_cast<size_t>(f.gcount())) != 1) return {};
+  }
+  if (f.bad()) return {};
+  unsigned char d[EVP_MAX_MD_SIZE];
+  unsigned n = 0;
+  if (EVP_DigestFinal_ex(c.get(), d, &n) != 1) return {};
+  return hex(std::string(reinterpret_cast<char*>(d), n));
 }
 std::string sha256_hex(const std::string& data) {
   unsigned char md[SHA256_DIGEST_LENGTH];

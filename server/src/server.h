@@ -34,6 +34,8 @@ struct Options {
   int64_t lan_keep_free = 2 * GB;          // LAN Mode fills the disk up to here
   int session_hours = 24;
   bool gate_local_too = false;             // tests: the gate counts their own network too
+  fs::path program_home;                   // where updates of the server go (versions.h); empty = it doesn't update
+  int build = 0;                           // the build that's running; 0 = this_build()
   int presence_fresh_ms = 90'000;          // the app reports every 30 s
 };
 
@@ -88,6 +90,7 @@ class FriendServer {
   bool start(std::string* err);  // listens on a background thread
   void stop();
   int port() const { return port_; }
+  bool next_version() const { return next_version_; }  // a newer version is waiting: stop and end with kNextVersion
 
   const Options& options() const { return opt_; }
   RunSettings settings();
@@ -114,6 +117,7 @@ class FriendServer {
   bool name_taken(int64_t group_id, const std::string& name, int64_t except_user);
   void changed();  // something the crew can see changed: their apps refresh
   void start_encoder();
+  void start_updater();
   void apply_lan_mode();  // listens for the crew's PCs while LAN Mode is on
   // This request comes from an app that found the server on its own network while LAN Mode is on.
   bool on_lan(const httplib::Request& req, const nlohmann::json& body);
@@ -125,7 +129,7 @@ class FriendServer {
   int port_ = 0;
   std::thread thread_;
   std::thread maint_;
-  std::atomic<bool> running_{false};
+  std::atomic<bool> running_{false}, next_version_{false};
 };
 
 }  // namespace gl::server

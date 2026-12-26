@@ -24,8 +24,6 @@ struct Proc::Handles {
     for (HANDLE x : {process, job, out, err}) if (x) CloseHandle(x);
   }
 };
-namespace {
-// One argument quoted the way Windows programs split their command line.
 void append_arg(std::wstring& line, const std::wstring& a) {
   if (!line.empty()) line += L' ';
   if (!a.empty() && a.find_first_of(L" \t\"") == std::wstring::npos) { line += a; return; }
@@ -40,7 +38,6 @@ void append_arg(std::wstring& line, const std::wstring& a) {
   line.append(slashes * 2, L'\\');
   line += L'"';
 }
-}  // namespace
 
 std::unique_ptr<Proc> Proc::start(const std::vector<std::string>& args, std::function<void(const std::string&)> on_line, std::string* err) {
   static std::mutex spawn;  // so one program's pipes aren't inherited by another

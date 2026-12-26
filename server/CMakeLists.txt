@@ -20,7 +20,8 @@ else()
 endif()
 
 add_library(gl_server_lib STATIC src/crypto.cpp src/db.cpp src/server.cpp src/join.cpp src/routes.cpp
-  src/admin.cpp src/settings.cpp src/transfers.cpp src/sysinfo.cpp src/proc.cpp src/encoder.cpp src/lan.cpp src/gate.cpp)
+  src/admin.cpp src/settings.cpp src/transfers.cpp src/sysinfo.cpp src/proc.cpp src/encoder.cpp src/lan.cpp src/gate.cpp
+  src/versions.cpp src/updater.cpp)
 target_include_directories(gl_server_lib PUBLIC src ${CMAKE_SOURCE_DIR}/third_party)
 target_compile_definitions(gl_server_lib PUBLIC CPPHTTPLIB_OPENSSL_SUPPORT)
 target_link_libraries(gl_server_lib PUBLIC gl_common gl_sqlite3 OpenSSL::SSL OpenSSL::Crypto)

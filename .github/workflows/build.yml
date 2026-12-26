@@ -432,6 +432,13 @@ jobs:
           path: ${{ runner.temp }}/shots
           if-no-files-found: ignore
 
+      - name: The crew server updates itself, and goes back when a version doesn't run
+        if: success() || failure()
+        shell: pwsh
+        run: |
+          python -X utf8 src/tests/server_update.py server
+          if ($LASTEXITCODE -ne 0) { throw "the server doesn't update itself" }
+
       - name: Client signs in and uploads to a real server (WinHTTP + device certificate)
         if: success() || failure()
         shell: pwsh
@@ -476,6 +483,8 @@ jobs:
         run: |
           tools/package.sh build/linux out linux-x64
           cat out/label.env >> "$GITHUB_OUTPUT"
+      - name: It updates itself, and goes back when a version doesn't run
+        run: python3 tests/server_update.py out/LobbyTapesServer-${{ steps.pkg.outputs.label }}-linux-x64
       - uses: actions/upload-artifact@v4
         with:
           name: LobbyTapesServer-${{ steps.pkg.outputs.label }}-linux-x64

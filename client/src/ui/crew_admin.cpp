@@ -153,7 +153,46 @@ void CrewView::paint_overview() {
   std::wstring line = wstr(m, "os") + std::format(L" \u00b7 {} cores", jint(m, "cores"));
   if (num(m, "cpu_pct") >= 0) line += std::format(L" \u00b7 processor {}% busy", (int)std::lround(num(m, "cpu_pct")));
   if (jint(m, "ram_total")) line += L" \u00b7 " + size_words(jint(m, "ram_free")) + L" of " + size_words(jint(m, "ram_total")) + L" memory free";
-  note(line + std::format(L" \u00b7 server version {}", jint(j, "build")), kMuted, 13.5f);
+  note(line, kMuted, 13.5f);
+  paint_server_update(j);
+}
+
+// The server's own version. The button goes to the server, which gets the newest release from GitHub itself.
+void CrewView::paint_server_update(const json& j) {
+  section(L"Server version", 16);
+  const json u = jobj(j, "update");
+  if (u.empty()) {  // from before it could, or built by hand
+    note(std::format(L"Build {}. This version can\u2019t update itself yet. Put a newer one in by hand once, and after that it\u2019s done from here.", jint(jobj(j, "build"), "build")), kMuted, 13.5f);
+    return;
+  }
+  const std::string state = jstr(u, "state");
+  const int64_t newest = jint(u, "newest"), total = jint(u, "bytes"), done = jint(u, "done_bytes");
+  const bool getting = state == "getting", restarting = state == "restarting", looking = state == "looking", itself = jbool(u, "by_itself");
+  std::wstring big = std::format(L"Build {}", jint(u, "build")), small;
+  if (restarting) small = std::format(L"Changing to build {}. It\u2019s back in a moment", newest);
+  else if (getting) small = std::format(L"Getting build {}: ", newest) + size_words(done) + L" of " + size_words(total);
+  else if (looking) small = L"Looking for a newer version\u2026";
+  else if (!jstr(u, "trouble").empty()) small = wstr(u, "trouble");
+  else if (newest && state == "ready" && !jstr(u, "holding").empty()) small = std::format(L"Build {} is ready. It waits, because ", newest) + wstr(u, "holding");
+  else if (newest && newest == jint(u, "failed")) small = std::format(L"Build {} didn\u2019t run here. You can try it again", newest);
+  else if (newest) small = std::format(L"Build {} is out", newest);
+  else if (!jstr(u, "looked_utc").empty()) small = L"This is the newest. Looked " + in_sentence(local_day(jstr(u, "looked_utc")));
+  else small = L"It looks for a newer version soon";
+  D2D1_RECT_F r = card(x_, y_, w_, getting ? 88.f : 74.f, newest && !getting && !restarting ? kCyan : 0);
+  cv_.text(big, {r.left + 20, r.top + 12, r.right - 190, r.top + 36}, 16, kText, 1, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+  cv_.text(small, {r.left + 20, r.top + 38, r.right - 190, r.top + 60}, 13, kMuted);
+  if (getting) meter({r.left + 20, r.top + 70, r.right - 20, r.top + 75}, total > 0 ? (double)done / (double)total : 0);
+  else if (!restarting && !looking) {
+    if (newest) button(r.right - 20, r.top + 22, L"Update now", Look::Main, [this, newest] {
+      if (sure(std::format(L"Update the server to build {} now?\n\nIt\u2019s away for a moment while it changes over. Videos on their way carry on afterwards, and if the new version doesn\u2019t run, the server goes back to this one by itself.", newest), false))
+        tell("/admin/update/install", json::object(), L"The server is getting the new version");
+    }, true);
+    else button(r.right - 20, r.top + 22, L"Look now", Look::Plain, [this] { tell("/admin/update/look", json::object(), L""); }, true);
+  }
+  y_ = r.bottom + 6;
+  row_toggle(L"Update by itself", L"When nobody in the crew is in a game and no video is on its way. Never in LAN Mode", itself, [this](bool on) {
+    tell("/admin/settings", {{"auto_update", on}}, on ? L"The server keeps itself up to date" : L"The server waits for you to press Update now");
+  });
 }
 
 // ---------------------------------------------------------------- People

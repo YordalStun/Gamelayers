@@ -12,8 +12,8 @@ namespace gl::update {
 
 // Our project on GitHub. It was called Gamelayers first: from_github() looks there too when the new name doesn't have it,
 // so it doesn't matter which of the two GitHub knows. Paths begin with kRepo.
-inline constexpr const char* kRepo = "/YordalStun/Lobby-Tapes";
-inline constexpr const char* kOldRepo = "/YordalStun/Gamelayers";
+inline constexpr const char* kRepo = kUpdateRepo;
+inline constexpr const char* kOldRepo = kUpdateRepoOld;
 HttpResult from_github(HttpRequest r);
 
 // Tests use a server on this PC instead of GitHub: LOBBYTAPES_UPDATE_URL=http://127.0.0.1:<port>/<path>.

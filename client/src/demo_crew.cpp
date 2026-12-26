@@ -163,7 +163,8 @@ std::map<std::string, json> demo_admin() {
             {"transfers", json::array({{{"who", "Big Bo"}, {"what", "Sam's League of Legends"}, {"sending", false}, {"done_bytes", 171 * kMB}, {"bytes", 395 * kMB}, {"bytes_per_s", 6 * kMB}},
                                        {{"who", "Cy"}, {"what", "a clip for Sam"}, {"sending", true}, {"done_bytes", 41 * kMB}, {"bytes", 64 * kMB}, {"bytes_per_s", 2 * kMB}}})},
             {"traffic", {{"in_bps", 2 * kMB}, {"out_bps", 6 * kMB}, {"month_in", 41 * kGB}, {"month_out", 87 * kGB}}}, {"online", 4}, {"requests_open", 3},
-            {"alerts", json::array({{{"level", "gold"}, {"text", "On a different version than the server: Cy."}}})}, {"encoding", encoding}};
+            {"alerts", json::array({{{"level", "gold"}, {"text", "On a different version than the server: Cy."}}})}, {"encoding", encoding},
+            {"update", {{"build", build}, {"state", "idle"}, {"trouble", ""}, {"holding", ""}, {"newest", build + 9}, {"notes", ""}, {"done_bytes", 0}, {"bytes", 0}, {"failed", 0}, {"looked_utc", at(20 * kMin)}, {"by_itself", false}}}};
   p["/admin/overview"] = o;
 
   json users = json::array();

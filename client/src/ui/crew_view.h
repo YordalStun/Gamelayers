@@ -133,6 +133,7 @@ class CrewView {
 
   // ---- admin (crew_admin.cpp)
   void paint_overview();
+  void paint_server_update(const json& overview);
   void paint_people();
   void paint_lan();
   void paint_storage();

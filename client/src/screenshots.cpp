@@ -542,6 +542,9 @@ int run_screenshots(HINSTANCE inst, const fs::path& out) {
       pump(150);
       saved += shoot(lib.hwnd(), out / name);
     }
+    lib.show_crew(P::Overview);
+    crew.demo_scroll(9999);
+    saved += shoot(lib.hwnd(), out / L"a1b-admin-server-version.png");
     lib.show_crew(P::Crew);
     crew.demo_scroll(9999);
     saved += shoot(lib.hwnd(), out / L"c1-crew-below.png");

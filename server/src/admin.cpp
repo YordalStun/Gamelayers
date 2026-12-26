@@ -42,6 +42,10 @@ void FriendServer::admin_routes() {
     const auto [in, out] = impl_->transfers.rates();
     j["transfers"] = impl_->transfers.list();
     j["encoding"] = encoding();
+    if (impl_->updater) {
+      j["update"] = impl_->updater->status();
+      j["update"]["by_itself"] = set.auto_update;
+    }
     count_traffic();
     std::lock_guard lk(d.mutex());
     Stmt t(d.raw(), "SELECT in_bytes,out_bytes FROM traffic WHERE month=?");
@@ -71,6 +75,10 @@ void FriendServer::admin_routes() {
     }
     if (const int n = impl_->gate->blocked(now_ms()); n > 0)
       alert("gold", n == 1 ? std::string("1 address is blocked because it kept knocking. Your crew isn't affected.") : std::format("{} addresses are blocked because they kept knocking. Your crew isn't affected.", n));
+    if (auto u = j.find("update"); u != j.end()) {
+      if (const int f = u->value("failed", 0); f) alert("gold", std::format("Build {} didn't run on this server, so it went back to the version before.", f));
+      else if (const int n = u->value("newest", 0); n && !set.auto_update) alert("gold", std::format("Build {} of the server is out. You can update it below.", n));
+    }
     std::string other;
     Stmt b(d.raw(), "SELECT u.display_name FROM presence p JOIN users u ON u.id=p.user_id WHERE p.updated_ms>? AND p.client_build<>? AND p.client_build>0");
     b.bind(1, now_ms() - 86400000LL).bind(2, static_cast<int64_t>(this_build().build));
@@ -302,6 +310,16 @@ void FriendServer::admin_routes() {
     if (what == "run" || what == "retry") impl_->encoder->run_now();
     if (what == "stop") impl_->encoder->stop_job();
     if (what != "test") audit(c->username, what == "stop" ? "stopped encoding" : "started encoding now");
+    reply(res, 200, {{"ok", true}});
+  });
+
+  // ---- The server's own updates. There's nothing to choose: always the newest release of our own project.
+  http.Post("/admin/update/(look|install)", [this](const httplib::Request& req, httplib::Response& res) {
+    auto c = auth(req, res, true);
+    if (!c) return;
+    if (!impl_->updater) return error(res, 409, "this server doesn't update itself");
+    if (std::string(req.matches[1]) == "look") impl_->updater->look();
+    else impl_->updater->install(c->username);
     reply(res, 200, {{"ok", true}});
   });
 

@@ -63,9 +63,13 @@ def main():
         files.append({"kind": kind, "name": name, "tag": tag, "size": (o.out / name).stat().st_size, "sha256": sha256(o.out / name)})
     for m in json.loads(o.media.read_text()):
         files.append({"kind": "media", **{k: m[k] for k in ("name", "tag", "size", "sha256")}})
+    servers = []  # the crew server gets its own from here (server/src/updater.cpp)
     for e in o.extra:
         shutil.copy2(e, o.out / e.name)
-    (o.out / "update.json").write_text(json.dumps({"build": n, "version": version, "notes": text, "files": files}, indent=2) + "\n")
+        for system, end in (("win64", "-win64.zip"), ("linux-x64", "-linux-x64.tar.gz")):
+            if e.name.startswith("LobbyTapesServer-") and e.name.endswith(end):
+                servers.append({"system": system, "name": e.name, "tag": tag, "size": e.stat().st_size, "sha256": sha256(e)})
+    (o.out / "update.json").write_text(json.dumps({"build": n, "version": version, "notes": text, "files": files, "servers": servers}, indent=2) + "\n")
 
     lines = "\n".join(f"- {l}" for l in text.splitlines())
     (o.out.parent / f"{o.out.name}-notes.md").write_text(

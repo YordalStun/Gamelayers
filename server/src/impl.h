@@ -18,6 +18,7 @@
 #include "gate.h"
 #include "throttle.h"
 #include "transfers.h"
+#include "updater.h"
 
 namespace gl::server {
 using nlohmann::json;
@@ -50,6 +51,7 @@ struct FriendServer::Impl {
   std::mutex busy_mu;
   std::set<std::string> busy;  // uploads being written right now
   std::unique_ptr<Encoder> encoder;
+  std::unique_ptr<Updater> updater;
   std::mutex lan_mu;  // switching it on and off, one at a time
   std::unique_ptr<Gate> gate;
   LanDoor lan;

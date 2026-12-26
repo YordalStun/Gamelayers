@@ -71,3 +71,22 @@ TEST("update: an install that keeps failing stops trying by itself") {
   CHECK_EQ(parse_attempt("nonsense").build, 0);
   CHECK(may_install_by_itself(parse_attempt(""), 1));
 }
+
+TEST("update list: the crew server's packages, and an odd one doesn't stop the app") {
+  auto u = sample();
+  u.servers = {{"win64", "LobbyTapesServer-0.1.0-build140-win64.zip", "build-140", 40'000'000, std::string(64, 'd')},
+               {"linux-x64", "LobbyTapesServer-0.1.0-build140-linux-x64.tar.gz", "build-140", 5'000'000, std::string(64, 'e')}};
+  auto r = parse_update(format_update(u));
+  CHECK(r && r->servers.size() == 2);
+  CHECK_EQ(r->files.size(), size_t{3});  // the app doesn't download the server
+  CHECK_EQ(r->total_bytes(), uint64_t{100'000'000});
+  CHECK_EQ(r->server("linux-x64")->sha256, std::string(64, 'e'));
+  CHECK(!r->server("solaris"));
+  u.servers[0].name = "../../gl_server.exe";
+  u.servers[1].sha256 = "abc";
+  r = parse_update(format_update(u));
+  CHECK(r && r->servers.empty());
+  auto text = format_update(sample());
+  text.replace(text.find("\"servers\": []"), 13, "\"servers\": [5,{\"system\":7}]");
+  CHECK(parse_update(text).has_value());
+}

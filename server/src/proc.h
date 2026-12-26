@@ -41,6 +41,10 @@ class Proc {
 struct RunResult { int code = -1; std::string out, err; };
 RunResult run_program(const std::vector<std::string>& args, int timeout_ms = 60'000);  // code -1: didn't start or timed out
 
+#ifdef _WIN32
+void append_arg(std::wstring& line, const std::wstring& a);  // one more argument, quoted the way Windows programs split their command line
+#endif
+
 // Finds a program next to this one, then on PATH. Empty path if it isn't there.
 fs::path find_program(const std::string& name);
 
