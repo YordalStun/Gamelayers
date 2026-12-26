@@ -171,6 +171,7 @@ def whole_film(r):
 def test():
     note = W / 'test.json'
     if note.exists(): return json.loads(note.read_text())
+    level(int(os.environ.get('LEVEL', '0')))  # a test that failed earlier doesn't count
     say('First a test: two pictures, to see how fast this PC is.'); say(); d = PIC / 'test'; T = []
     while True:
         shutil.rmtree(d, ignore_errors=True); d.mkdir(parents=True); T.clear(); l0 = level(); t0 = time.time(); stopit = threading.Event()

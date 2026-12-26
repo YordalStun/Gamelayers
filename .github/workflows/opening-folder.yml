@@ -3,7 +3,7 @@ name: Opening folder
 # Opens docs/brand/lobby-tapes/drop/pc/RENDER.bat on a real Windows PC, with a cube instead of the forest.
 on:
   push:
-    paths: ["docs/brand/lobby-tapes/drop/pc/**", ".github/workflows/opening-folder.yml"]
+    paths: ["docs/brand/lobby-tapes/drop/**", ".github/workflows/opening-folder.yml"]
 
 jobs:
   windows:
@@ -44,3 +44,50 @@ jobs:
           $n = (Get-ChildItem "$d\pictures\w\*.exr").Count
           if ($n -ne 4) { throw "$n pictures instead of 4" }
           foreach ($f in "TEST PICTURE.png", "WATCH THE OPENING.mp4", "WATCH THE LOOP.mp4", "SEND THIS BACK\opening.mkv", "SEND THIS BACK\loop.mkv") { if (-not (Test-Path "$d\$f")) { throw "$f isn't there" } }
+
+  scans:
+    name: The real close-up on Windows
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Put the folder together
+        shell: pwsh
+        run: |
+          $p = "docs/brand/lobby-tapes/drop"; $s = "$p/pc"; $d = "C:\tape"
+          New-Item "$d\work\film","$d\work\forest","$d\work\tape\drop" -ItemType Directory -Force | Out-Null
+          Copy-Item "$s/RENDER.bat" $d
+          Copy-Item "$s/run.py","$s/open.py","$s/files.json","$s/small.py" "$d\work"
+          Copy-Item "$s/film.py","$s/data/*" "$d\work\film"
+          Copy-Item "$s/data/cam.py","$s/data/spots.py" "$d\work\forest"
+          Copy-Item "$p/shot.py","$p/hand.py","$p/ground.py","$p/timing.py","$p/fall.npy","$p/fall_hit.npy","$p/label-worn.jpg" "$d\work\tape\drop"
+          Copy-Item "docs/brand/lobby-tapes/mixtape.blend" "$d\work\tape"
+          python -c "import lzma,sys; [open(sys.argv[1]+'/'+n,'wb').write(lzma.compress(bytes(k),preset=1)) for n,k in (('light.xz',2048*2048*2),('gobo2.xz',1024*1024*2))]" "$d\work\film"
+          curl.exe -L --fail -o "$d\work\blender.zip" https://download.blender.org/release/Blender5.3/blender-5.3.1-windows-x64.zip
+          tar.exe -xf "$d\work\blender.zip" -C "$d\work"
+          Rename-Item "$d\work\blender-5.3.1-windows-x64" blender
+          & "$d\work\blender\blender.exe" -b -P "$d\work\small.py" -- "$d\work\forest\forest3.blend"
+          if (-not (Test-Path "$d\work\forest\forest3.blend")) { throw "no small scene" }
+      - name: Its test, with the real scans
+        shell: cmd
+        env:
+          LEVEL: "3"
+          WIDTH: "640"
+          NOPAUSE: "1"
+        run: |
+          set "PATH=%SystemRoot%\system32;%SystemRoot%"
+          call "C:\tape\RENDER.bat" --test
+      - name: What came out
+        if: always()
+        shell: pwsh
+        run: |
+          Get-Content "C:\tape\work\log.txt" -Tail 60
+          if (-not (Test-Path "C:\tape\TEST PICTURE.png")) { throw "no test picture" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-picture
+          path: C:\tape\TEST PICTURE.png
+          if-no-files-found: ignore

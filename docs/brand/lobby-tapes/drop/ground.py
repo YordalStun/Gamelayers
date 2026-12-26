@@ -6,7 +6,7 @@ scanned dead leaves, fir needles, roots and small plants, and a low, hard beam o
 import math, os
 import bpy, cv2, numpy as np
 from mathutils import Matrix, Quaternion, Vector
-HD = "assets_hd/"; D = bpy.data; SIZE = 3.0; RELIEF = .17      # the scan is 3 m wide; how high its highest point is
+HD = os.path.abspath("assets_hd").replace(os.sep, "/") + "/"; D = bpy.data; SIZE = 3.0; RELIEF = .17      # the scan is 3 m wide; how high its highest point is
 SPOT = np.array([.262, .418])                                   # which place in the scan (from the top left, 0..1) lies under the tape
 
 
