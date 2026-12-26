@@ -17,7 +17,7 @@ def put(x, t, g, pan=0.):
     i = int(t * SR); n = min(x.shape[1], N - i); y[:, i:i + n] += x[:, :n] * g * np.array([[1 - max(pan, 0)], [1 + min(pan, 0)]])
 bed = rd(BED)[:, :N]; y[:, :bed.shape[1]] += bed * .9
 leg = rd(LEG); put(leg, WALK / 30, .9)
-A, C, Z = HIT / 30, (HIT + 7.9) / 30, (HIT + 10.9) / 30         # first hit, second, comes to rest (fall.py)
+A, C, Z = HIT / 30, HIT / 30 + .40, HIT / 30 + .55         # first hit, second, comes to rest (fall.py)
 # moss: a soft low thud, some plastic, only a breath of leaves
 put(cut("0137", 1.91, .30, 60, 900, 1.3), A, .42); put(cut("0137", 5.52, .34, 200, 4200), A, .13, .1); put(cut("0630", 2.76, .13, 180, 3800, 1.3), A, .24, .1); put(cut("2689", .11, .18, 220, 4200), A + .004, .16, .1)
 put(cut("0137", 1.91, .22, 70, 1000, 1.15), C, .20); put(cut("0630", 4.44, .11, 220, 3800, 1.25), C, .15); put(cut("2689", 1.45, .15, 260, 4200), C + .01, .12)

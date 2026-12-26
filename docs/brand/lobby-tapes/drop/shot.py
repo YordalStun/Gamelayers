@@ -18,25 +18,13 @@ F = np.load(E("FALL")); PO = np.load(E("POSES"))[:, :5]
 ease = lambda x: (lambda q: q * q * q * (q * (6 * q - 15) + 10))(min(1., max(0., x)))
 
 
-def sway(k):                                      # a hand that tries to hold still: slow drift, a little breath, hardly any shake
-    t = k / 30; n = lambda *w: sum(a * math.sin(2 * math.pi * f * t + p) for a, f, p in w)
-    return np.array([.0030 * n((1, .31, .4), (.5, .83, 2.)), .0022 * n((1, .27, 1.7), (.5, .71, .3)), .0028 * n((1, .24, 3.), (.4, .95, 1.)),
-                     .34 * n((1, .29, 1.1), (.45, .77, 2.6), (.14, 2.3, .5)), .30 * n((1, .23, .2), (.5, .64, 4.), (.14, 2.7, 1.9))])
-
-
-def pose(k):
-    up = ease((k - HOLD) / (LEVEL - HOLD)); rise = ease((k - HOLD) / (LEVEL - HOLD - 6)); base = PO[240 + max(int(k) - WALK, 0)]
-    d = far(k); a = math.radians(-DOWN); low = np.array([LAND.x, LAND.y - d * math.cos(a), FLOOR + .008 + d * math.sin(a), -2., DOWN + 2.5])      # the tape sits a little below the middle
-    q = base.copy(); q[:3] += (low[:3] - base[:3]) * (1 - rise); look = notice(k); low[4] += 9 * look; low[3] += 2.2 * look; low[2] -= .02 * look; q[3:] += (low[3:] - base[3:]) * (1 - up); return q + sway(k) * (1 - up) * np.array([.7, .7, .7, 1.3, 1.3])
-
-
-def far(k):                                       # a slow move in, but not before it has been noticed
-    x = min(max((k - REACT - 14) / (HOLD - REACT - 8), 0), 1); return FAR + (NEAR - FAR) * (x * x * (3 - 2 * x))
+import hand
+pose, shake = hand.build(LAND, FLOOR, DOWN, PO[240:])
 
 
 if __name__ == "__main__":
     a, b, st = map(int, sys.argv[1:4]); W, SPP, OUT = int(E("W", 640)), int(E("SPP", 8)), E("OUT", "shot"); os.makedirs(OUT, exist_ok=True)
-    np.save(OUT + "/cams.npy", np.array([pose(k) for k in range(LEVEL + 40)]))
+    np.save(OUT + "/cams.npy", np.array([np.r_[pose(k), shake(k)] for k in range(LEVEL + 110)]))
     bpy.ops.wm.open_mainfile(filepath=E("SCENE", "forest.blend")); s = bpy.context.scene; c = s.camera; ground = bpy.data.objects["ground"]; g = np.random.default_rng(12)
     from mathutils.bvhtree import BVHTree
     vs = [v.co.copy() for v in ground.data.vertices]; near = lambda v: (v.xy - LAND).length < 4      # a copy of the floor to measure on: asking Blender itself re-checks all 20,000 objects each time
@@ -75,17 +63,18 @@ if __name__ == "__main__":
             if E("TAPE", "mixtape") == "mixtape" and os.path.exists(worn_): l_.from_node.image = bpy.data.images.load(worn_)
             dirt = N_(t_, "TexNoise", [("Vector", co), ("Scale", .11), ("Detail", 8.)]); dm = N_(t_, "MapRange", [(0, dirt.outputs[0]), (1, .3), (2, .7), (3, .60), (4, .76)]); x_ = N_(t_, "HueSaturation", [("Color", l_.from_socket), ("Value", dm.outputs[0]), ("Saturation", .92)]); t_.links.new(x_.outputs[0], b_.inputs["Base Color"])
             fi = N_(t_, "TexNoise", [("Vector", co), ("Scale", 5.), ("Detail", 4.)]); bu = N_(t_, "Bump", [("Height", fi.outputs[0]), ("Strength", .12), ("Distance", .06)]); t_.links.new(bu.outputs[0], b_.inputs["Normal"])
-    last = None
-    for k in range(LEVEL + 2):
-        t_ = min(fall(k), len(F) - 1.001); i_, w_ = int(t_), t_ % 1; r = F[i_].copy(); r1 = F[i_ + 1] * np.r_[1, 1, 1, np.full(4, 1. if F[i_, 3:] @ F[i_ + 1, 3:] >= 0 else -1.)]; r = r * (1 - w_) + r1 * w_; r[3:] /= np.linalg.norm(r[3:]); r[:2] *= -1; half = Quaternion((0, 0, 1), math.pi); q = lean @ half @ Quaternion(r[3:]) @ half      # turned half round, so it comes in from the far side and not past the camera; q = -q if last and q.dot(last) < 0 else q; last = q.copy()
+    last = None; TOUCH = float(np.load(E("FALL").replace(".npy", "_hit.npy"))); row = lambda k: (TOUCH + (k - HIT) / 30) * 120      # fall.npy has 120 rows a second
+    for k in np.arange(0, HIT + 48, .25):          # four times a picture: a bounce is over quickly
+        t_ = min(max(row(k), 0), len(F) - 1.001); i_, w_ = int(t_), t_ % 1; r = F[i_].copy(); r1 = F[i_ + 1] * np.r_[1, 1, 1, np.full(4, 1. if F[i_, 3:] @ F[i_ + 1, 3:] >= 0 else -1.)]; r = r * (1 - w_) + r1 * w_; r[3:] /= np.linalg.norm(r[3:])
+        r[:2] *= -1; half = Quaternion((0, 0, 1), math.pi); q = lean @ half @ Quaternion(r[3:]) @ half; q = -q if last and q.dot(last) < 0 else q; last = q.copy()      # turned half round, so it comes in from the far side and not past the camera
         p = lean @ Vector((r[0], r[1], 0)); tape.location = (LAND.x + p.x, LAND.y + p.y, z0 + p.z + r[2] - .0055 + .001); tape.rotation_quaternion = q
-        if fall(k) <= 0: tape.location.z += 3
+        if row(k) <= 0: tape.location.z += 3
         tape.keyframe_insert("location", frame=k); tape.keyframe_insert("rotation_quaternion", frame=k)
     for o in dst.objects:                         # no sliding in from its hiding place
         if o is tape and o.animation_data:
             act = o.animation_data.action; fc = act.layers[0].strips[0].channelbags[0].fcurves if hasattr(act, "layers") else act.fcurves
             for u in fc:
-                for m in u.keyframe_points: m.interpolation = "CONSTANT" if m.co.x < HIT - 10 and fall(m.co.x) <= 0 else "LINEAR"
+                for m in u.keyframe_points: m.interpolation = "CONSTANT" if row(m.co.x) <= 0 else "LINEAR"
     # what lies around it. The leaves it hits jump away
     under = lambda x, y: (np.abs(x * math.cos(YAW) + y * math.sin(YAW)) < .050) & (np.abs(-x * math.sin(YAW) + y * math.cos(YAW)) < .032); keep = lambda x, y: (abs(x * math.cos(YAW) + y * math.sin(YAW)) < .062) and (abs(-x * math.sin(YAW) + y * math.cos(YAW)) < .044)
     G.floor(); G.strands(int(E("MOSS", 90000)), under); G.needles(under=under); G.scans(keep); loose = G.leaves(int(E("LEAVES", 150)), keep); G.beam(cam.SUN, float(E("BEAM", 1))); G.fill(cam.SUN)
@@ -93,8 +82,8 @@ if __name__ == "__main__":
         if o.type == "MESH" and o.name.startswith("s.") and (o.location.xy - LAND).length < .75: o.hide_render = True
     for name, before in (("moss standing", True), ("moss pressed", False)):
         o = s.objects[name]
-        for k in (0, HIT + 8): o.hide_render = (k > 0) == before; o.keyframe_insert("hide_render", frame=k)
-    hit = HIT; I = LAND - Vector(F[13][:2])
+        for k in (0, HIT + 12): o.hide_render = (k > 0) == before; o.keyframe_insert("hide_render", frame=k)
+    hit = HIT; I = LAND - Vector(F[int(TOUCH * 120)][:2])
     for o in loose:
         d = (o.location.xy - I).length
         if d > .13 or E("STILL"): continue
@@ -105,10 +94,10 @@ if __name__ == "__main__":
     # camera: the walk's own lens
     c.data.sensor_fit = "VERTICAL"; c.data.sensor_height = 36 * 9 / 16; c.rotation_mode = "QUATERNION"; c.data.clip_start = .02; c.data.dof.use_dof = True; last = None
     for k in range(a - 1, b + 2):
-        q = pose(max(k, 0)); p, r, U, f = spots.basis(q); M = Matrix.Identity(4)
+        q = pose(max(k, 0)); p, r, U, f = spots.basis(q[:5]); ro = math.radians(q[5]); r, U = r * math.cos(ro) + U * math.sin(ro), U * math.cos(ro) - r * math.sin(ro); dist = float(np.linalg.norm(p - np.array([LAND.x, LAND.y, z0 + .005]))); M = Matrix.Identity(4)
         for i in range(3): M[i][0], M[i][1], M[i][2], M[i][3] = r[i], U[i], -f[i], p[i]
         c.location = M.translation; q = M.to_quaternion(); q = -q if last and q.dot(last) < 0 else q; last = q.copy(); c.rotation_quaternion = q; u = ease((k - HOLD) / 40)
-        c.data.dof.focus_distance = far(k) + focus(k) * (1 - u) + 8 * u; c.data.dof.aperture_fstop = float(E("FSTOP", 5.6)) + 40 * u
+        c.data.dof.focus_distance = dist + focus(k) * (1 - u) + 8 * u; c.data.dof.aperture_fstop = float(E("FSTOP", 5.6)) + 40 * u
         c.keyframe_insert("location", frame=k); c.keyframe_insert("rotation_quaternion", frame=k); c.data.dof.keyframe_insert("focus_distance", frame=k); c.data.dof.keyframe_insert("aperture_fstop", frame=k)
     print("scene ready", flush=True)
     s.render.engine = "CYCLES"; cy = s.cycles; cy.samples = SPP; cy.use_denoising = True; cy.denoiser = "OPENIMAGEDENOISE"; cy.denoising_prefilter = "ACCURATE" if SPP > 24 else "FAST"; cy.denoising_input_passes = "RGB_ALBEDO_NORMAL"; cy.max_bounces = 5; cy.diffuse_bounces = 2; cy.glossy_bounces = 1
