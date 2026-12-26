@@ -15,7 +15,7 @@ OFF = np.float32([-.307, .826, -.576]) * 64      # see film4k/fromvideo.py
 def walk():
     r = np.frombuffer(p.stdout.read(3840 * 2304 * 6), np.uint16).reshape(2304, 3840, 3).astype(np.float32)
     x = np.maximum((np.exp2((r - OFF) * (np.log2(1 + 50. * 60.) / 65535)) - 1) / 50., 0); return cv2.resize(x, (w, h), interpolation=cv2.INTER_AREA)
-def eye(k): return 1.9 - .9 * S((k - HOLD) / (LEVEL - HOLD - 14))      # a camera opens up for the dark floor and closes again as the bright trees come in
+def eye(k): return 1.35 - .35 * S((k - HOLD) / (LEVEL - HOLD - 14))      # a camera opens up for the dark floor and closes again as the bright trees come in
 for k in range(0, last + 1):
     m = walk() if k >= WALK else None
     if k % st: continue

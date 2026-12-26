@@ -56,8 +56,17 @@ if __name__ == "__main__":
         if m.name.startswith("Shell"):             # handled plastic: faint grain, smudges and hairline scratches
             fine = N_(t_, "TexNoise", [("Vector", co), ("Scale", 3.2), ("Detail", 3.)]); smudge = N_(t_, "TexNoise", [("Vector", co), ("Scale", .07), ("Detail", 5.)]); hair = N_(t_, "Mapping", [("Vector", co), ("Scale", (.05, 2.6, 1)), ("Rotation", (0, 0, .5))]); scr = N_(t_, "TexNoise", [("Vector", hair.outputs[0]), ("Scale", 1.), ("Detail", 2.)]); sr = N_(t_, "MapRange", [(0, scr.outputs[0]), (1, .68), (2, .74)])
             ro = N_(t_, "MapRange", [(0, smudge.outputs[0]), (1, .35), (2, .7), (3, .34), (4, .58)]); ad = N_(t_, "Math", [(0, ro.outputs[0]), (1, sr.outputs[0])], operation="MAXIMUM"); t_.links.new(ad.outputs[0], b_.inputs["Roughness"]); bu = N_(t_, "Bump", [("Height", fine.outputs[0]), ("Strength", .10), ("Distance", .08)]); t_.links.new(bu.outputs[0], b_.inputs["Normal"]); b_.inputs["Coat Weight"].default_value = 0; b_.inputs["Specular IOR Level"].default_value = .5
+        if m.name.startswith("Shell"):             # pale where hands and pockets rubbed the edges, dust that stayed
+            C_ = tuple(b_.inputs["Base Color"].default_value); xyz = N_(t_, "SeparateXYZ", [("Vector", co)]); far_ = lambda q, lim: N_(t_, "Math", [(0, lim), (1, N_(t_, "Math", [(0, q)], operation="ABSOLUTE").outputs[0])], operation="SUBTRACT").outputs[0]
+            ed = N_(t_, "Math", [(0, far_(xyz.outputs[0], 50.)), (1, far_(xyz.outputs[1], 32.))], operation="MINIMUM"); en = N_(t_, "TexNoise", [("Vector", co), ("Scale", .42), ("Detail", 7.), ("Roughness", .65)]); th_ = N_(t_, "MapRange", [(0, en.outputs[0]), (1, .42), (2, .72), (3, .15), (4, 2.6)]); df = N_(t_, "Math", [(0, th_.outputs[0]), (1, ed.outputs[0])], operation="SUBTRACT"); wr = N_(t_, "MapRange", [(0, df.outputs[0]), (1, 0.), (2, .8), (3, 0.), (4, .55)])
+            pale = N_(t_, "Mix", [(0, wr.outputs[0]), (6, C_), (7, (.20, .185, .165, 1))], data_type="RGBA"); sm = N_(t_, "MapRange", [(0, sr.outputs[0]), (3, 0.), (4, .35)]); hl = N_(t_, "Mix", [(0, sm.outputs[0]), (6, pale.outputs[2]), (7, (.17, .16, .15, 1))], data_type="RGBA")
+            du = N_(t_, "TexNoise", [("Vector", co), ("Scale", .16), ("Detail", 9.), ("Roughness", .75)]); dr = N_(t_, "MapRange", [(0, du.outputs[0]), (1, .5), (2, .78), (3, 0.), (4, .38)]); dd = N_(t_, "Mix", [(0, dr.outputs[0]), (6, hl.outputs[2]), (7, (.20, .16, .11, 1))], data_type="RGBA"); t_.links.new(dd.outputs[2], b_.inputs["Base Color"])
+        if m.name.startswith("Screw"): rn = N_(t_, "TexNoise", [("Vector", co), ("Scale", 1.6), ("Detail", 6.)]); rs = N_(t_, "MapRange", [(0, rn.outputs[0]), (1, .45), (2, .62)]); rc = N_(t_, "Mix", [(0, rs.outputs[0]), (6, (.42, .41, .40, 1)), (7, (.16, .075, .035, 1))], data_type="RGBA"); t_.links.new(rc.outputs[2], b_.inputs["Base Color"]); b_.inputs["Roughness"].default_value = .5; me_ = N_(t_, "MapRange", [(0, rs.outputs[0]), (3, 1.), (4, .15)]); t_.links.new(me_.outputs[0], b_.inputs["Metallic"])
+        if m.name.startswith("Hub"): b_.inputs["Base Color"].default_value = (.70, .62, .47, 1)      # white plastic goes yellow
         if m.name.startswith("Paper"):             # paper with a little tooth, a bit handled
-            l_ = b_.inputs["Base Color"].links[0]; dirt = N_(t_, "TexNoise", [("Vector", co), ("Scale", .11), ("Detail", 8.)]); dm = N_(t_, "MapRange", [(0, dirt.outputs[0]), (1, .3), (2, .7), (3, .52), (4, .74)]); x_ = N_(t_, "HueSaturation", [("Color", l_.from_socket), ("Value", dm.outputs[0]), ("Saturation", .92)]); t_.links.new(x_.outputs[0], b_.inputs["Base Color"])
+            l_ = b_.inputs["Base Color"].links[0]; worn_ = os.path.join(HERE, "label-worn.jpg")
+            if E("TAPE", "mixtape") == "mixtape" and os.path.exists(worn_): l_.from_node.image = bpy.data.images.load(worn_)
+            dirt = N_(t_, "TexNoise", [("Vector", co), ("Scale", .11), ("Detail", 8.)]); dm = N_(t_, "MapRange", [(0, dirt.outputs[0]), (1, .3), (2, .7), (3, .60), (4, .76)]); x_ = N_(t_, "HueSaturation", [("Color", l_.from_socket), ("Value", dm.outputs[0]), ("Saturation", .92)]); t_.links.new(x_.outputs[0], b_.inputs["Base Color"])
             fi = N_(t_, "TexNoise", [("Vector", co), ("Scale", 5.), ("Detail", 4.)]); bu = N_(t_, "Bump", [("Height", fi.outputs[0]), ("Strength", .12), ("Distance", .06)]); t_.links.new(bu.outputs[0], b_.inputs["Normal"])
     last = None
     for k in range(LEVEL + 2):
@@ -72,9 +81,12 @@ if __name__ == "__main__":
                 for m in u.keyframe_points: m.interpolation = "CONSTANT" if m.co.x == FALL0 - 1 else "LINEAR"
     # what lies around it. The leaves it hits jump away
     under = lambda x, y: (np.abs(x * math.cos(YAW) + y * math.sin(YAW)) < .050) & (np.abs(-x * math.sin(YAW) + y * math.cos(YAW)) < .032); keep = lambda x, y: (abs(x * math.cos(YAW) + y * math.sin(YAW)) < .062) and (abs(-x * math.sin(YAW) + y * math.cos(YAW)) < .044)
-    G.floor(); G.strands(int(E("MOSS", 90000)), under); G.needles(); G.scans(keep); loose = G.leaves(int(E("LEAVES", 150)), keep); G.beam(cam.SUN, float(E("BEAM", 1)))
+    G.floor(); G.strands(int(E("MOSS", 90000)), under); G.needles(under=under); G.scans(keep); loose = G.leaves(int(E("LEAVES", 150)), keep); G.beam(cam.SUN, float(E("BEAM", 1)))
     for o in list(s.objects):                      # the forest's own small things here are too coarse this close
         if o.type == "MESH" and o.name.startswith("s.") and (o.location.xy - LAND).length < .75: o.hide_render = True
+    for name, before in (("moss standing", True), ("moss pressed", False)):
+        o = s.objects[name]
+        for k in (0, FALL0 + 22): o.hide_render = (k > 0) == before; o.keyframe_insert("hide_render", frame=k)
     hit = FALL0 + 13; I = LAND - Vector(F[13][:2])
     for o in loose:
         d = (o.location.xy - I).length

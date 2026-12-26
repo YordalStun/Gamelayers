@@ -92,17 +92,24 @@ class Ground:
         ra = node(t, "MapRange", [(0, isl), (3, 1.3), (4, 2.9)]); rh = node(t, "MapRange", [(0, isl), (3, .475), (4, .515)]); h = node(t, "HueSaturation", [("Hue", rh.outputs[0]), ("Saturation", 1.05), ("Value", ra.outputs[0]), ("Color", T("diff_4k.jpg"))]); t.links.new(h.outputs[0], b.inputs["Base Color"]); b.inputs["Roughness"].default_value = .55; b.inputs["Specular IOR Level"].default_value = .35
         tr = node(t, "BsdfTranslucent", [("Color", h.outputs[0])]); mx = node(t, "MixShader", [(0, .40), (1, b.outputs[0]), (2, tr.outputs[0])]); ma = node(t, "MixShader", [(0, T("alpha_4k.png", True)), (1, node(t, "BsdfTransparent").outputs[0]), (2, mx.outputs[0])]); t.links.new(ma.outputs[0], out.inputs[0])
         s.K = K; n = count * 5; r = np.abs(g.normal(0, .30, n)); th = g.uniform(0, 2 * np.pi, n); x = r * np.cos(th); y_ = r * np.sin(th) + .06; ok = (g.random(n) < s.sample(s.moss, *s.uv(x, y_)) * 1.3) & (np.hypot(x, y_) < 1.1); x, y_ = x[ok][:count], y_[ok][:count]; n = len(x)
-        N = s.normal(x, y_); N = N / np.linalg.norm(N, axis=1, keepdims=True) + g.normal(0, .28, (n, 3)) + [0, 0, .25]; R = upright(N, g.uniform(0, 6.28, n)); sc = g.uniform(.17, .40, n) * (.75 + .5 * s.sample(s.moss, *s.uv(x, y_))) * (1 + .4 * np.clip(np.hypot(x, y_) - .35, 0, 1)); zz = s.z(x, y_); kind = g.integers(0, len(K), n); flat = np.ones(n)
-        if under is not None: flat = np.where(under(x, y_), .25, 1.)      # pressed down where the tape lies
+        N = s.normal(x, y_); N = N / np.linalg.norm(N, axis=1, keepdims=True) + g.normal(0, .28, (n, 3)) + [0, 0, .25]; R = upright(N, g.uniform(0, 6.28, n)); sc = g.uniform(.17, .40, n) * (.75 + .5 * s.sample(s.moss, *s.uv(x, y_))) * (1 + .4 * np.clip(np.hypot(x, y_) - .35, 0, 1)); zz = s.z(x, y_); kind = g.integers(0, len(K), n)
+        lies = under(x, y_) if under is not None else np.zeros(n, bool)      # where the tape comes to lie the moss stands up first, and is pressed down once it's there
+        for name, use, flat in (("moss strands", ~lies, 1.), ("moss standing", lies, 1.), ("moss pressed", lies, .25)): s.plant(name, np.where(use)[0], K, kind, sc, flat, R, x, y_, zz, m)
+        print("moss strands", n, flush=True)
+
+    def plant(s, name, I, K, kind, sc, flat, R, x, y_, zz, m):
+        if not len(I): return
         P = []; Q = []
         for k, (V, U) in enumerate(K):
-            q = np.where(kind == k)[0]; W = V[None] * np.stack([sc[q], sc[q], sc[q] * flat[q]], 1)[:, None]; W = np.einsum("nij,nvj->nvi", R[q], W) + np.stack([x[q], y_[q], zz[q] - .0012], 1)[:, None]; P.append(W.reshape(-1, 3)); Q.append(np.tile(U, (len(q), 1)))
-        P = np.concatenate(P); s.add("moss strands", mesh("moss strands", P, np.arange(len(P)).reshape(-1, 3), np.concatenate(Q), [m]), (*s.L, 0)); print("moss strands", n, flush=True)
+            q = I[kind[I] == k]; W = V[None] * np.stack([sc[q], sc[q], sc[q] * flat], 1)[:, None]; W = np.einsum("nij,nvj->nvi", R[q], W) + np.stack([x[q], y_[q], zz[q] - .0012], 1)[:, None]; P.append(W.reshape(-1, 3)); Q.append(np.tile(U, (len(q), 1)))
+        P = np.concatenate(P); s.add(name, mesh(name, P, np.arange(len(P)).reshape(-1, 3), np.concatenate(Q), [m]), (*s.L, 0))
 
     # ---- fir needles and crumbs ----
-    def needles(s, count=7500):
+    def needles(s, count=7500, under=None):
         g = s.g; m, t, b, _ = material("needle"); geo = node(t, "NewGeometry"); cr = node(t, "ValToRGB", [(0, geo.outputs["Random Per Island"])]); e = cr.color_ramp.elements; e[0].color = (.055, .022, .008, 1); e[1].color = (.20, .105, .038, 1); q = e.new(.86); q.color = (.11, .055, .02, 1); q = e.new(.93); q.color = (.035, .07, .012, 1); t.links.new(cr.outputs[0], b.inputs["Base Color"]); b.inputs["Roughness"].default_value = .45
-        r = np.abs(g.normal(0, .34, count)); th = g.uniform(0, 6.28, count); x, y = r * np.cos(th), r * np.sin(th) + .08; L = g.uniform(.008, .019, count); N = s.normal(x, y, .008); R = upright(N + g.normal(0, .22, (count, 3)), g.uniform(0, 6.28, count)); w = .00042
+        r = np.abs(g.normal(0, .34, count)); th = g.uniform(0, 6.28, count); x, y = r * np.cos(th), r * np.sin(th) + .08; L = g.uniform(.008, .019, count)
+        if under is not None: near_ = under(x * .84, y * .76); x, y = np.where(near_, x + np.sign(x + 1e-6) * .07, x), np.where(near_, y + np.sign(y + 1e-6) * .05, y)      # none stick through the tape
+        N = s.normal(x, y, .008); R = upright(N + g.normal(0, .22, (count, 3)), g.uniform(0, 6.28, count)); w = .00042
         u = np.linspace(-.5, .5, 5); bend = g.normal(0, .0022, count); V = []
         for a in range(5):
             f = (1 - abs(u[a] * 2) ** 3 * .85)
@@ -151,7 +158,7 @@ class Ground:
         def put(me, x, y, sc, sink, turn, lean=.0, name="floor"):
             o = s.add(name, me, (s.L[0] + x, s.L[1] + y, float(s.z(x, y)) - sink)); o.scale = (sc,) * 3; o.rotation_mode = "QUATERNION"; N = Vector(s.normal(x, y, .05)); o.rotation_quaternion = Quaternion(Vector(g.normal(size=3)).normalized(), lean) @ Vector((0, 0, 1)).rotation_difference(N) @ Quaternion((0, 0, 1), turn); return o
         R = bring("root_cluster_02", lambda n: n[-1] in "bdfgh"); tune(R, .40, .92); q = lambda k: next(v for n, v in R.items() if n.endswith(k))
-        for k, x, y, sc, sink, turn in (("f", .02, .158, .42, .027, 1.72), ("g", -.155, .035, .30, .006, .30), ("f", -.12, .40, .60, .022, 1.35), ("b", .36, .40, .70, .02, 2.4), ("f", .30, .75, .9, .03, 2.0)): put(q(k), x, y, sc, sink, turn)
+        for k, x, y, sc, sink, turn in (("f", .02, .164, .42, .034, 1.72), ("g", -.155, .035, .30, .006, .30), ("f", -.12, .40, .60, .022, 1.35), ("b", .36, .40, .70, .02, 2.4), ("f", .30, .75, .9, .03, 2.0)): put(q(k), x, y, sc, sink, turn)
         s.creep([o for o in s.sc.objects if o.name.startswith("floor") and o.data in list(R.values())])
         B = bring("bark_debris_01", lambda n: "LOD0" in n or "LOD" not in n); tune(B, .7, 1.); T = bring("dry_branches_medium_01", lambda n: "LOD0" in n or "LOD" not in n); tune(T, .55, 1.); P = bring("shrub_sorrel_01", lambda n: "LOD0" in n or "LOD" not in n); tune(P, .75, 1.05, .25); print("bark", len(B), "twigs", len(T), "sorrel", len(P))
         B, T, P = (list(v.values()) for v in (B, T, P)); ext = lambda me: max(np.ptp(np.array([v.co[:] for v in me.vertices]), 0))
