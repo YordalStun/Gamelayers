@@ -158,7 +158,7 @@ class Ground:
         def put(me, x, y, sc, sink, turn, lean=.0, name="floor"):
             o = s.add(name, me, (s.L[0] + x, s.L[1] + y, float(s.z(x, y)) - sink)); o.scale = (sc,) * 3; o.rotation_mode = "QUATERNION"; N = Vector(s.normal(x, y, .05)); o.rotation_quaternion = Quaternion(Vector(g.normal(size=3)).normalized(), lean) @ Vector((0, 0, 1)).rotation_difference(N) @ Quaternion((0, 0, 1), turn); return o
         R = bring("root_cluster_02", lambda n: n[-1] in "bdfgh"); tune(R, .40, .92); q = lambda k: next(v for n, v in R.items() if n.endswith(k))
-        for k, x, y, sc, sink, turn in (("f", .02, .164, .42, .034, 1.72), ("g", -.155, .035, .30, .006, .30), ("f", -.12, .40, .60, .022, 1.35), ("b", .36, .40, .70, .02, 2.4), ("f", .30, .75, .9, .03, 2.0)): put(q(k), x, y, sc, sink, turn)
+        for k, x, y, sc, sink, turn in (("f", .02, .164, .42, .034, 1.72), ("g", -.155, .035, .30, .006, .30), ("f", -.16, .40, .50, .050, 1.35), ("b", .36, .40, .70, .02, 2.4)): put(q(k), x, y, sc, sink, turn)
         s.creep([o for o in s.sc.objects if o.name.startswith("floor") and o.data in list(R.values())])
         B = bring("bark_debris_01", lambda n: "LOD0" in n or "LOD" not in n); tune(B, .7, 1.); T = bring("dry_branches_medium_01", lambda n: "LOD0" in n or "LOD" not in n); tune(T, .55, 1.); P = bring("shrub_sorrel_01", lambda n: "LOD0" in n or "LOD" not in n); tune(P, .75, 1.05, .25); print("bark", len(B), "twigs", len(T), "sorrel", len(P))
         B, T, P = (list(v.values()) for v in (B, T, P)); ext = lambda me: max(np.ptp(np.array([v.co[:] for v in me.vertices]), 0))
@@ -190,6 +190,17 @@ class Ground:
         l = D.lights.new("beam", "SPOT"); l.energy = 520 * power; l.color = (1, .82, .56); l.spot_size = math.radians(24); l.spot_blend = .35; l.shadow_soft_size = .012; l.use_nodes = True; t = l.node_tree; em = next(n for n in t.nodes if n.type == "EMISSION")
         tc = node(t, "TexCoord"); a = node(t, "TexNoise", [("Vector", tc.outputs["Normal"]), ("Scale", 11.), ("Detail", 2.5), ("Distortion", .6)]); r = node(t, "MapRange", [(0, a.outputs[0]), (1, .42), (2, .50)]); t.links.new(r.outputs[0], em.inputs["Strength"])
         o = D.objects.new("beam", l); s.sc.collection.objects.link(o); S = Vector(sun).normalized(); o.location = Vector((*s.L, float(s.z(0, 0)))) + S * 2.4; o.rotation_euler = S.to_track_quat("Z", "Y").to_euler(); return o
+
+
+def _fill(s, sun):
+    """Some sun further on, so the way up to the trees isn't one dark patch."""
+    S = Vector(sun).normalized()
+    for x, y, e, w in ((-.25, 1.15, 420, 34), (.75, 2.1, 520, 30)):
+        l = D.lights.new("further sun", "SPOT"); l.energy = e; l.color = (1, .82, .56); l.spot_size = math.radians(w); l.spot_blend = 1.; l.shadow_soft_size = .03
+        o = D.objects.new("further sun", l); s.sc.collection.objects.link(o); z = float(s.gz(s.L[0] + x, s.L[1] + y)[1].z); o.location = Vector((s.L[0] + x, s.L[1] + y, z)) + S * 2.6; o.rotation_euler = S.to_track_quat("Z", "Y").to_euler()
+
+
+Ground.fill = _fill
 
 
 def rest(G, yaw, w=.05, h=.032):
