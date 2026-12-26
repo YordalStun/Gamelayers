@@ -135,9 +135,10 @@ def log_end():
     return len(app_log.read_text("utf-8", "replace")) if app_log.exists() else 0
 
 
-def setup_said(text):
+def setup_said(text, before=0):
+    """More often than `before`: the setup keeps one log for every time it's opened."""
     p = downloads / "setup.log"
-    return p.exists() and text in p.read_text("utf-8", "replace")
+    return p.exists() and p.read_text("utf-8", "replace").count(text) > before
 
 
 def quit_app():
@@ -268,10 +269,10 @@ quit_app()
 print("ok: refused, and the version that was here opened")
 
 step("5. No internet")
-here = log_end()
+before = (downloads / "setup.log").read_text("utf-8", "replace").count("which is here already")
 p = subprocess.Popen([small], env=env(LOBBYTAPES_UPDATE_URL="http://127.0.0.1:9/r", LOBBYTAPES_OFFLINE="1"))
-wait("it opens the version that's here", lambda: setup_said("which is here already"), 60)
-time.sleep(1)
+wait("it opens the version that's here", lambda: setup_said("which is here already", before), 60)
+time.sleep(0.7)
 picture("u4-offline.png")
 wait("the app is open", lambda: running() and window_shown(), 30)
 p.wait(30)
