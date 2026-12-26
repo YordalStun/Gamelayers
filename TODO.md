@@ -255,6 +255,8 @@ An account can already have several PCs (**Crew › You › Add another PC**), b
 - [ ] New opening of the first setup: a real-size tape is dropped on the forest floor, handheld camera, slow move in, pan up, straight on into the walk.
   - [ ] Approve one high-resolution still first. No movement is rendered before that.
   - [ ] Then a quick draft of the whole shot, then the full-quality render.
+  - [ ] In the app: take the small "LOBBY TAPES" line off the Welcome screen (`client/src/ui/setup.cpp`). The tape above it says it already.
+  - [ ] In the app: `intro` ends on the tape, `logo` becomes the 4 second loop with drifting light and leaves, `leg1` starts with the pan up.
 - [ ] Pick a sound style for the animations and the render screen: real tape deck, soft glow or warm keys.
 
 ---
