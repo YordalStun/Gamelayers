@@ -286,7 +286,6 @@ For a LAN party: the owner switches it on for a day under Crew > Admin > LAN Mod
   - [ ] In the app: take the small "LOBBY TAPES" line off the Welcome screen (`client/src/ui/setup.cpp`). The tape above it says it already.
   - [ ] In the app: `intro` ends on the tape, `logo` becomes the 4 second loop with drifting light and leaves, `leg1` starts with the pan up.
 - [x] The new logo everywhere in the app, and the new splash (approved 26 Dec 2026, `client/src/ui/mark.h`). The app's splash is cut from the film (`client/res/splash.mp4`), the small setup draws its tape.
-- [ ] Trial: the tape gives off light when it lands (`docs/brand/lobby-tapes/drop/glow.py`). A layer on top of the film, so it can be left out.
 - [ ] Pick a sound style for the animations and the render screen: real tape deck, soft glow or warm keys.
 
 ### 6.2b Setup and updates
