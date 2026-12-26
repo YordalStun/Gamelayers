@@ -1,6 +1,6 @@
 """The opening's sound: the forest as it already sounds, a tape landing in leaves, then the walk's own sound. All real recordings (CC0).
 
-  python3 sound.py <recordings folder> <setup-forest.wav> <setup-leg1.wav> <out.wav> <seconds>
+  python3 sound.py <recordings folder> <setup-forest.wav> <setup-leg1.wav> <out.wav> <seconds> [<when a card is clicked>]
 """
 import sys
 import numpy as np
@@ -16,7 +16,7 @@ def cut(rec, at, d, lo, hi, slow=1.):
 def put(x, t, g, pan=0.):
     i = int(t * SR); n = min(x.shape[1], N - i); y[:, i:i + n] += x[:, :n] * g * np.array([[1 - max(pan, 0)], [1 + min(pan, 0)]])
 bed = rd(BED)[:, :N]; y[:, :bed.shape[1]] += bed * .9
-leg = rd(LEG); put(leg, WALK / 30, .9)
+leg = rd(LEG); CLICK = float(sys.argv[6]) if len(sys.argv) > 6 else HOLD / 30; put(leg, CLICK + (WALK - HOLD) / 30 - .5, .9)
 A, C, Z = HIT / 30, HIT / 30 + .40, HIT / 30 + .55         # first hit, second, comes to rest (fall.py)
 # moss: a soft low thud, some plastic, only a breath of leaves
 put(cut("0137", 1.91, .30, 60, 900, 1.3), A, .42); put(cut("0137", 5.52, .34, 200, 4200), A, .13, .1); put(cut("0630", 2.76, .13, 180, 3800, 1.3), A, .24, .1); put(cut("2689", .11, .18, 220, 4200), A + .004, .16, .1)

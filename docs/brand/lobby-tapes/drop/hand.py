@@ -19,7 +19,7 @@ def body(x, hz, z):                               # something with weight on a s
 
 
 def wander(seed, lo, hi):                         # aimless movement between two speeds (in Hz), size 1
-    g = np.random.default_rng(seed); n = 4 * N; f = np.fft.rfftfreq(n, 1 / R8); s = np.where((f > lo) & (f < hi), np.maximum(f, .05) ** -.9, 0) * np.exp(2j * np.pi * g.random(len(f))); x = np.fft.irfft(s, n)[:N]; return x / x.std()
+    g = np.random.default_rng(seed); n = 60 * R8; f = np.fft.rfftfreq(n, 1 / R8); s = np.where((f > lo) & (f < hi), np.maximum(f, .05) ** -.9, 0) * np.exp(2j * np.pi * g.random(len(f))); x = np.fft.irfft(s, n)[:N]; return x / x.std()
 
 
 def after(t0, hz, dec): u = np.clip(TT - t0, 0, None); return np.where(TT > t0, np.sin(2 * np.pi * hz * u) * np.exp(-u / dec), 0)
@@ -29,9 +29,10 @@ def smooth(x, sec): n = int(sec * R8 * 3); w = np.exp(-.5 * (np.arange(-n, n + 1
 def build(land, floor, down, walk):
     """walk: the walk's own camera for each picture from WALK on (x y z yaw pitch)."""
     s = 1 / 30; tn, th = REACT * s, HOLD * s
-    # ---- on the tape: notice it (a touch too far, and back), then one slow move in, all the way until the pan starts ----
+    # ---- on the tape: notice it (a touch too far, and back), then one slow move in. It ends with the tape in the upper part, where the logo
+    # used to be: the title and the two cards go below it ----
     seen = move(tn, .34, .85); lean = move(PUSH[0] * s, (PUSH[1] - PUSH[0]) * s)
-    dist = FAR + (NEAR - FAR) * lean; pit = down + 2.5 + 9. * (1 - seen) + 1.2 * lean; yaw = -2. + 2.4 * (1 - seen) - .9 * lean; rol = -.6 + .3 * lean
+    dist = FAR + (NEAR - FAR) * lean; pit = down + 2.5 + 9. * (1 - seen) - 18.4 * lean; yaw = -2. + 2.4 * (1 - seen) - .9 * lean; rol = -.6 + .3 * lean
     a = math.radians(-down) + math.radians(4) * lean; low = np.stack([land[0] + .012 * lean - .006, land[1] - dist * np.cos(a), floor + .008 + dist * np.sin(a) - .015 * (1 - seen)], 1)
     H = np.stack([body(low[:, i], 2.4, .9) for i in range(3)] + [body(yaw, 2.5, .64), body(pit, 2.7, .62), body(rol, 1.7, .8)], 1)
     # ---- the pan up: smooth, one movement. The look leads by a breath, and it runs straight into the walk ----
