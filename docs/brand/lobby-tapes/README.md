@@ -9,9 +9,10 @@ Four concepts, none chosen yet: **mixtape**, **layers**, **play**, **player-two*
 | `svg/<name>-wordmark.svg` | Name only, takes the current text colour |
 | `svg/<name>-label.svg` | Label artwork used as the Blender texture |
 | `renders/` | Blender stills |
-| `animations/<name>-loop.mp4` | Turning reels, seamless, for the render screen |
-| `animations/drop, bop, flip, mash.mp4` | Animations with sound |
-| `sounds/` | Sound effects, synthesised by `sounds.py` |
+| `animations/<name>-loop.mp4` | Turning reels, seamless, silent, for the render screen |
+| `animations/drop, bop, flip, mash-<style>.mp4` | The animations, in three sound styles |
+| `animations/forest-<style>.mp4` | The tape flying into the forest scene of the welcome screen |
+| `sounds/<style>-*.flac` | The sounds on their own. `reels-loop` and `bop-loop` repeat without a gap |
 | `<name>.blend` | Blender scene with the label packed in |
 
 ## Rebuild
@@ -27,5 +28,23 @@ python3 tape3d.py mixtape label.png out.png
 ```
 
 `label.png` is `svg/<name>-label.svg` exported at 2000 x 1280. Add `--frames 20 --shot screen` for the reel loop, or `--act drop` (also `bop`, `flip`, `mash`) for an animation. Needs Blender 5.x or `pip install bpy`.
+
+## In the forest scene, or any other Blender file
+
+`tape_into.py` puts a tape in an existing `.blend` and never changes the original. For the welcome screen, build `forest.blend` first (`docs/mockups/forest`, `dl.py` then `build.py`) and run this from that folder:
+
+```bash
+python3 tape_into.py forest.blend mixtape --forest --play --window --exposure 1 --frames out/f-
+```
+
+`--window` draws the forest once (`plate.png`) and then only the part around the tape: about 5 times faster. Put the frames over the plate afterwards. `--save new.blend` saves a copy with the tape in it, to open in Blender.
+
+## Sounds
+
+`sounds.py` makes three styles, none chosen yet:
+
+- **deck:** real recordings of cassette decks and tapes, from [BigSoundBank](https://bigsoundbank.com) (CC0): 0565, 0566, 0568, 0570, 0571, 1797, 2690, as `<number>.wav` in 48 kHz.
+- **glow:** same instruments (`synth.py`) and brightness as the start sound that was picked.
+- **keys:** soft electric piano.
 
 Lettering: Permanent Marker (Apache 2.0), Unbounded, Shrikhand and Rubik Mono One (SIL OFL).
