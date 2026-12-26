@@ -7,6 +7,8 @@ import numpy as np, cv2
 sys.path[:0] = [os.getcwd(), os.path.dirname(os.path.abspath(__file__))]
 import fx
 from timing import *
+if os.path.exists("../setup/gobo2.npy"): fx.GOB = np.load("../setup/gobo2.npy").astype(np.float32)      # the glade lets more sun in
+if os.path.exists("../hut/shadow3.exr"): _s = [v for k, v in fx.load("../hut/shadow3.exr").items() if "Depth" in k or k == "Z"][0]; _s = _s if _s.ndim == 2 else _s[..., 0]; fx.SH = np.where(_s > 1e5, 1e5, _s).astype(np.float32)
 E = os.environ; D = E["OUT"]; out = sys.argv[1]; last = int(sys.argv[2]); os.makedirs(out, exist_ok=True)
 C = np.load(D + "/cams.npy"); S = lambda x: float(np.clip(x, 0, 1) ** 2 * (3 - 2 * np.clip(x, 0, 1)))
 h, w = fx.load(f"{D}/0000.exr")["Combined"].shape[:2]

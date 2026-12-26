@@ -27,11 +27,11 @@ def sway(k):                                      # a hand that tries to hold st
 def pose(k):
     up = ease((k - HOLD) / (LEVEL - HOLD)); rise = ease((k - HOLD) / (LEVEL - HOLD - 6)); base = PO[240 + max(int(k) - WALK, 0)]
     d = far(k); a = math.radians(-DOWN); low = np.array([LAND.x, LAND.y - d * math.cos(a), FLOOR + .008 + d * math.sin(a), -2., DOWN + 2.5])      # the tape sits a little below the middle
-    q = base.copy(); q[:3] += (low[:3] - base[:3]) * (1 - rise); look = 1 - ease((k - HIT + 6) / 26); low[4] += 9 * look; low[2] -= .02 * look; q[3:] += (low[3:] - base[3:]) * (1 - up); return q + sway(k) * (1 - up) * np.array([.7, .7, .7, 1.3, 1.3])
+    q = base.copy(); q[:3] += (low[:3] - base[:3]) * (1 - rise); look = notice(k); low[4] += 9 * look; low[3] += 2.2 * look; low[2] -= .02 * look; q[3:] += (low[3:] - base[3:]) * (1 - up); return q + sway(k) * (1 - up) * np.array([.7, .7, .7, 1.3, 1.3])
 
 
-def far(k):                                       # a slow move in while we look at it
-    x = min(max(k / (HOLD + 6), 0), 1); return FAR + (NEAR - FAR) * (x * x * (3 - 2 * x))
+def far(k):                                       # a slow move in, but not before it has been noticed
+    x = min(max((k - REACT - 14) / (HOLD - REACT - 8), 0), 1); return FAR + (NEAR - FAR) * (x * x * (3 - 2 * x))
 
 
 if __name__ == "__main__":
@@ -42,6 +42,13 @@ if __name__ == "__main__":
     vs = [v.co.copy() for v in ground.data.vertices]; near = lambda v: (v.xy - LAND).length < 4      # a copy of the floor to measure on: asking Blender itself re-checks all 20,000 objects each time
     tree = BVHTree.FromPolygons(vs, [tuple(q.vertices) for q in ground.data.polygons if near(vs[q.vertices[0]])])
     gz = lambda x, y: (lambda h: (h[0] is not None, h[0], h[1]))(tree.ray_cast(Vector((x, y, 5)), Vector((0, 0, -1))))
+    if "hut" in bpy.data.collections:              # the scene of the walk: same lamps, same glade, same gaps in the leaves as its own renders (setup/hut/hutr.py, film4k/mk.py)
+        for n_, e_ in dict(hutfront=112, hutfire=70, hutfill=92, porch=115, porch2=85, fire=0).items():
+            if n_ in bpy.data.lights: bpy.data.lights[n_].energy = e_
+        for q_ in bpy.data.materials["hutember"].node_tree.nodes:
+            if q_.type == "BSDF_PRINCIPLED": q_.inputs["Emission Strength"].default_value = 7.
+        for m_ in bpy.data.materials: m_.cycles.emission_sampling = "NONE"
+        import cv2; im = next(i for i in bpy.data.images if "gobo" in i.name.lower()); w_, h_ = im.size; q_ = cv2.resize(np.load(E("GOBO", "../setup/gobo2.npy")).astype(np.float32), (w_, h_))[::-1]; im.pixels.foreach_set(np.dstack([q_, q_, q_, np.ones_like(q_)]).ravel().astype(np.float32)); im.update(); im.pack()
     import ground as close; YAW = math.radians(9); G = close.Ground(s, g, gz, LAND); n, z0 = close.rest(G, YAW); z0 += .0042; print("floor", round(z0, 4), "used", FLOOR, "tilt", round(math.degrees(n.angle(Vector((0, 0, 1)))), 1), flush=True)
     # the tape, 10 cm wide
     with bpy.data.libraries.load(os.path.join(HERE, "..", E("TAPE", "mixtape") + ".blend")) as (src, dst): dst.objects = [n for n in src.objects if n.split(".")[0] not in ("Plane", "Area", "Cam")]
