@@ -359,8 +359,8 @@ void PacksView::paint_pack(const PackStore::Item& p) {
   // Is it working?
   if (const int64_t heard = store_->heard(p.id)) {
     const int64_t min = std::max<int64_t>(0, unix_ms() - heard) / 60'000;
-    say(L"\u2713 It works: the game last told us something " + (min < 2 ? std::wstring(L"just now") : min < 60 ? std::format(L"{} minutes ago", min) : min < 48 * 60 ? std::format(L"{} hours ago", min / 60) : std::format(L"{} days ago", min / 1440)) + L".", kGreen);
-  } else say(L"Nothing from the game yet. Play a round and look here again.", kMuted);
+    say((pack->after.empty() ? L"\u2713 It works: the game last told us something " : L"\u2713 It works: the last moments came ") + (min < 2 ? std::wstring(L"just now") : min < 60 ? std::format(L"{} minutes ago", min) : min < 48 * 60 ? std::format(L"{} hours ago", min / 60) : std::format(L"{} days ago", min / 1440)) + L".", kGreen);
+  } else say(pack->after.empty() ? L"Nothing from the game yet. Play a round and look here again." : L"Nothing yet. Play a match, and its moments come by themselves afterwards. Recordings of the last two weeks get theirs too.", kMuted);
   if (store_->waits_for_game(*pack)) say(L"The app has to see the game once to switch this on. Start the game, let it record, then close it and start it again.", kGold);
   else if (!pack->setup.empty() && !store_->heard(p.id)) say(L"If the game is open right now, close it and start it again once.", kGold);
 

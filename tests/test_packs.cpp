@@ -333,7 +333,7 @@ TEST("packs: every pack in the store finds the moments in its sample") {
       gltest::fail(__FILE__, __LINE__, std::format("{}: {} shared moments, should be {}:{}", id, e.shared().size(), s["shared"].get<int>(), all));
     }
     if (s.contains("match") && e.match_id() != s["match"].get<std::string>()) gltest::fail(__FILE__, __LINE__, id + ": the match is " + e.match_id());
-    if (!e.heard()) gltest::fail(__FILE__, __LINE__, id + " heard nothing");
+    if (p->after.empty() && !e.heard()) gltest::fail(__FILE__, __LINE__, id + " heard nothing");
   }
 }
 

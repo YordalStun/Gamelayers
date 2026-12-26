@@ -1630,9 +1630,10 @@ void LibraryWindow::paint_match() {
     if (auto tk = ji(st, "team_kills"))
       row(L"Kill participation", std::format(L"{}%", (ji(st, "kills") + ji(st, "assists")) * 100 / tk));
     const double mins = std::max(1.0, (ji(st, "game_time_s") ? ji(st, "game_time_s") : e->s.duration_ms() / 1000) / 60.0);
-    row(L"CS", std::format(L"{}  ({:.1f}/min)", ji(st, "cs"), ji(st, "cs") / mins));
-    row(L"Vision score", std::to_wstring(ji(st, "wards")));
-    row(L"Level", std::to_wstring(ji(st, "level")));
+    if (st.contains("cs")) row(L"CS", std::format(L"{}  ({:.1f}/min)", ji(st, "cs"), ji(st, "cs") / mins));
+    if (st.contains("wards")) row(L"Vision score", std::to_wstring(ji(st, "wards")));
+    if (st.contains("level")) row(L"Level", std::to_wstring(ji(st, "level")));
+    if (st.contains("matches")) row(L"Matches", std::format(L"{}, {} won", ji(st, "matches"), ji(st, "matches won")));
     auto mode = js(st, "mode");
     if (!mode.empty()) row(L"Mode", mode == "CLASSIC" ? L"Summoner's Rift" : mode == "ARAM" ? L"ARAM" : w(mode));
     }

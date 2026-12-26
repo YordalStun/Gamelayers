@@ -46,6 +46,7 @@ reaches everyone without an app update. The ones on a PC update themselves.
 | `irsdk` | iRacing's memory, which describes itself |
 | `log` | `files` that the game writes. `time`: a pattern with hours, minutes, seconds (and a fraction) at the start of a line; `utc`; `running` when it's seconds since the start. `json`: lines that are JSON are read too |
 | `replay` | `files` that the game saves after a match, in a `format` the app can read: `storm` (Heroes of the Storm) or `tanks` (World of Tanks, World of Warships). What they tell is in `common/include/gl/pack_replay.h` |
+| `after` | Not the game: a website that knows the match afterwards, by the name of its `service`, never by an address. There's one, `deadlock-api` (deadlock-api.com, by players). Getting the pack is the player's yes to asking it with their Steam number. `server_s`: from the match's start time there until the game server runs, measured on live broadcasts (34.6 to 36.3 s). Such a pack needs no `reads` or `rules`; see `common/src/deadlock.cpp` and `client/src/after_match.cpp` |
 
 `udp` with `json`: the packets are JSON.
 

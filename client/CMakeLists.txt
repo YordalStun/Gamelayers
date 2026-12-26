@@ -24,6 +24,7 @@ add_executable(LobbyTapes WIN32
   src/local_posts.cpp
   src/pack_adapter.cpp
   src/pack_store.cpp
+  src/after_match.cpp
   src/audio_capture.cpp
   src/benchmark.cpp
   src/audio_encoder.cpp

@@ -7,6 +7,7 @@ add_library(gl_common STATIC
   src/games.cpp
   src/game_lines.cpp
   src/highlights.cpp
+  src/deadlock.cpp
   src/storage_policy.cpp
   src/schedule.cpp
   src/invite.cpp

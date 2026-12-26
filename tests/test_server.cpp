@@ -980,6 +980,23 @@ TEST("server: LAN Mode stops at a full disk, not before") {
   CHECK_EQ(body(r)["why"].get<std::string>(), std::string("full"));
 }
 
+TEST("server: a game that says afterwards which match it was") {
+  Crew c;
+  auto send = [&](const char* session, const char* key) {
+    const auto r = c.alex->post("/api/uploads", {{"kind", "multicam"}, {"bytes", 1000}, {"session_id", session}, {"game_id", "deadlock"}, {"game_name", "Deadlock"}, {"match_key", key}, {"start_utc", "2026-12-25T20:00:00Z"}, {"duration_ms", 1000}});
+    CHECK_EQ(r->status, 201);
+  };
+  send("s1", "");
+  send("s2", "pk1|deadlock|own:1;");
+  for (const char* s : {"s1", "s2"}) CHECK_EQ(c.alex->post("/api/played", {{"session_id", s}, {"match_key", "pk1|deadlock|abc:5;"}, {"start_ms", 1000000}, {"duration_ms", 1000}})->status, 200);
+  CHECK_EQ(c.sam->post("/api/played", {{"session_id", "s1"}, {"match_key", "somebody else's"}, {"start_ms", 1000000}, {"duration_ms", 1000}})->status, 200);
+  db::Db d((c.e.dir / "gamelayers.db").string());
+  db::Stmt q(d.raw(), "SELECT session_id,match_key FROM uploads ORDER BY session_id");
+  std::string got;
+  while (q.step()) got += q.str(0) + "=" + q.str(1) + " ";
+  CHECK_EQ(got, std::string("s1=pk1|deadlock|abc:5; s2=pk1|deadlock|own:1; "));
+}
+
 TEST("server: who played a match, with score and moments") {
   Crew c;
   json mine = {{"session_id", "s1"}, {"game_id", "lol"}, {"game_name", "League"}, {"match_key", "m1"}, {"start_ms", 1000000}, {"duration_ms", 1800000},

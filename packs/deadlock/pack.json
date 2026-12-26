@@ -1,0 +1,20 @@
+{
+  "schema": 2,
+  "id": "deadlock",
+  "name": "Deadlock",
+  "version": 1,
+  "min_build": 231,
+  "tells": "Kills, multikills, deaths and who won. They come after the match, from deadlock-api.com, which gets your Steam number for it",
+  "note": "Deadlock says nothing while you play, so the app looks up your match afterwards on deadlock-api.com, a free website made by players and not by Valve. It asks for the matches of the Steam account that's signed in on this PC. That can take a few minutes, sometimes a few hours. Remove the pack and it never asks again.",
+  "runs": [
+    "deadlock.exe",
+    "project8.exe"
+  ],
+  "from": {
+    "site": {
+      "kind": "after",
+      "service": "deadlock-api",
+      "server_s": 35.5
+    }
+  }
+}

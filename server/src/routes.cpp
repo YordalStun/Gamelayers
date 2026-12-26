@@ -543,6 +543,8 @@ void FriendServer::routes() {
           "start_ms=excluded.start_ms,duration_ms=excluded.duration_ms,score=excluded.score,moments=excluded.moments,zero_ms=excluded.zero_ms",
           {c->user_id, c->group_id, session, text(*b, "game_id", 80), text(*b, "game_name", 80), text(*b, "match_key", 1000), whole(*b, "start_ms"), whole(*b, "duration_ms"), score, moments,
            b->contains("zero_ms") && (*b)["zero_ms"].is_number() ? std::to_string(whole(*b, "zero_ms")) : std::string(), now_ms()});
+    // Some games only say afterwards which match it was, when the video is here already.
+    if (const std::string key = text(*b, "match_key", 1000); !key.empty()) d.run("UPDATE uploads SET match_key=? WHERE user_id=? AND session_id=? AND COALESCE(match_key,'')=''", {key, c->user_id, session});
     changed();
     reply(res, 200, {{"ok", true}});
   });

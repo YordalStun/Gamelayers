@@ -12,6 +12,7 @@
 #include <format>
 #include <memory>
 #include <thread>
+#include "after_match.h"
 #include "gl/background.h"
 #include "gl/config.h"
 #include "gl/lan.h"
@@ -57,6 +58,7 @@ constexpr UINT WM_FINISHED = WM_APP + 3;   // lParam: Session* (owned by receive
 constexpr UINT WM_SHOW_LIBRARY = WM_APP + 4;  // wParam: 1 = only look whether an update didn't get in
 constexpr UINT WM_BENCH = WM_APP + 6;      // lParam: ui::BenchView* (owned by receiver)
 constexpr UINT WM_THEMES = WM_APP + 42;    // the themes have news
+constexpr UINT WM_AFTER = WM_APP + 44;     // lParam: std::wstring* (owned by receiver): moments that came after the match
 constexpr UINT WM_LOOK = WM_APP + 43;      // the picture behind the pages is another one
 constexpr UINT WM_PACKS = WM_APP + 41;     // the game pack store has news
 constexpr UINT WM_SERVER = WM_APP + 5;     // lParam: ServerState* (owned by receiver)
@@ -172,6 +174,8 @@ class App {
   ui::SettingsWindow settings_;
   ui::SetupWindow setup_;
   std::unique_ptr<PackStore> packs_;
+  AfterMatch after_;          // moments that a website knows after the match
+  bool has_deadlock_ = false;  // its pack is here
   std::unique_ptr<ThemeStore> themes_;
   int worn_files_ = 0;
   ui::PacksView packs_view_;
@@ -393,6 +397,8 @@ int App::run(HINSTANCE inst, bool start_in_tray, bool after_setup) {
   check_server();
   sync_.set_share_games(cfg_.share_games);
   sync_.start(hwnd_, paths::matches(cfg_), &hub_.transfers());
+  after_.set_highlights(cfg_.highlight_pre_s, cfg_.highlight_post_s);
+  after_.start(hwnd_, WM_AFTER, packs_.get(), paths::matches(cfg_));
   hub_.refresh();
   archive_.start(hwnd_, cfg_);
   updater_.start(hwnd_, cfg_.auto_update && this_build().build > 0);
@@ -410,6 +416,7 @@ int App::run(HINSTANCE inst, bool start_in_tray, bool after_setup) {
   bench_cancel_ = true;
   if (rec_ && rec_->recording()) stop_recording("app closing");
   updater_.stop();
+  after_.stop();
   packs_->stop();
   themes_->stop();
   ui::backdrop().stop();
@@ -478,6 +485,14 @@ LRESULT App::handle(UINT m, WPARAM wp, LPARAM lp) {
       return 0;
     case WM_MARKER: on_marker(reinterpret_cast<Marker*>(lp)); return 0;
     case WM_ARCHIVE_MOVED: library_.refresh(); return 0;
+    case WM_AFTER: {
+      std::unique_ptr<std::wstring> t(reinterpret_cast<std::wstring*>(lp));
+      packs_->heard_now("deadlock");
+      library_.refresh();
+      sync_.wake();  // the crew hears about it too
+      if (t && !t->empty()) notify(L"Your Deadlock moments are in", *t);
+      return 0;
+    }
     case WM_THEMES:
       themes_changed();
       ask_for_theme();
@@ -487,6 +502,7 @@ LRESULT App::handle(UINT m, WPARAM wp, LPARAM lp) {
       return 0;
     case WM_PACKS:
       packs_view_.changed();
+      if (const bool has = packs_->pack("deadlock").has_value(); has != std::exchange(has_deadlock_, has) && has) after_.wake();
       show_offer();
       return 0;
     case WM_ARCHIVE_NOTE: {
@@ -509,6 +525,7 @@ LRESULT App::handle(UINT m, WPARAM wp, LPARAM lp) {
       tray_update();
       sync_.wake();  // make and send the multi-cam copy
       archive_.wake();  // over the storage cap now?
+      after_.wake();
       if (s) show_offer();
       return 0;
     }
@@ -770,7 +787,8 @@ void App::start_recording(const Found& f) {
   library_.stop_playback();
   adapter_ = make_adapter(f.game->id);
   if (!adapter_ && pack_ && f.game == &other_) {
-    adapter_ = packs_->connect(*pack_);
+    if (pack_->after.empty()) adapter_ = packs_->connect(*pack_);
+    else if (const auto me = AfterMatch::steam_account()) rec_->set_extra("after", {{"account", me}});  // who played, for later
     rec_->set_extra("pack", {{"id", pack_->id}, {"version", pack_->version}});
   }
   if (adapter_) {
@@ -877,6 +895,7 @@ void App::update_status() {
     if (adapter_)
       st.recording += adapter_->connected() ? L" \u00b7 " + adapter_->short_name() + L" events on"
                                             : L" \u00b7 waiting for " + adapter_->short_name() + L" events";
+    else if (pack_ && !pack_->after.empty()) st.recording += L" \u00b7 its moments come after the match";
   } else if (finishing_ > 0) st.recording = L"Saving recording\u2026";
   else if (paused_) st.recording = L"Auto-recording paused";
   else if (watch_) st.recording = watch_name_ + L" is open \u00b7 recording starts with your next match";
@@ -938,6 +957,7 @@ void App::install_update(bool in_tray) {
 void App::update_updates() {
   updater_.set_in_game((rec_ && rec_->recording()) || watch_ || screen_taken());
   setup_.set_in_game((rec_ && rec_->recording()) || watch_);
+  after_.set_in_game((rec_ && rec_->recording()) || watch_);
   library_.set_in_game((rec_ && rec_->recording()) || watch_ || quiet_game());
   const auto st = updater_.state();
   using S = Updater::State;
@@ -1057,7 +1077,8 @@ void App::apply_settings(const Config& c) {
     fs::create_directories(paths::recordings(cfg_), ec);
     library_.set_recordings_dir(paths::recordings(cfg_).wstring());
   }
-  if (dir_changed || archive_changed) sync_.set_folders(paths::matches(cfg_));
+  if (dir_changed || archive_changed) sync_.set_folders(paths::matches(cfg_)), after_.set_folders(paths::matches(cfg_));
+  after_.set_highlights(cfg_.highlight_pre_s, cfg_.highlight_post_s);
   if (archive_changed && !dir_changed) library_.refresh();
   archive_.set_config(cfg_);
   log_info("settings saved");

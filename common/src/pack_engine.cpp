@@ -218,7 +218,7 @@ static bool read_all(const json& j, Pack2& p, Reader& r) {
   for (auto& [name, s] : from.items()) {
     if (!good_name(name) || !s.is_object()) return r.bad("\"from\" has a wrong name: " + name);
     const auto kind = r.text(s, "kind", 20);
-    static const std::set<std::string> kinds = {"log", "http", "tcp", "udp", "memory", "irsdk", "http_in", "replay"};
+    static const std::set<std::string> kinds = {"log", "http", "tcp", "udp", "memory", "irsdk", "http_in", "replay", "after"};
     if (!kinds.contains(kind)) return r.bad("there's no \"" + kind + "\" to read from");
     p.from[name] = s;
     if (const auto re = r.text(s, "time"); !re.empty()) p.log_time[name] = {re, r.flag(s, "utc"), r.flag(s, "running")};
@@ -232,6 +232,14 @@ static bool read_all(const json& j, Pack2& p, Reader& r) {
     if (kind == "http" && r.text(s, "url").rfind("http://127.0.0.1:", 0) != 0) return r.bad(name + " needs a \"url\" that starts with http://127.0.0.1:");
     if (kind == "memory" && (r.text(s, "name", 80).empty() || r.whole(s, "size", 0, 4'000'000) < 1)) return r.bad(name + " needs a \"name\" and a \"size\"");
     if (kind == "replay" && !knows_replay(r.text(s, "format", 20))) return r.bad(name + ": nobody can read that \"format\" of replay");
+    // Not from the game: a website that knows the match afterwards. Only ones the app knows, never an address in a pack.
+    if (kind == "after") {
+      if (r.text(s, "service", 40) != "deadlock-api") return r.bad(name + ": nobody knows that \"service\"");
+      if (from.size() != 1) return r.bad("\"after\" goes on its own");
+      const auto n = s.find("server_s");
+      if (n != s.end() && (!n->is_number() || n->get<double>() < 0 || n->get<double>() > 600)) return r.bad("\"server_s\" is a number of seconds");
+      p.after = "deadlock-api";
+    }
     if (kind == "log" || kind == "replay") {
       if (!s.contains("files") || !s["files"].is_array() || s["files"].empty()) return r.bad(name + " needs \"files\"");
       for (auto& f : s["files"]) if (const auto w = f.is_string() ? wrong_path(f.get<std::string>(), true) : "a file is a text"; !w.empty()) return r.bad(name + ": " + w);
@@ -360,7 +368,7 @@ static bool read_all(const json& j, Pack2& p, Reader& r) {
     if (!u.mark && u.set.empty() && u.sync.empty()) return r.bad("a rule does nothing");
     p.rules.push_back(std::move(u));
   }
-  if (p.rules.empty()) return r.bad("there are no rules");
+  if (p.rules.empty() && p.after.empty()) return r.bad("there are no rules");
 
   if (const auto m = j.find("match"); m != j.end()) {
     p.playing = r.expr(*m, "playing");

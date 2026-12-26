@@ -76,6 +76,7 @@ struct Pack2 {
   int version = 0, min_build = 0;
   std::vector<Program> runs;
   std::map<std::string, nlohmann::json> from;  // where it comes from: kind, port, file...
+  std::string after;                           // its moments come after the match, from this service
   std::map<std::string, LogTime> log_time;
   std::map<std::string, std::string> names;    // what the game calls it -> what we call it
   std::vector<Read> reads;

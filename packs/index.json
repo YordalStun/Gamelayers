@@ -1,10 +1,11 @@
 {
   "schema": 1,
-  "serial": 5,
+  "serial": 6,
   "packs": [
     {"id": "assetto-corsa-competizione", "name": "Assetto Corsa Competizione", "tells": "Best laps, places won, crashes, pit stops and the finish", "needs": "", "version": 1, "min_build": 0, "size": 2427, "sha256": "d9de5103080a9aed4e26397756f311ae0b9dd2f3302b0c8e9175b2f7e7377084", "runs": ["AC2-Win64-Shipping.exe"]},
     {"id": "beamng-drive", "name": "BeamNG.drive", "tells": "Your crashes, and how fast you were going", "needs": "steps", "version": 1, "min_build": 0, "size": 1315, "sha256": "d53993d36e9a348fac18899a18b0e74625145db297843dd4a2f3b51b6b6667b5", "runs": ["BeamNG.drive.x64.exe"]},
     {"id": "counter-strike-global-offensive", "name": "Counter-Strike:Global Offensive", "tells": "Kills, aces, deaths, bombs and rounds", "needs": "switch", "version": 1, "min_build": 0, "size": 3823, "sha256": "e1909aaac48574ed0f93d624e94e14dd4f4a6b4082b3d9e2d95e8974758db32c", "runs": ["csgo.exe"]},
+    {"id": "deadlock", "name": "Deadlock", "tells": "Kills, multikills, deaths and who won. They come after the match, from deadlock-api.com, which gets your Steam number for it", "needs": "", "version": 1, "min_build": 231, "size": 737, "sha256": "fab8cfcddfea3c1f71ee3f020e3427d1152676f0206f87baa68ce73cbdac8fcf", "runs": ["deadlock.exe", "project8.exe"]},
     {"id": "dino-d-day", "name": "Dino D-Day", "tells": "Every kill and death", "needs": "steps", "version": 1, "min_build": 0, "size": 2281, "sha256": "0d393533d756d965a7c2cc9534f5f1c98cb95194d96405223a5cb5d0a5b7cc51", "runs": ["dinodday.exe"]},
     {"id": "dirt-3", "name": "DiRT 3 Complete Edition", "tells": "Races, laps, places won, crashes and your top speed", "needs": "switch", "version": 1, "min_build": 0, "size": 2610, "sha256": "b06624a01129f8f8ed7f5efb7c0f2ce36a0d12171e76ffecfaceef1bbd872965", "runs": ["dirt3_game.exe"]},
     {"id": "dirt-rally", "name": "DiRT Rally", "tells": "Stages, your times, crashes and your top speed", "needs": "switch", "version": 1, "min_build": 0, "size": 2186, "sha256": "3bab43a310c57a1a870c59b8392ba272a3f69712109f5b0ad01f31c89806edec", "runs": ["drt.exe"]},
