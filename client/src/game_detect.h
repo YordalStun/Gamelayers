@@ -19,7 +19,7 @@ struct OtherGame {
 
 // The foreground window, if it looks like a game without a game pack:
 // full-screen or borderless on its monitor, drawing with Direct3D, Vulkan or
-// OpenGL, and not a browser, launcher, video player or anything on the
+// OpenGL, and not an ordinary app window, a browser, launcher, video player or anything on the
 // user's "never record" list. Games of the built-in packs are left to their own entry.
 // known: there's a downloaded pack for this program (its exe, window title and Steam's name for it):
 // then it's a game for sure, in a window too.

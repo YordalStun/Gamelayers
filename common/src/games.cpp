@@ -19,8 +19,10 @@ bool is_never_a_game(std::string_view exe_in) {
       "vlc.exe", "mpc-hc64.exe", "mpc-hc.exe", "mpc-be64.exe", "mpv.exe", "potplayermini64.exe", "wmplayer.exe",
       "video.ui.exe", "microsoft.media.player.exe", "netflix.exe", "obs64.exe", "obs32.exe", "streamlabs obs.exe",
       "spotify.exe",
+      // assistants and notes
+      "claude.exe", "chatgpt.exe", "copilot.exe", "cursor.exe", "notion.exe", "obsidian.exe", "figma.exe",
       // chat, launchers, overlays
-      "discord.exe", "discordptb.exe", "discordcanary.exe", "teams.exe", "ms-teams.exe", "slack.exe", "zoom.exe",
+      "discord.exe", "discordptb.exe", "discordcanary.exe", "teams.exe", "ms-teams.exe", "slack.exe", "zoom.exe", "telegram.exe", "whatsapp.exe", "signal.exe",
       "steam.exe", "steamwebhelper.exe", "epicgameslauncher.exe", "eadesktop.exe", "origin.exe", "battle.net.exe",
       "upc.exe", "ubisoftconnect.exe", "galaxyclient.exe", "riotclientservices.exe", "riotclientux.exe",
       "leagueclientux.exe", "leagueclient.exe", "xboxpcapp.exe", "gamebar.exe", "nvidia overlay.exe", "nvcontainer.exe",
@@ -37,6 +39,10 @@ bool is_never_a_game(std::string_view exe_in) {
   for (auto* n : never)
     if (exe == n) return true;
   return false;
+}
+
+bool is_app_window(std::string_view window_class, bool maximised, bool title_bar) {
+  return window_class.starts_with("Chrome_WidgetWin_") || (maximised && title_bar);
 }
 
 static std::string tidy(std::string s) {
