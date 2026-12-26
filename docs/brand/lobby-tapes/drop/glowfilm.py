@@ -58,9 +58,9 @@ def ramp(k,pts):
         if a<=k<=b: t=(k-a)/(b-a); return x+(y-x)*t*t*(3-2*t)
     return pts[-1][1] if k>pts[-1][0] else pts[0][1]
 def much(k,wait=0.):                                       # (light, rays). It stutters on when it has landed, bursts, settles and breathes while it waits; after the choice it swells once and stays behind
-    if k<45 or k>HOLD+38: return 0.,0.
+    if k<47 or k>HOLD+38: return 0.,0.
     br=1+.13*np.sin(2*np.pi*wait/LOOP-1.2)+.05*np.sin(4*np.pi*wait/LOOP)
-    p=ramp(k,((45,0),(48,.5),(50,.12),(52,.62),(54,.3),(64,1.05),(84,.9),(124,.62),(HOLD,.55),(HOLD+7,.95),(HOLD+36,0))); r=ramp(k,((50,0),(66,1.12),(86,.95),(126,.55),(HOLD,.46),(HOLD+8,.95),(HOLD+34,0)))
+    p=ramp(k,((47,0),(49,.55),(51,.12),(53,.62),(55,.3),(64,1.05),(84,.9),(124,.62),(HOLD,.55),(HOLD+7,.95),(HOLD+36,0))); r=ramp(k,((50,0),(66,1.12),(86,.95),(126,.55),(HOLD,.46),(HOLD+8,.95),(HOLD+34,0)))
     return p*br,r*br
 if __name__=='__main__':
     how=sys.argv[1]
