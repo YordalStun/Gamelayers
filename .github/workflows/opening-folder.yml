@@ -1,0 +1,46 @@
+name: Opening folder
+
+# Opens docs/brand/lobby-tapes/drop/pc/RENDER.bat on a real Windows PC, with a cube instead of the forest.
+on:
+  push:
+    paths: ["docs/brand/lobby-tapes/drop/pc/**", ".github/workflows/opening-folder.yml"]
+
+jobs:
+  windows:
+    name: Opens on Windows
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Put the folder together
+        shell: pwsh
+        run: |
+          $p = "docs/brand/lobby-tapes/drop"; $s = "$p/pc"; $d = "$env:RUNNER_TEMP\a folder (1)\tape"
+          New-Item "$d\work\film","$d\work\forest","$d\work\tape\drop" -ItemType Directory -Force | Out-Null
+          Copy-Item "$s/RENDER.bat" $d
+          Copy-Item "$s/run.py","$s/open.py","$s/files.json" "$d\work"
+          Copy-Item "$s/film.py","$s/data/*" "$d\work\film"
+          Copy-Item "$p/timing.py" "$d\work\tape\drop"
+          python -c "import lzma,sys; [open(sys.argv[1]+'/'+n,'wb').write(lzma.compress(bytes(k),preset=1)) for n,k in (('light.xz',2048*2048*2),('gobo2.xz',1024*1024*2))]" "$d\work\film"
+      - name: Open it, twice
+        shell: cmd
+        env:
+          CUBE: "1"
+          NOPAUSE: "1"
+        run: |
+          set "PATH=%SystemRoot%\system32;%SystemRoot%"
+          call "%RUNNER_TEMP%\a folder (1)\tape\RENDER.bat"
+          if errorlevel 1 exit /b 1
+          echo ---- again
+          call "%RUNNER_TEMP%\a folder (1)\tape\RENDER.bat"
+      - name: What came out
+        if: always()
+        shell: pwsh
+        run: |
+          $d = "$env:RUNNER_TEMP\a folder (1)\tape"
+          Get-Content "$d\work\log.txt" -Tail 60
+          $n = (Get-ChildItem "$d\pictures\w\*.exr").Count
+          if ($n -ne 4) { throw "$n pictures instead of 4" }
+          foreach ($f in "TEST PICTURE.png", "WATCH THE OPENING.mp4", "WATCH THE LOOP.mp4", "SEND THIS BACK\opening.mkv", "SEND THIS BACK\loop.mkv") { if (-not (Test-Path "$d\$f")) { throw "$f isn't there" } }

@@ -1,0 +1,19 @@
+LOBBY TAPES - RENDER THE NEW OPENING IN 4K
+
+BEFORE
+1. Unpack the zip (right-click, Extract All) and move the folder "tape" to the start of a drive
+   with about 30 GB free, so you get something like C:\tape or D:\tape.
+2. Open RENDER. Windows may ask if you trust it: More info, Run anyway.
+   The first time it gets Blender and the textures (about 3 GB). Nothing is installed.
+3. It renders a few test pictures. Look at TEST PICTURE, and at the times it shows.
+4. Type 1, 2 or 3 for how fine you want it, press Enter, and leave it.
+   Close it whenever you like, open it again to carry on.
+
+AFTER
+5. WATCH THE OPENING and WATCH THE LOOP are the videos to look at. No screens or sound yet.
+6. Send me the two videos and the small file in the folder SEND THIS BACK, the same way as the walk:
+   - Open the project on github.com in your browser and click Releases, then "Draft a new release".
+   - Drop the files on "Attach binaries", and wait until they're all up.
+   - Click "Save draft". Not "Publish". Tell me it's there.
+
+Keep this folder until you have the finished video. To remove everything, delete the folder.
