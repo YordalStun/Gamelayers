@@ -188,8 +188,28 @@ class Ground:
     # ---- one hard, low beam of sun through leaves ----
     def beam(s, sun, power=1.):
         l = D.lights.new("beam", "SPOT"); l.energy = 520 * power; l.color = (1, .82, .56); l.spot_size = math.radians(24); l.spot_blend = .35; l.shadow_soft_size = .012; l.use_nodes = True; t = l.node_tree; em = next(n for n in t.nodes if n.type == "EMISSION")
-        tc = node(t, "TexCoord"); a = node(t, "TexNoise", [("Vector", tc.outputs["Normal"]), ("Scale", 11.), ("Detail", 2.5), ("Distortion", .6)]); r = node(t, "MapRange", [(0, a.outputs[0]), (1, .42), (2, .50)]); t.links.new(r.outputs[0], em.inputs["Strength"])
+        tc = node(t, "TexCoord"); s.drift = node(t, "Mapping", [("Vector", tc.outputs["Normal"])]); a = node(t, "TexNoise", [("Vector", s.drift.outputs[0]), ("Scale", 11.), ("Detail", 2.5), ("Distortion", .6)]); r = node(t, "MapRange", [(0, a.outputs[0]), (1, .42), (2, .50)]); t.links.new(r.outputs[0], em.inputs["Strength"])
         o = D.objects.new("beam", l); s.sc.collection.objects.link(o); S = Vector(sun).normalized(); o.location = Vector((*s.L, float(s.z(0, 0)))) + S * 2.4; o.rotation_euler = S.to_track_quat("Z", "Y").to_euler(); return o
+
+
+def _air(s, beam, loose, first, last, loop):
+    """A little wind up in the trees and down here: the sun patches wander and flicker, leaves and small plants stir. Everything comes round after `loop` pictures."""
+    g = np.random.default_rng(77); TAU = 2 * math.pi
+    wave = lambda k, ph, w=(1., .5, .28): sum(a * math.sin(TAU * (i + 1) * k / loop + p) for i, (a, p) in enumerate(zip(w, ph)))
+    P = g.uniform(0, TAU, (6, 3)); e0 = beam.data.energy; loc = s.drift.inputs["Location"]
+    for k in range(first, last + 1, 3):
+        loc.default_value = (.0085 * wave(k, P[0]), .0075 * wave(k, P[1]), .006 * wave(k, P[2])); loc.keyframe_insert("default_value", frame=k)
+        beam.data.energy = e0 * (1 + .10 * wave(k, P[3]) + .035 * wave(k, P[4], (0, .6, 1.))); beam.data.keyframe_insert("energy", frame=k)
+    gust = lambda k, d: .45 + .55 * max(0., math.sin(TAU * k / loop - d)) ** 2      # it passes over the floor from left to right
+    things = [(o, (g.uniform(1.2, 4.5) if g.random() < .45 else g.uniform(.2, .9))) for o in loose if not o.animation_data] + [(o, g.uniform(2.2, 5.5)) for o in s.sc.objects if o.name.startswith("plant")]
+    for o, size in things:
+        q0 = o.rotation_quaternion.copy(); ph = g.uniform(0, TAU, 3); ph2 = g.uniform(0, TAU, 3); ax = Vector((g.normal(), g.normal(), 0)).normalized(); d = (o.location.x - s.L[0]) * 2.4 + 1.
+        for k in range(first, last + 1, 3):
+            a = math.radians(size) * gust(k, d) * wave(k, ph, (.55, .55, .35)); o.rotation_quaternion = Quaternion(ax, a) @ Quaternion((0, 0, 1), .4 * math.radians(size) * gust(k, d) * wave(k, ph2)) @ q0; o.keyframe_insert("rotation_quaternion", frame=k)
+    print("stirring", len(things), flush=True)
+
+
+Ground.air = _air
 
 
 def _fill(s, sun):

@@ -34,3 +34,7 @@ for k in range(0, last + 1):
     if a > 0: m = held(m, k)
     if a > 0: x = m if a >= 1 else x * (1 - a) + m * a
     y = fx.grade(x.astype(np.float32)) * S(k / 14); y16 = (np.clip(y, 0, 1)[..., ::-1] * 65535).astype(np.uint16); cv2.imwrite(f"{out}/{k:04d}.png", y16)
+
+import glob                                       # the loop behind the choice
+for f in sorted(glob.glob(f"{D}/wait*.exr")):
+    k = int(f[-8:-4]); y = fx.grade((fx.shade(fx.load(f), C[HOLD][:6], 8 + (HOLD - WALK) / 30) * eye(HOLD)).astype(np.float32)); cv2.imwrite(f"{out}/wait{k:04d}.png", (np.clip(y, 0, 1)[..., ::-1] * 65535).astype(np.uint16))

@@ -4,6 +4,7 @@ HIT = 36          # the tape touches the floor
 REACT = HIT + 10   # whoever holds the camera only now notices: about a third of a second, like a real person
 PUSH = REACT + 24, REACT + 100      # the one slow move in: after a moment to look at the tape
 HOLD = 182        # everything stands still. The picture freezes here, behind "Welcome aboard", until Recommended or Custom is chosen
+LOOP = 120        # while it waits, light and leaves go round in this many pictures (4 seconds) and end where they began
 WALK = HOLD + 46  # after the click: the pan up runs; this is the walk's first picture (240 in the old film)
 LEVEL = HOLD + 76 # the pan is done
 FAR, NEAR = .33, .232      # how far the camera is from the tape, in metres: at the start, and after the slow move in

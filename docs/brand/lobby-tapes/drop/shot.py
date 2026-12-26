@@ -1,7 +1,7 @@
 """The new opening: a real-size tape is dropped on the forest floor, the camera waits, then rises and pans up into the walk.
 
   python3 shot.py <first> <last> <step>        run from the forest's working folder (forest.blend, cam.py, spots.py)
-Settings: W=640 SPP=8 OUT=folder POSES=poses.npy FALL=fall.npy TAPE=mixtape SCENE=forest.blend
+Settings: W=640 SPP=8 OUT=folder WAIT=1 (the camera stays where it stopped: for the loop behind the choice, pictures HOLD to HOLD + LOOP) POSES=poses.npy FALL=fall.npy TAPE=mixtape SCENE=forest.blend
 Writes OUT/0000.exr ... (light and distance, no mist yet; join.py adds that) and OUT/cams.npy (where the camera is).
 The clock is the film's: 30 pictures a second. The walk's first picture (240 in the film) is picture WALK here.
 """
@@ -24,7 +24,7 @@ pose, shake = hand.build(LAND, FLOOR, DOWN, PO[240:])
 
 if __name__ == "__main__":
     a, b, st = map(int, sys.argv[1:4]); W, SPP, OUT = int(E("W", 640)), int(E("SPP", 8)), E("OUT", "shot"); os.makedirs(OUT, exist_ok=True)
-    np.save(OUT + "/cams.npy", np.array([np.r_[pose(k), shake(k)] for k in range(LEVEL + 110)]))
+    if not E("WAIT"): np.save(OUT + "/cams.npy", np.array([np.r_[pose(k), shake(k)] for k in range(LEVEL + 110)]))
     bpy.ops.wm.open_mainfile(filepath=E("SCENE", "forest.blend")); s = bpy.context.scene; c = s.camera; ground = bpy.data.objects["ground"]; g = np.random.default_rng(12)
     from mathutils.bvhtree import BVHTree
     vs = [v.co.copy() for v in ground.data.vertices]; near = lambda v: (v.xy - LAND).length < 4      # a copy of the floor to measure on: asking Blender itself re-checks all 20,000 objects each time
@@ -79,7 +79,7 @@ if __name__ == "__main__":
                 for m in u.keyframe_points: m.interpolation = "CONSTANT" if row(m.co.x) <= 0 else "LINEAR"
     # what lies around it. The leaves it hits jump away
     under = lambda x, y: (np.abs(x * math.cos(YAW) + y * math.sin(YAW)) < .050) & (np.abs(-x * math.sin(YAW) + y * math.cos(YAW)) < .032); keep = lambda x, y: (abs(x * math.cos(YAW) + y * math.sin(YAW)) < .062) and (abs(-x * math.sin(YAW) + y * math.cos(YAW)) < .044)
-    G.floor(); G.strands(int(E("MOSS", 90000)), under); G.needles(under=under); G.scans(keep); loose = G.leaves(int(E("LEAVES", 150)), keep); G.beam(cam.SUN, float(E("BEAM", 1))); G.fill(cam.SUN)
+    G.floor(); G.strands(int(E("MOSS", 90000)), under); G.needles(under=under); G.scans(keep); loose = G.leaves(int(E("LEAVES", 150)), keep); sun_ = G.beam(cam.SUN, float(E("BEAM", 1))); G.fill(cam.SUN)
     for o in list(s.objects):                      # the forest's own small things here are too coarse this close
         if o.type == "MESH" and o.name.startswith("s.") and (o.location.xy - LAND).length < .75: o.hide_render = True
     for name, before in (("moss standing", True), ("moss pressed", False)):
@@ -93,12 +93,13 @@ if __name__ == "__main__":
         for k in range(hit - 1, hit + 30):
             t = min(max((k - hit) / 30, 0), L); e = 1 - (1 - t / L) ** 1.5; o.location = p + Vector((v.x * L * e, v.y * L * e, max(v.z * t - 3.5 * t * t, 0))); turn = sp * L * e
             o.rotation_quaternion = Quaternion((0, 0, 1), turn * ax.z) @ Quaternion(ax, math.sin(math.pi * t / L) * min(sp * .12, .8)) @ tilt; o.keyframe_insert("location", frame=k); o.keyframe_insert("rotation_quaternion", frame=k)
+    G.air(sun_, loose, -3, max(LEVEL, HOLD + LOOP) + 6, LOOP)
     # camera: the walk's own lens
     c.data.sensor_fit = "VERTICAL"; c.data.sensor_height = 36 * 9 / 16; c.rotation_mode = "QUATERNION"; c.data.clip_start = .02; c.data.dof.use_dof = True; last = None
     for k in range(a - 1, b + 2):
-        q = pose(max(k, 0)); p, r, U, f = spots.basis(q[:5]); ro = math.radians(q[5]); r, U = r * math.cos(ro) + U * math.sin(ro), U * math.cos(ro) - r * math.sin(ro); dist = float(np.linalg.norm(p - np.array([LAND.x, LAND.y, z0 + .005]))); M = Matrix.Identity(4)
+        q = pose(min(max(k, 0), HOLD) if E("WAIT") else max(k, 0)); p, r, U, f = spots.basis(q[:5]); ro = math.radians(q[5]); r, U = r * math.cos(ro) + U * math.sin(ro), U * math.cos(ro) - r * math.sin(ro); dist = float(np.linalg.norm(p - np.array([LAND.x, LAND.y, z0 + .005]))); M = Matrix.Identity(4)
         for i in range(3): M[i][0], M[i][1], M[i][2], M[i][3] = r[i], U[i], -f[i], p[i]
-        c.location = M.translation; q = M.to_quaternion(); q = -q if last and q.dot(last) < 0 else q; last = q.copy(); c.rotation_quaternion = q; u = ease((k - HOLD) / 40)
+        c.location = M.translation; q = M.to_quaternion(); q = -q if last and q.dot(last) < 0 else q; last = q.copy(); c.rotation_quaternion = q; u = 0. if E("WAIT") else ease((k - HOLD) / 40)
         c.data.dof.focus_distance = dist + focus(k) * (1 - u) + 8 * u; c.data.dof.aperture_fstop = float(E("FSTOP", 5.6)) + 40 * u
         c.keyframe_insert("location", frame=k); c.keyframe_insert("rotation_quaternion", frame=k); c.data.dof.keyframe_insert("focus_distance", frame=k); c.data.dof.keyframe_insert("aperture_fstop", frame=k)
     print("scene ready", flush=True)
@@ -108,6 +109,6 @@ if __name__ == "__main__":
     s.view_layers[0].use_pass_mist = True; m = s.world.mist_settings; m.start = 0; m.depth = 80; m.falloff = "INVERSE_QUADRATIC"
     R.image_settings.media_type = "MULTI_LAYER_IMAGE"; R.image_settings.file_format = "OPEN_EXR_MULTILAYER"; R.image_settings.color_depth = "16"
     for k in range(a, b + 1, st):
-        o = f"{OUT}/{k:04d}.exr"
+        o = f"{OUT}/{'wait' if E('WAIT') else ''}{k:04d}.exr"
         if os.path.exists(o): continue
         s.frame_set(k); R.filepath = o; bpy.ops.render.render(write_still=True); print("DONE", k, flush=True)
