@@ -2,9 +2,10 @@
 import math
 HIT = 36          # the tape touches the floor
 REACT = HIT + 10   # whoever holds the camera only now notices: about a third of a second, like a real person
-HOLD = 152        # the pan up starts
-WALK = 188        # the walk's first picture (240 in the film)
-LEVEL = 216       # the pan is done
+PUSH = REACT + 24, REACT + 100      # the one slow move in: after a moment to look at the tape
+HOLD = 182        # the pan up starts
+WALK = 218        # the walk's first picture (240 in the film)
+LEVEL = 246       # the pan is done
 FAR, NEAR = .33, .205      # how far the camera is from the tape, in metres: at the start, and after the slow move in
 
 

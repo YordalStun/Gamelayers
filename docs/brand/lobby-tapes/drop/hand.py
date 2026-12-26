@@ -30,7 +30,7 @@ def build(land, floor, down, walk):
     """walk: the walk's own camera for each picture from WALK on (x y z yaw pitch)."""
     s = 1 / 30; tn, th = REACT * s, HOLD * s
     # ---- on the tape: notice it (a touch too far, and back), then one slow move in, all the way until the pan starts ----
-    seen = move(tn, .34, .85); lean = move(tn + .50, th - tn - .42)
+    seen = move(tn, .34, .85); lean = move(PUSH[0] * s, (PUSH[1] - PUSH[0]) * s)
     dist = FAR + (NEAR - FAR) * lean; pit = down + 2.5 + 9. * (1 - seen) + 1.2 * lean; yaw = -2. + 2.4 * (1 - seen) - .9 * lean; rol = -.6 + .3 * lean
     a = math.radians(-down) + math.radians(4) * lean; low = np.stack([land[0] + .012 * lean - .006, land[1] - dist * np.cos(a), floor + .008 + dist * np.sin(a) - .015 * (1 - seen)], 1)
     H = np.stack([body(low[:, i], 2.4, .9) for i in range(3)] + [body(yaw, 2.5, .64), body(pit, 2.7, .62), body(rol, 1.7, .8)], 1)
