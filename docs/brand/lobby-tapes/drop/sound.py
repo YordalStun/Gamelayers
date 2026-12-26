@@ -1,0 +1,24 @@
+"""The opening's sound: the forest as it already sounds, a tape landing in leaves, then the walk's own sound. All real recordings (CC0).
+
+  python3 sound.py <recordings folder> <setup-forest.wav> <setup-leg1.wav> <out.wav> <seconds>
+"""
+import sys
+import numpy as np
+from scipy import signal
+from timing import *
+from scipy.io import wavfile
+SR = 48000; REC, BED, LEG, OUT, L = sys.argv[1:5] + [float(sys.argv[5])]; N = int(L * SR); y = np.zeros((2, N))
+def rd(f): sr, x = wavfile.read(f); x = x.astype(float) / (32768 if x.dtype == np.int16 else 1); return x.T if x.ndim == 2 else np.stack([x, x])
+def filt(x, lo, hi): return signal.sosfiltfilt(signal.butter(2, [lo, hi], "bp", fs=SR, output="sos"), x, axis=-1)
+def cut(rec, at, d, lo, hi, slow=1.):
+    x = rd(f"{REC}/{rec}.wav"); i = int((at - .05) * SR); x = filt(x[:, max(i, 0):i + int((d + .3) * SR)], lo, hi); a = np.abs(x[:, :int(.12 * SR)]).max(0); on = max(int(np.argmax(a > a.max() * .3)) - 200, 0)
+    x = x[:, on:on + int(d * SR)]; n = x.shape[1]; x = x * np.minimum(np.arange(n) / 150, 1) * np.clip((n - np.arange(n)) / (.6 * n), 0, 1) ** 1.6; x = signal.resample(x, int(n * slow), axis=1); return x / np.abs(x).max()
+def put(x, t, g, pan=0.):
+    i = int(t * SR); n = min(x.shape[1], N - i); y[:, i:i + n] += x[:, :n] * g * np.array([[1 - max(pan, 0)], [1 + min(pan, 0)]])
+bed = rd(BED)[:, :N]; y[:, :bed.shape[1]] += bed * .9
+leg = rd(LEG); put(leg, WALK / 30, .9)
+A, C, Z = (FALL0 + 13.6) / 30, (FALL0 + 21.5) / 30, (FALL0 + 24.5) / 30         # first hit, second, comes to rest (fall.py)
+put(cut("0137", 1.91, .42, 120, 7000), A, .34, .1); put(cut("2889", 9.12, .30, 120, 6500), A + .008, .20); put(cut("0630", 2.76, .14, 160, 5200, 1.25), A, .30, .1); put(cut("2689", .11, .20, 200, 5200), A + .004, .22, .1)
+put(cut("0137", 5.52, .34, 150, 6500), C, .20); put(cut("0630", 4.44, .12, 200, 5000, 1.2), C, .16); put(cut("2689", 1.45, .16, 250, 5000), C + .01, .13)
+put(cut("0137", 28.55, .5, 200, 5500), Z, .09, -.05)
+t = np.arange(N) / SR; y *= np.clip(t / .5, 0, 1) * np.clip((L - t) / .5, 0, 1); y *= .8 / max(np.abs(y).max(), .8); wavfile.write(OUT, SR, (y.T * 32767).astype(np.int16))
