@@ -23,6 +23,7 @@
 #include <algorithm>
 #include "game_adapter.h"
 #include "pack_store.h"
+#include "online.h"
 #include "paths.h"
 #include "recorder.h"
 #include "benchmark.h"
@@ -457,6 +458,10 @@ LRESULT App::handle(UINT m, WPARAM wp, LPARAM lp) {
         } else {
           library_.show();
           ask_for_theme();
+          if (!online()) {  // it needs none: only the crew and updates do
+            log_info("no internet");
+            library_.say(L"No internet. Recording and your own videos work as always.");
+          }
           if (!updated_.empty()) notify(L"Lobby Tapes is updated to build " + std::to_wstring(this_build().build), widen(updated_));
           else
             notify(L"Lobby Tapes is running",

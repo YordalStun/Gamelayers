@@ -10,6 +10,8 @@
 // the small setup (client/setup), which gets everything the first time.
 namespace gl::update {
 
+inline constexpr char kUnreachable[] = "GitHub can't be reached. This PC may be offline.";
+
 // Our project on GitHub. It was called Gamelayers first: from_github() looks there too when the new name doesn't have it,
 // so it doesn't matter which of the two GitHub knows. Paths begin with kRepo.
 inline constexpr const char* kRepo = kUpdateRepo;

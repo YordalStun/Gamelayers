@@ -103,6 +103,21 @@ class Setup {
     can_close_ = true;
   }
 
+  // The newest version can't be had. That's no reason to keep anyone from the one that's already here: the app needs no internet.
+  void without(const std::string& why) {
+    const bool offline = why == update::kUnreachable;
+    if (const auto have = update::installed_app(); !have.empty()) {
+      log_warn("setup: {} Opening build {}, which is here already", why, update::build_of(have));
+      say(offline ? L"No internet \u00b7 opening the version you have" : L"No update right now \u00b7 opening the version you have", 1, true);
+      for (int i = 0; i < 20 && !stop_; ++i) Sleep(100);  // time to read it
+      if (!stop_) open_app(have, 0);
+      return;
+    }
+    if (!offline) return fail(L"Couldn't get Lobby Tapes", why);
+    log_warn("setup: {}", why);
+    fail(L"No internet", "It's needed once, to download Lobby Tapes. After that, recording works without it.");
+  }
+
   // Everything it does, on its own thread so the splash keeps moving.
   void work() {
     code_ = 0;
@@ -125,7 +140,7 @@ class Setup {
       say(L"Looking for the newest version\u2026", 0.02f, true);
       u = update::newest(&why);
       if (stop_) return;
-      if (!u) return fail(L"Couldn't get Lobby Tapes", why);
+      if (!u) return without(why);
       if (const auto have = update::installed_app(); update::build_of(have) > u->build) {
         log_info("setup: build {} is installed, newer than {}", update::build_of(have), u->build);
         return open_app(have, 0);
@@ -135,7 +150,7 @@ class Setup {
         return !stop_;
       }, &why);
       if (got == update::Got::Stopped) return;
-      if (got == update::Got::Failed) return fail(L"Couldn't get Lobby Tapes", why);
+      if (got == update::Got::Failed) return without(why);
       say(L"Setting it up\u2026", kInstallFrom, false);
     }
     if (!install(*u, &why)) {

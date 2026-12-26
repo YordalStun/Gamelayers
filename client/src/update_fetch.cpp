@@ -53,7 +53,7 @@ HttpRequest request(const std::string& path) {
 }
 
 std::string trouble(const HttpResult& r) {
-  if (r.status == 0) return "GitHub can't be reached. This PC may be offline.";
+  if (r.status == 0) return kUnreachable;
   if (r.status == 404) return "There's no version to download right now.";
   return std::format("GitHub answered with an error ({}). Try again in a few minutes.", r.status);
 }

@@ -292,6 +292,7 @@ For a LAN party: the owner switches it on for a day under Crew > Admin > LAN Mod
 - [x] Small setup that shows the splash while it gets the newest release and installs it. Updates show the same splash.
 - [x] The app updates itself from GitHub releases, never during a game. How to make a release: `docs/RELEASES.md`.
 - [x] Updates of any size: gigabytes of videos carry on after a dropped line, a restart or a newer version, videos that didn't change aren't downloaded or read again, and a full drive gets its room back.
+- [x] No internet keeps nobody out (26 Dec 2026): the small setup opens the version that's already there, and the app only says so in a line.
 - [ ] The small setup gets the forest splash together with the themes.
 - [ ] The videos in a release of their own, listed in `installer/media.json`, once they're rendered.
 - [ ] Code signing, so Windows doesn't warn.

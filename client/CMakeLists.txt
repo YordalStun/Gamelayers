@@ -41,6 +41,7 @@ add_executable(LobbyTapes WIN32
   src/multicam.cpp
   src/muxer.cpp
   src/recording_file.cpp
+  src/online.cpp
   src/paths.cpp
   src/pictures.cpp
   src/recorder.cpp

@@ -724,8 +724,8 @@ int run_screenshots(HINSTANCE inst, const fs::path& out) {
     getting.progress = 0.41f;
     installing.line = L"Updating to build 140";
     installing.progress = 0.94f;
-    offline.line = L"Couldn't get Lobby Tapes";
-    offline.trouble = L"GitHub can't be reached. This PC may be offline.";
+    offline.line = L"No internet";
+    offline.trouble = L"It's needed once, to download Lobby Tapes. After that, recording works without it.";
     // The app's own, with its film at the moment the tape lies still, and drawn, early on, for when the film isn't there.
     ui::SplashView film = opening, falling = opening;
     const auto play = ui::splash_film(paths::exe_dir() / L"splash.mp4");

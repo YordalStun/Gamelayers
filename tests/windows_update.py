@@ -7,7 +7,7 @@
 2. An older app in the tray gets the update by itself and installs it while nobody uses the PC.
 3. An older app that was closed before installing does it the next time it's opened.
 4. A file that isn't what it should be is thrown away, and nothing is installed.
-5. No internet: it says so and changes nothing.
+5. No internet: a PC without the app is told so, one that has it just opens it.
 6. An update that won't install is tried twice, then left alone; the app keeps working.
 7. A huge update (4.5 GB of videos): the line drops, the app is closed half-way, and a newer version
    comes out in between. Nothing is downloaded twice.
@@ -185,6 +185,16 @@ shutil.copy2(release / "Lobby-Tapes-Setup.exe", small)
 app_file = next(f for f in u["files"] if f["kind"] == "app")
 app_path = f"/r/download/{app_file['tag']}/{app_file['name']}"
 
+step("0. No internet, and nothing installed")
+p = subprocess.Popen([small], env=env(LOBBYTAPES_UPDATE_URL="http://127.0.0.1:9/r"))
+wait("it says so", lambda: setup_said("No internet"), 60)
+time.sleep(1.5)
+picture("u0-offline-first.png")
+assert p.poll() is None and not exe.exists()
+p.kill()
+p.wait()
+print("ok: said so")
+
 step("1. The small setup gets everything, installs it and opens the app")
 server.seconds = 5
 server.drop_once = {app_path}
@@ -250,20 +260,24 @@ p = subprocess.Popen([small], env=env())
 wait("it refuses the file", lambda: setup_said("isn't what it should be"), 60)
 time.sleep(1.5)
 picture("u3-refused.png")
+wait("the app that was here opens", running, 30)
 assert exe.stat().st_mtime_ns == stamp and not (downloads / str(N) / app_file["name"]).exists()
-p.kill()
-p.wait()
+p.wait(30)
 server.files[app_path] = good
-print("ok: refused")
+quit_app()
+print("ok: refused, and the version that was here opened")
 
 step("5. No internet")
-p = subprocess.Popen([small], env=env(LOBBYTAPES_UPDATE_URL="http://127.0.0.1:9/r"))
-wait("it says so", lambda: setup_said("GitHub can't be reached"), 60)
-time.sleep(1.5)
+here = log_end()
+p = subprocess.Popen([small], env=env(LOBBYTAPES_UPDATE_URL="http://127.0.0.1:9/r", LOBBYTAPES_OFFLINE="1"))
+wait("it opens the version that's here", lambda: setup_said("which is here already"), 60)
+time.sleep(1)
 picture("u4-offline.png")
-p.kill()
-p.wait()
-print("ok: said so")
+wait("the app is open", lambda: running() and window_shown(), 30)
+p.wait(30)
+assert exe.stat().st_mtime_ns == stamp
+print("ok: said so, and the app opened")
+quit_app()
 
 step("6. An update that won't install is tried twice, then left alone")
 bad = work / "bad"
