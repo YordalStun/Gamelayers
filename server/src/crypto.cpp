@@ -5,6 +5,9 @@
 #include <fstream>
 #include <memory>
 #include <openssl/bio.h>
+#include <openssl/bn.h>
+#include <openssl/core_names.h>
+#include <openssl/ec.h>
 #include <openssl/evp.h>
 #include <openssl/pem.h>
 #include <openssl/pkcs12.h>
@@ -118,6 +121,28 @@ std::string sha256_file(const std::filesystem::path& file) {
   unsigned n = 0;
   if (EVP_DigestFinal_ex(c.get(), d, &n) != 1) return {};
   return hex(std::string(reinterpret_cast<char*>(d), n));
+}
+bool verify_p256(const std::string& key, const std::string& text, const std::string& sig) {
+  if (key.size() != 64 || sig.size() != 64) return false;
+  std::string point = '\x04' + key;
+  char group[] = "P-256";
+  const OSSL_PARAM params[] = {OSSL_PARAM_construct_utf8_string(OSSL_PKEY_PARAM_GROUP_NAME, group, 0),
+                               OSSL_PARAM_construct_octet_string(OSSL_PKEY_PARAM_PUB_KEY, point.data(), point.size()), OSSL_PARAM_construct_end()};
+  std::unique_ptr<EVP_PKEY_CTX, Del<EVP_PKEY_CTX, EVP_PKEY_CTX_free>> kc(EVP_PKEY_CTX_new_from_name(nullptr, "EC", nullptr));
+  EVP_PKEY* raw = nullptr;
+  if (!kc || EVP_PKEY_fromdata_init(kc.get()) != 1 || EVP_PKEY_fromdata(kc.get(), &raw, EVP_PKEY_PUBLIC_KEY, const_cast<OSSL_PARAM*>(params)) != 1) return false;
+  const PKey k(raw);
+  std::unique_ptr<ECDSA_SIG, Del<ECDSA_SIG, ECDSA_SIG_free>> s(ECDSA_SIG_new());
+  const auto* p = reinterpret_cast<const unsigned char*>(sig.data());
+  BIGNUM *a = BN_bin2bn(p, 32, nullptr), *b = BN_bin2bn(p + 32, 32, nullptr);
+  if (!s || !a || !b || ECDSA_SIG_set0(s.get(), a, b) != 1) { BN_free(a); BN_free(b); return false; }
+  unsigned char* der = nullptr;
+  const int n = i2d_ECDSA_SIG(s.get(), &der);
+  std::unique_ptr<EVP_MD_CTX, Del<EVP_MD_CTX, EVP_MD_CTX_free>> c(EVP_MD_CTX_new());
+  const bool ok = n > 0 && c && EVP_DigestVerifyInit(c.get(), nullptr, EVP_sha256(), nullptr, k.get()) == 1 &&
+                  EVP_DigestVerify(c.get(), der, static_cast<size_t>(n), reinterpret_cast<const unsigned char*>(text.data()), text.size()) == 1;
+  OPENSSL_free(der);
+  return ok;
 }
 std::string sha256_hex(const std::string& data) {
   unsigned char md[SHA256_DIGEST_LENGTH];

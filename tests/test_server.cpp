@@ -4,6 +4,7 @@
 #include "testing.h"
 #include <httplib/httplib.h>
 #include "crypto.h"
+#include "gl/release_key.h"
 #include "gl/invite.h"
 #include "gl/lan.h"
 #include "gl/version.h"
@@ -188,6 +189,23 @@ int ask_lan(int port, const std::string& tag, int wait_ms) {
   return got;
 }
 }  // namespace
+
+TEST("crypto: only our own signature on a release counts") {
+  const std::string ours = "2WPoQPYGYXslMvbWpQmjor+3T2Ty3S5Rn6ZtqOirWRkH524GQP+1xUWs7We1v/SwXthv3B3gYEZ3fOgTZd+Usw==", list = "{\"build\": 7}";
+  const std::string sig = "Ndg3UhMuvUjuv2UNMENATYRomn9aTSipuMA3SjI7IhzLP6rnDJ12QKOvHvonO/j00xn5d2UvPTHjjX5A6OEeRQ==\n";
+  const std::string other = crypto::base64(std::string(64, 'x'));
+  CHECK(signed_by_us(list, sig, {ours}, crypto::verify_p256));
+  CHECK(signed_by_us(list, sig, {other, ours}, crypto::verify_p256));  // a new key beside the old one
+  CHECK(!signed_by_us("{\"build\": 8}", sig, {ours}, crypto::verify_p256));
+  CHECK(!signed_by_us(list + "\n", sig, {ours}, crypto::verify_p256));
+  CHECK(!signed_by_us(list, sig, {other}, crypto::verify_p256));
+  CHECK(!signed_by_us(list, sig, {}, crypto::verify_p256));
+  CHECK(!signed_by_us(list, "", {ours}, crypto::verify_p256));
+  CHECK(!signed_by_us(list, crypto::base64(std::string(64, '\0')), {ours}, crypto::verify_p256));
+  auto changed = *read_64(sig);
+  changed[40] ^= 1;
+  CHECK(!signed_by_us(list, crypto::base64(changed), {ours}, crypto::verify_p256));
+}
 
 TEST("server: crypto helpers") {
   auto h = crypto::hash_password("hunter22", 1000);

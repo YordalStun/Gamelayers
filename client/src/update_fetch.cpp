@@ -9,6 +9,7 @@
 #include <utility>
 #include <nlohmann/json.hpp>
 #include "gl/log.h"
+#include "gl/release_key.h"
 #include "gl/version.h"
 #include "http.h"
 
@@ -78,6 +79,34 @@ std::string sha256_file(const fs::path& p, const std::function<bool()>& go_on) {
   if (alg) BCryptCloseAlgorithmProvider(alg, 0);
   std::fclose(f);
   return out;
+}
+
+bool verify_p256(const std::string& key, const std::string& text, const std::string& sig) {
+  if (key.size() != 64 || sig.size() != 64) return false;
+  const BCRYPT_ECCKEY_BLOB head{BCRYPT_ECDSA_PUBLIC_P256_MAGIC, 32};
+  std::string blob((const char*)&head, sizeof head);
+  blob += key;
+  BCRYPT_ALG_HANDLE hash = nullptr, alg = nullptr;
+  BCRYPT_HASH_HANDLE h = nullptr;
+  BCRYPT_KEY_HANDLE k = nullptr;
+  UCHAR d[32];
+  const bool ok = BCryptOpenAlgorithmProvider(&hash, BCRYPT_SHA256_ALGORITHM, nullptr, 0) == 0 && BCryptCreateHash(hash, &h, nullptr, 0, nullptr, 0, 0) == 0 &&
+                  BCryptHashData(h, (PUCHAR)text.data(), (ULONG)text.size(), 0) == 0 && BCryptFinishHash(h, d, sizeof d, 0) == 0 &&
+                  BCryptOpenAlgorithmProvider(&alg, BCRYPT_ECDSA_P256_ALGORITHM, nullptr, 0) == 0 &&
+                  BCryptImportKeyPair(alg, nullptr, BCRYPT_ECCPUBLIC_BLOB, &k, (PUCHAR)blob.data(), (ULONG)blob.size(), 0) == 0 &&
+                  BCryptVerifySignature(k, nullptr, d, sizeof d, (PUCHAR)sig.data(), (ULONG)sig.size(), 0) == 0;
+  if (k) BCryptDestroyKey(k);
+  if (h) BCryptDestroyHash(h);
+  if (alg) BCryptCloseAlgorithmProvider(alg, 0);
+  if (hash) BCryptCloseAlgorithmProvider(hash, 0);
+  return ok;
+}
+
+// Whose signature counts. A test brings its own key; without one it stands for a release from before signing.
+std::vector<std::string> keys() {
+  if (!source().plain) return kReleaseKeys;
+  const auto k = narrow(env(L"LOBBYTAPES_TEST_KEY"));
+  return k.empty() ? std::vector<std::string>{} : std::vector<std::string>{k};
 }
 
 uint64_t size_of(const fs::path& p) {
@@ -278,6 +307,17 @@ std::optional<UpdateInfo> newest(std::string* why) {
     *why = trouble(r);
     log_info("update: no list, {}", r.status ? std::to_string(r.status) : r.error);
     return std::nullopt;
+  }
+  if (const auto k = keys(); !k.empty()) {
+    const auto s = from_github(request("/latest/download/update.json" + std::string(kSignatureEnd)));
+    const bool good = s.status == 200 && signed_by_us(r.body, s.body, k, verify_p256);
+    if (!good) {
+      *why = s.status == 200   ? "The newest version isn't signed by Lobby Tapes, so nothing was downloaded."
+             : s.status == 404 ? "The newest version isn't signed yet. Try again in a while."
+                               : trouble(s);
+      log_warn("update: no good signature ({}), left alone", s.status);
+      return std::nullopt;
+    }
   }
   std::string odd;
   auto u = parse_update(r.body, &odd);
